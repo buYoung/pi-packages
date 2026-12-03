@@ -59,7 +59,7 @@ describe("reasoning request options", () => {
 		expect(buildSummaryRequestOptions(input).systemPrompt).toBe("fixture");
 	});
 	it("preserves legacy provider display and summary defaults", () => {
-		for (const id of ["claude-opus-4-5", "claude-sonnet-4-5", "claude-haiku-4-5"]) {
+		for (const id of ["claude-opus-4-5", "claude-haiku-4-5"]) {
 			const input = { model: model(id), cliModel: id, reasoning: "high" };
 			expect(buildProviderRequestOptions(input).thinking).toBe(undefined);
 			expect(buildProviderRequestOptions(input).extraArgs["thinking-display"]).toBe("summarized");

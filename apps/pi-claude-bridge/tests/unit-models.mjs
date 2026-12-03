@@ -167,8 +167,8 @@ describe("applyLongContext", () => {
 		expect(claudeCodeModelId(haiku, settings)).toBe("claude-haiku-5-5");
 	});
 
-	it("leaves unmeasured sonnet-4-5 at 200K", () => {
-		expect(find(applyLongContext(models, PRO), "claude-sonnet-4-5").contextWindow).toBe(200000);
+	it("leaves unmeasured opus-4-5 at 200K", () => {
+		expect(find(applyLongContext(models, PRO), "claude-opus-4-5").contextWindow).toBe(200000);
 	});
 
 	it("haiku shortcut and no-match still resolve", () => {
