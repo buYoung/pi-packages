@@ -1,10 +1,14 @@
 # Changelog
 
-## UNRELEASED
+## 0.14.10 — 2026-12-04
 
 ### Improved
 
 - The bridge now uses Claude Code 2.1.335 (Agent SDK `^0.3.335`).
+
+### Removed
+
+- With Pi 1.8.0, `claude-bridge/claude-sonnet-4-5` is no longer available because Pi removed Claude Sonnet 4.5 from its model catalog, which the bridge's model list comes from.
 
 ## 0.14.9 — 2026-11-28
 

@@ -2,11 +2,15 @@
 
 0.12.0까지의 변경 이력은 영문 [CHANGELOG.md](CHANGELOG.md)에만 있습니다.
 
-## UNRELEASED
+## 0.14.10 — 2026-12-04
 
 ### 달라진 것
 
 - 브리지가 Claude Code 2.1.335(Agent SDK `^0.3.335`)를 사용합니다.
+
+### 제거된 것
+
+- Pi 1.8.0에서는 `claude-bridge/claude-sonnet-4-5`를 사용할 수 없습니다. 브리지의 모델 목록은 Pi의 모델 카탈로그에서 가져오는데, Pi가 이 카탈로그에서 Claude Sonnet 4.5를 뺐습니다.
 
 ## 0.14.9 — 2026-11-28
 
