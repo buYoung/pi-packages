@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.7.5] - 2026-12-04
+
 ### 달라진 것
 
 - Computer Use가 `@earendil-works/pi-mcp` 1.8.0을 사용합니다.
