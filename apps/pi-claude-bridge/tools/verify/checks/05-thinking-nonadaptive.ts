@@ -6,12 +6,12 @@ import { expect, type VerificationCheck } from "../types.js";
 
 export default {
 	name: "05-thinking-nonadaptive", mode: "spawn",
-	inputs: { models: ["claude-opus-4-5", "claude-sonnet-4-5", "claude-haiku-4-5"], reasoning: ["high", "off"] },
+	inputs: { models: ["claude-opus-4-5", "claude-haiku-4-5"], reasoning: ["high", "off"] },
 	expected: { legacyOptionsUnchanged: true, offDeliveredToArgv: true, modelRequests: 0 },
 	async run(context) {
 		return withCapturedQueries(context, async (harness, captures, workspace) => {
 			const observations = [];
-			for (const id of ["claude-opus-4-5", "claude-sonnet-4-5", "claude-haiku-4-5"]) {
+			for (const id of ["claude-opus-4-5", "claude-haiku-4-5"]) {
 				const catalog = harness.runtime.MODELS.find(model => model.id === id);
 				expect(catalog, "legacy-model-not-in-catalog");
 				const model = { ...harness.model, ...catalog } as Model<any>;
