@@ -11,7 +11,7 @@ import {
     composeEnvironment,
     openConnection,
 } from "./connection.js";
-import { createElicitationHandler } from "./elicitation.js";
+import { ApprovalStore, createElicitationHandler } from "./elicitation.js";
 import { BridgeLog } from "./log.js";
 import { discoverRuntime, type RuntimePlan } from "./runtime.js";
 import {
@@ -32,6 +32,7 @@ import { notifyTurnEnded, TurnTracker } from "./turn.js";
 export const SETTINGS_DIRECTORY_NAME = "codex-computer-use";
 export const LOG_FILE_NAME = "mcp.log";
 export const CATALOG_FILE_NAME = "tool-catalog.json";
+export const APPROVALS_FILE_NAME = "approvals.json";
 const STATUS_KEY = "codex-computer-use";
 
 /** `<agentDir>/codex-computer-use/settings.json`, where agentDir honors `PI_CODING_AGENT_DIR`. */
@@ -73,6 +74,9 @@ export default function codexComputerUseExtension(pi: ExtensionAPI): void {
     const catalogStore = new ToolCatalogStore(
         join(dirname(settingsPath), CATALOG_FILE_NAME),
     );
+    const approvals = new ApprovalStore(
+        join(dirname(settingsPath), APPROVALS_FILE_NAME),
+    );
     const turn = new TurnTracker();
     let settings: SettingsLoadResult = {
         source: "defaults",
@@ -95,6 +99,7 @@ export default function codexComputerUseExtension(pi: ExtensionAPI): void {
         activeCalls,
         getFallbackContext: () => sessionContext,
         log,
+        approvals,
     });
 
     const describeServer = (): string => {

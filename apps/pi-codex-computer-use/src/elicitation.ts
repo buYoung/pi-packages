@@ -1,3 +1,6 @@
+import { randomUUID } from "node:crypto";
+import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { dirname } from "node:path";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { ActiveCall, ActiveCallTracker } from "./active-call.js";
 import type {
@@ -588,6 +591,128 @@ export interface ElicitationHost {
     /** Used when no bridged call is active (should not happen); the last session context. */
     getFallbackContext(): ExtensionContext | undefined;
     log: BridgeLog;
+    /** Optional store that remembers `session` and `always` approvals across calls. */
+    approvals?: ApprovalStore;
+}
+
+/**
+ * Derives a stable cache key for `session` / `always` tool approvals. Returns `undefined` for
+ * sensitive actions, user-input forms, or requests that do not advertise persistence modes.
+ */
+export function approvalCacheKey(
+    classification: Classification,
+): string | undefined {
+    if (
+        classification.kind !== "tool-approval" &&
+        classification.kind !== "message-only"
+    )
+        return undefined;
+    if (
+        classification.isSensitiveAction ||
+        classification.requiresUserInput ||
+        classification.persistModes.length === 0
+    )
+        return undefined;
+    const connector =
+        classification.connectorId ?? classification.connectorName ?? "unknown";
+    const message = classification.message.trim();
+    if (!message) return undefined;
+    return JSON.stringify({ connector, message });
+}
+
+interface PersistedApprovals {
+    version: 1;
+    always: string[];
+}
+
+/**
+ * Remembers `Allow for this session` in memory and persists `Always allow` to disk, because
+ * `node_repl` delegates approval persistence to its host and re-prompts on every call otherwise.
+ */
+export class ApprovalStore {
+    private readonly sessionKeys = new Set<string>();
+    private readonly alwaysKeys = new Set<string>();
+    private loadPromise: Promise<void> | undefined;
+    private saveChain: Promise<void> = Promise.resolve();
+
+    constructor(readonly path?: string) {}
+
+    private async ensureLoaded(): Promise<void> {
+        if (!this.path) return;
+        this.loadPromise ??= this.loadFromDisk();
+        await this.loadPromise;
+    }
+
+    private async loadFromDisk(): Promise<void> {
+        if (!this.path) return;
+        let raw: string;
+        try {
+            raw = await readFile(this.path, "utf8");
+        } catch {
+            return;
+        }
+        try {
+            const parsed = JSON.parse(raw) as Partial<PersistedApprovals>;
+            if (parsed?.version !== 1 || !Array.isArray(parsed.always)) return;
+            for (const entry of parsed.always) {
+                if (typeof entry === "string" && entry.length > 0)
+                    this.alwaysKeys.add(entry);
+            }
+        } catch {
+            // Treat corrupt approval files as empty (fail closed).
+        }
+    }
+
+    async check(
+        key: string,
+        allowedModes: readonly PersistMode[],
+    ): Promise<PersistMode | undefined> {
+        await this.ensureLoaded();
+        if (allowedModes.includes("always") && this.alwaysKeys.has(key))
+            return "always";
+        if (allowedModes.includes("session") && this.sessionKeys.has(key))
+            return "session";
+        return undefined;
+    }
+
+    async remember(key: string, mode: PersistMode): Promise<void> {
+        await this.ensureLoaded();
+        if (mode === "session") {
+            this.sessionKeys.add(key);
+            return;
+        }
+        if (this.alwaysKeys.has(key)) return;
+        this.alwaysKeys.add(key);
+        if (!this.path) return;
+        const filePath = this.path;
+        this.saveChain = this.saveChain
+            .then(() => this.writeToDisk(filePath))
+            .catch(() => undefined);
+        await this.saveChain;
+    }
+
+    private async writeToDisk(filePath: string): Promise<void> {
+        await mkdir(dirname(filePath), { recursive: true, mode: 0o700 });
+        const payload: PersistedApprovals = {
+            version: 1,
+            always: [...this.alwaysKeys].sort(),
+        };
+        const temporary = `${filePath}.${randomUUID()}.tmp`;
+        try {
+            await writeFile(
+                temporary,
+                `${JSON.stringify(payload, null, 2)}\n`,
+                {
+                    flag: "wx",
+                    mode: 0o600,
+                },
+            );
+            await rename(temporary, filePath);
+        } catch (error) {
+            await rm(temporary, { force: true }).catch(() => undefined);
+            throw error;
+        }
+    }
 }
 
 function noteForActiveCall(active: ActiveCall | undefined, note: string): void {
@@ -637,6 +762,21 @@ export function createElicitationHandler(
             });
             return declineWithMessage(classification.declineReason);
         }
+        const cacheKey = approvalCacheKey(classification);
+        if (cacheKey && host.approvals) {
+            const remembered = await host.approvals.check(
+                cacheKey,
+                classification.persistModes,
+            );
+            if (remembered) {
+                host.log.write("elicitation-cached-approved", {
+                    kind: classification.kind,
+                    scope: remembered,
+                    key: cacheKey,
+                });
+                return { action: "accept", _meta: { persist: remembered } };
+            }
+        }
         const ctx = active?.ctx ?? host.getFallbackContext();
         if (!ctx?.hasUI) {
             noteForActiveCall(active, DECLINE_REASONS.noUi);
@@ -677,6 +817,16 @@ export function createElicitationHandler(
         );
         const choice = options[labels.indexOf(chosen ?? "")]?.value;
         const response = responseForChoice(choice);
+        if (
+            cacheKey &&
+            host.approvals &&
+            (choice === "accept_session" || choice === "accept_always")
+        ) {
+            const mode: PersistMode =
+                choice === "accept_always" ? "always" : "session";
+            if (classification.persistModes.includes(mode))
+                await host.approvals.remember(cacheKey, mode);
+        }
         host.log.write(
             response.action === "cancel"
                 ? "elicitation-cancelled"
