@@ -1,5 +1,12 @@
 # Changelog
 
+## UNRELEASED
+
+### Improved
+
+- The bridge now uses Claude Code 2.1.337 (Agent SDK `^0.3.337`).
+- Update the Effect runtime dependency to 4.2.0.
+
 ## 0.14.10 — 2026-12-04
 
 ### Improved
