@@ -1,5 +1,5 @@
 import { Effect } from "effect";
-import { loginAccount, type LoginOptions } from "../../core/auth/index.ts";
+import { loginAccount, type LoginOptions } from "../../core/auth/login.ts";
 import type { DevinFailure } from "../../core/errors.ts";
 import { safeError } from "../../core/redaction.ts";
 import type { HttpTransport } from "../../core/services/http-transport.ts";
