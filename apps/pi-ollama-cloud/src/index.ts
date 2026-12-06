@@ -42,12 +42,17 @@ import { readEnvironmentSettings } from "./pi/config.ts";
 import { registerSessionLifecycle } from "./pi/lifecycle.ts";
 import { OLLAMA_BASE, warnIgnoredApiBase } from "./shared/endpoint.ts";
 
+// Owned by this composition root and shared by every factory call (session) of this module instance, so
+// refresh generations and memory-only state carry over; createOllamaCatalog keys services by agentDir path.
+// Pi re-imports the extension on /reload, which starts a new instance.
+let catalog: ReturnType<typeof createOllamaCatalog> | undefined;
+
 export default async function (pi: ExtensionAPI) {
   warnIgnoredApiBase(process.env.OLLAMA_API_BASE);
   // Nothing here touches files or the network; stores load lazily on first use.
   const router = createAccountRouter();
   const binding = createSessionAccountBinding((customType, data) => pi.appendEntry(customType, data));
-  const catalog = createOllamaCatalog({
+  catalog ??= createOllamaCatalog({
     failureRetryMs: readEnvironmentSettings().modelFailRetryMs,
     readApiKey: () => process.env.OLLAMA_API_KEY,
   });
