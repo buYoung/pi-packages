@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.7.6] - 2026-12-06
+
 ### Improved
 
 - Auto Review no longer ships code used only by its tests to validate test evidence (included `@buyong/pi-codex-auto-review`).

@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.7.6] - 2026-12-06
+
 ### 달라진 것
 
 - Auto Review 패키지에 테스트 증거를 검증하는 테스트 전용 코드를 더 이상 넣지 않습니다(포함된 `@buyong/pi-codex-auto-review`).
