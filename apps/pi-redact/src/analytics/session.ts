@@ -1,6 +1,6 @@
 import { Data, Effect, Exit, Scope } from "effect";
-import { type AnalyticsScope, AnalyticsStore, type RedactionEvent, type RedactionSource } from "./analytics.js";
-import type { MaskObservation } from "./engine.js";
+import type { MaskObservation } from "../masking/engine.js";
+import { type AnalyticsScope, AnalyticsStore, type RedactionEvent, type RedactionSource } from "./store.js";
 
 export class AnalyticsError extends Data.TaggedError("AnalyticsError")<{
   readonly cause: unknown;

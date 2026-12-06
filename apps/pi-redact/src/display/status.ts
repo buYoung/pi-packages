@@ -1,4 +1,4 @@
-import { REDACTION_MARKER } from "./render.js";
+import { REDACTION_MARKER } from "../masking/render.js";
 
 export interface SessionStats {
   toolResults: number;

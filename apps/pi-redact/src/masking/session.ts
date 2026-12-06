@@ -1,8 +1,8 @@
 import { createRedactor } from "@buyong/redact";
 import { Data, Effect, Ref } from "effect";
+import type { LoadedSettings } from "../settings/layers.js";
 import { TextCache } from "./cache.js";
 import { createMaskEngine, type MaskEngine, type MaskObservation } from "./engine.js";
-import type { LoadedSettings } from "./settings.js";
 
 /** Bounds stay in characters, not bytes, matching TextCache's accounting. */
 const REQUEST_CACHE_CHARACTERS = 8 * 1024 * 1024;

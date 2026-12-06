@@ -1,16 +1,15 @@
 import { readFileSync, statSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { createMaskEngine } from "../../dist/engine.js";
-import { REDACTION_MARKER } from "../../dist/render.js";
+import { createMaskEngine } from "../../dist/masking/engine.js";
+import { REDACTION_MARKER } from "../../dist/masking/render.js";
+import { parseSettingsDocument } from "../../dist/settings/document.js";
+import { readSettingsFile, writeSettingsFile } from "../../dist/settings/file.js";
 import {
   globalSettingsPath,
   loadSettings,
   mergeRedactionConfigs,
-  parseSettingsDocument,
   projectSettingsPath,
-  readSettingsFile,
-  writeSettingsFile,
-} from "../../dist/settings.js";
+} from "../../dist/settings/layers.js";
 import { temporaryTree } from "../support/fixtures.mjs";
 
 const M = REDACTION_MARKER;

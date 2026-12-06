@@ -1,8 +1,8 @@
 import { statSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { ANALYTICS_RETENTION_DAYS, AnalyticsStore } from "../../dist/analytics.js";
-import { buildExcerpt, decodeExcerpt, encodeExcerpt, excerptDiffText } from "../../dist/excerpt.js";
-import { REDACTION_MARKER } from "../../dist/render.js";
+import { ANALYTICS_RETENTION_DAYS, AnalyticsStore } from "../../dist/analytics/store.js";
+import { buildExcerpt, decodeExcerpt, encodeExcerpt, excerptDiffText } from "../../dist/analytics/excerpt.js";
+import { REDACTION_MARKER } from "../../dist/masking/render.js";
 import { temporaryTree } from "../support/fixtures.mjs";
 
 const M = REDACTION_MARKER;

@@ -1,8 +1,8 @@
 import { createRedactor } from "@buyong/redact";
 import { describe, expect, it } from "vitest";
-import { TextCache } from "../../dist/cache.js";
-import { createMaskEngine } from "../../dist/engine.js";
-import { countMarkers, REDACTION_MARKER } from "../../dist/render.js";
+import { TextCache } from "../../dist/masking/cache.js";
+import { createMaskEngine } from "../../dist/masking/engine.js";
+import { countMarkers, REDACTION_MARKER } from "../../dist/masking/render.js";
 
 const M = REDACTION_MARKER;
 const engine = createMaskEngine(createRedactor());

@@ -12,15 +12,15 @@ import {
 } from "@buyong/redact";
 import { getSettingsListTheme, type Theme } from "@earendil-works/pi-coding-agent";
 import { type Component, type Focusable, type SettingItem, SettingsList } from "@earendil-works/pi-tui";
-import type { MaskPreview } from "../masking-session.js";
-import { errorText } from "../notify.js";
+import { errorText } from "../display/notify.js";
+import type { MaskPreview } from "../masking/session.js";
 import {
-  type CustomTarget,
   EMPTY_SETTINGS_DOCUMENT,
   type SettingsDocument,
   type SettingsScope,
   SWITCHABLE_RULE_IDS,
-} from "../settings.js";
+} from "../settings/document.js";
+import type { CustomTarget } from "../settings/layers.js";
 import { messageLines, type PanelMessage, paragraph, title } from "./common.js";
 import { ListEditor } from "./list-editor.js";
 import { SwitchList } from "./switch-list.js";

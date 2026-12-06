@@ -1,6 +1,6 @@
 import { renderDiff, type Theme } from "@earendil-works/pi-coding-agent";
 import { type Component, type Focusable, Input, wrapTextWithAnsi } from "@earendil-works/pi-tui";
-import type { MaskPreview } from "../masking-session.js";
+import type { MaskPreview } from "../masking/session.js";
 import { hint, paragraph, title } from "./common.js";
 
 export interface TryPanelOptions {

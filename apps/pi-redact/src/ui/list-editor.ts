@@ -8,7 +8,7 @@ import {
   SelectList,
   truncateToWidth,
 } from "@earendil-works/pi-tui";
-import { errorText } from "../notify.js";
+import { errorText } from "../display/notify.js";
 import { hint, messageLines, type PanelMessage, paragraph, title } from "./common.js";
 
 export interface FormField {

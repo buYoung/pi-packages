@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { AnalyticsStore, analyticsPath } from "../../dist/analytics.js";
+import { AnalyticsStore, analyticsPath } from "../../dist/analytics/store.js";
 import { ENV_FILE, leakedSecrets, SECRETS, temporaryTree } from "../support/fixtures.mjs";
 import { conversationOf, startSession, systemOf } from "../support/pi.mjs";
 

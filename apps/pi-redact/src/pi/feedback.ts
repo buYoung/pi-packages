@@ -1,7 +1,7 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import type { MaskingStatus } from "../masking-session.js";
-import { notify } from "../notify.js";
-import { emptyStats, type SessionStats } from "../status.js";
+import { notify } from "../display/notify.js";
+import { emptyStats, type SessionStats } from "../display/status.js";
+import type { MaskingStatus } from "../masking/session.js";
 
 const STATUS_KEY = "pi-redact";
 

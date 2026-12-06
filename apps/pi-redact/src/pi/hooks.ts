@@ -1,13 +1,13 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Effect, Exit } from "effect";
-import type { RedactionSource } from "../analytics.js";
-import type { AnalyticsSession } from "../analytics-session.js";
-import { findMaskedWriteEffect, MASKED_WRITE_REASON } from "../guard.js";
-import type { MaskingSession } from "../masking-session.js";
-import { maskMessages, maskSessionEntriesInPlace, WITHHELD_TEXT } from "../messages.js";
-import { errorText, notify } from "../notify.js";
-import { REDACTION_MARKER } from "../render.js";
-import { maskToolResult, withheldToolResult } from "../tool-results.js";
+import type { AnalyticsSession } from "../analytics/session.js";
+import type { RedactionSource } from "../analytics/store.js";
+import { errorText, notify } from "../display/notify.js";
+import { findMaskedWriteEffect, MASKED_WRITE_REASON } from "../masking/guard.js";
+import { maskMessages, maskSessionEntriesInPlace, WITHHELD_TEXT } from "../masking/messages.js";
+import { REDACTION_MARKER } from "../masking/render.js";
+import type { MaskingSession } from "../masking/session.js";
+import { maskToolResult, withheldToolResult } from "../masking/tool-results.js";
 import { ANALYTICS_COMMAND } from "./commands.js";
 import type { SessionFeedback } from "./feedback.js";
 

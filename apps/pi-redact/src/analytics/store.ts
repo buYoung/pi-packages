@@ -2,8 +2,8 @@ import { createHash } from "node:crypto";
 import { chmodSync, closeSync, mkdirSync, openSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { SETTINGS_DIRECTORY } from "../settings/layers.js";
 import { buildExcerpt, decodeExcerpt, type Excerpt, encodeExcerpt } from "./excerpt.js";
-import { SETTINGS_DIRECTORY } from "./settings.js";
 
 /** Records older than this are deleted. Fixed: the store holds the original values. */
 export const ANALYTICS_RETENTION_DAYS = 30;
