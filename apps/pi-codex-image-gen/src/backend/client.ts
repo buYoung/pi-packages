@@ -1,5 +1,5 @@
 import { STATUS_CODES } from "node:http";
-import type { GifOptions, ImageRequestPlan } from "./arguments.js";
+import type { GifOptions, ImageRequestPlan } from "../tool/arguments.js";
 import type { OpenAiCredentials } from "./auth.js";
 import { boundErrorText } from "./error-output.js";
 import { isValidImageBase64 } from "./image-data.js";

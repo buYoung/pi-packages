@@ -1,45 +1,45 @@
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
-import { registerImageGenSettingsCommand } from "./commands.js";
+import { registerImageGenSettingsCommand } from "./settings/commands.js";
+import { ImageGenSettingsStore } from "./settings/settings.js";
+import { disableImageZoom, enableImageZoom } from "./terminal/image-zoom.js";
 import {
     applyExposureDecision,
     createExposureState,
     hideImagegenSkill,
     latestBranchRecord,
-} from "./exposure.js";
-import { disableImageZoom, enableImageZoom } from "./image-zoom.js";
-import { ImageGenSettingsStore } from "./settings.js";
+} from "./tool/exposure.js";
 import {
     createImageGenTool,
     IMAGE_GEN_TOOL_NAME,
     imageGenTool,
-} from "./tool.js";
+} from "./tool/tool.js";
 
-export type {
-    GifOptions,
-    ImageBackground,
-    ImageGenArguments,
-    ImageModel,
-    ImageRequestPlan,
-} from "./arguments.js";
-export { parseImageGenArguments } from "./arguments.js";
 export {
     MISSING_CREDENTIAL_MESSAGE,
     type OpenAiCredentials,
     resolveOpenAiCredentials,
-} from "./auth.js";
+} from "./backend/auth.js";
+export type { ImageModel } from "./settings/settings.js";
+export type {
+    GifOptions,
+    ImageBackground,
+    ImageGenArguments,
+    ImageRequestPlan,
+} from "./tool/arguments.js";
+export { parseImageGenArguments } from "./tool/arguments.js";
 export {
     applyExposureDecision,
     EXPOSURE_ENTRY_TYPE,
     type ExposureRecord,
     IMAGEGEN_SKILL_NAME,
-} from "./exposure.js";
+} from "./tool/exposure.js";
 export {
     IMAGE_GEN_SCHEMA,
     IMAGE_GEN_TOOL_LABEL,
     IMAGE_GEN_TOOL_NAME,
     type ImageGenDetails,
     imageGenTool,
-} from "./tool.js";
+} from "./tool/tool.js";
 
 /**
  * Pi extension entry: registers the Codex-compatible `image_gen` tool and gates its exposure

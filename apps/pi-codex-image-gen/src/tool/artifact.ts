@@ -1,6 +1,6 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { isValidImageBase64 } from "./image-data.js";
+import { isValidImageBase64 } from "../backend/image-data.js";
 
 /** `GENERATED_IMAGE_ARTIFACTS_DIR` in Codex `artifact.rs`. */
 export const GENERATED_IMAGES_DIR = "generated_images";

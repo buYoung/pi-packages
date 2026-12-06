@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { parseImageGenArguments } from "../dist/arguments.js";
-import { ImagesClient } from "../dist/backend.js";
+import { parseImageGenArguments } from "../dist/tool/arguments.js";
+import { ImagesClient } from "../dist/backend/client.js";
 
 const PNG =
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==";

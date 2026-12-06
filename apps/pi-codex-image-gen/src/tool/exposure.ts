@@ -3,7 +3,7 @@ import type {
     ExtensionAPI,
     ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
-import { IMAGE_AUTH_PROVIDER } from "./auth.js";
+import { IMAGE_AUTH_PROVIDER } from "../backend/auth.js";
 import { IMAGE_GEN_TOOL_NAME } from "./tool.js";
 
 /** Session entry type recording that this extension hid or re-enabled `image_gen`. */

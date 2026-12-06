@@ -2,8 +2,11 @@ import type {
     ExtensionAPI,
     ExtensionCommandContext,
 } from "@earendil-works/pi-coding-agent";
-import { IMAGE_MODELS, isImageModel } from "./arguments.js";
-import { ImageGenSettingsStore } from "./settings.js";
+import {
+    IMAGE_MODELS,
+    ImageGenSettingsStore,
+    isImageModel,
+} from "./settings.js";
 
 function report(
     ctx: ExtensionCommandContext,

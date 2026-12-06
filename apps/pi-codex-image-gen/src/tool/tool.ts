@@ -5,37 +5,43 @@ import {
     type ExtensionToolContext,
     getAgentDir,
 } from "@earendil-works/pi-coding-agent";
-import {
-    GIF_UNAVAILABLE_MESSAGE,
-    IMAGE_MODEL,
-    type ImageRequestPlan,
-    parseImageGenArguments,
-} from "./arguments.js";
-import { generatedImageFormat, saveGeneratedImage } from "./artifact.js";
-import { resolveOpenAiCredentials } from "./auth.js";
+import { resolveOpenAiCredentials } from "../backend/auth.js";
 import {
     ImageRequestError,
     type ImageResponse,
     ImagesClient,
     type ReferenceImage,
-} from "./backend.js";
-import {
-    IMAGE_GEN_DESCRIPTION,
-    IMAGE_GEN_GIF_DESCRIPTION,
-} from "./description.js";
+} from "../backend/client.js";
 import {
     collectRecentImages,
     loadReferenceImages,
     ReferenceImageError,
-} from "./reference-images.js";
-import { renderImageGenCall, renderImageGenResult } from "./render.js";
+} from "../backend/reference-images.js";
+import {
+    IMAGE_MODEL,
+    type ImageGenSettings,
+    ImageGenSettingsStore,
+} from "../settings/settings.js";
+import {
+    renderImageGenCall,
+    renderImageGenResult,
+} from "../terminal/render.js";
+import {
+    GIF_UNAVAILABLE_MESSAGE,
+    type ImageRequestPlan,
+    parseImageGenArguments,
+} from "./arguments.js";
+import { generatedImageFormat, saveGeneratedImage } from "./artifact.js";
+import {
+    IMAGE_GEN_DESCRIPTION,
+    IMAGE_GEN_GIF_DESCRIPTION,
+} from "./description.js";
 import {
     detailsForPlan,
     errorResult,
     generatedImageResult,
     type ImageGenDetails,
 } from "./result.js";
-import { type ImageGenSettings, ImageGenSettingsStore } from "./settings.js";
 
 export const IMAGE_GEN_TOOL_NAME = "image_gen";
 export const IMAGE_GEN_TOOL_LABEL = "Image generation";

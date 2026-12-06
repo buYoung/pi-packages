@@ -5,7 +5,7 @@ import {
     convertToPng,
     type ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
-import type { ReferenceImage } from "./backend.js";
+import type { ReferenceImage } from "./client.js";
 
 /** Formats whose source bytes Codex sends unchanged (`can_preserve_source_bytes`). */
 const PASS_THROUGH_MIME = {

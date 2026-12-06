@@ -1,14 +1,7 @@
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
+import { IMAGE_MODEL, type ImageModel } from "../settings/settings.js";
 
-export const IMAGE_MODELS = ["gpt-image-2.5", "gpt-image-2"] as const;
-export type ImageModel = (typeof IMAGE_MODELS)[number];
-/** Default image model; users can select either supported model in settings. */
-export const IMAGE_MODEL: ImageModel = "gpt-image-2.5";
-
-export function isImageModel(value: unknown): value is ImageModel {
-    return value === "gpt-image-2.5" || value === "gpt-image-2";
-}
 /** Maximum reference images per edit (`MAX_EDIT_IMAGES` in Codex `tool.rs`). */
 export const MAX_EDIT_IMAGES = 5;
 

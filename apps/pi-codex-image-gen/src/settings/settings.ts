@@ -2,7 +2,15 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
-import { IMAGE_MODEL, type ImageModel, isImageModel } from "./arguments.js";
+
+export const IMAGE_MODELS = ["gpt-image-2.5", "gpt-image-2"] as const;
+export type ImageModel = (typeof IMAGE_MODELS)[number];
+/** Default image model; users can select either supported model in settings. */
+export const IMAGE_MODEL: ImageModel = "gpt-image-2.5";
+
+export function isImageModel(value: unknown): value is ImageModel {
+    return value === "gpt-image-2.5" || value === "gpt-image-2";
+}
 
 /** Saved image settings after defaults: the model and the opt-in GIF output. */
 export interface ImageGenSettings {
