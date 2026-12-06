@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.1.18] - 2026-12-06
+
 ### Improved
 
 - Update Effect and the bundled `@effect/platform-node` to 4.2.0.

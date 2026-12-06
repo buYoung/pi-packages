@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [0.1.18] - 2026-12-06
+
 ### 달라진 것
 
 - Effect와 포함된 `@effect/platform-node`를 4.2.0으로 업데이트했습니다.
