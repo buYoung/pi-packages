@@ -1,7 +1,7 @@
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { Effect } from "effect";
 import { toDevinFailure, type DevinError, type DevinFailure } from "../../../core/errors.ts";
-import { ExtensionConfig } from "../../app/config.ts";
+import { ExtensionConfig } from "../../config.ts";
 import type { ExtensionRuntime } from "../../app/runtime.ts";
 import { ModelCatalog } from "../../features/catalog/service.ts";
 import { DisplaySettings } from "../../features/settings/service.ts";

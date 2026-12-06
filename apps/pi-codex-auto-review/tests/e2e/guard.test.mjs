@@ -1018,7 +1018,7 @@ test("[package] npm tarball loads the default factory through public Pi APIs wit
         packed.files.some((file) => file.path === "dist/tools/executor.js"),
     ).toBeTruthy();
     expect(
-        packed.files.some((file) => file.path === "dist/approval-commands.js"),
+        packed.files.some((file) => file.path === "dist/approvals/commands.js"),
     ).toBeTruthy();
     expect(
         packed.files.some(

@@ -1,14 +1,12 @@
 import { expect, test } from "vitest";
 import {
-    approvalEligible,
-    createAction,
-    createProfile,
-} from "../../dist/contracts.js";
-import { validateSettings } from "../../dist/policy/index.js";
-import {
     externalPolicy,
     requiresMcpApproval,
 } from "../../dist/tools/external.js";
+import { approvalEligible } from "../../dist/approvals/manager.js";
+import { createAction } from "../../dist/action-identity.js";
+import { createProfile } from "../../dist/policy/profile.js";
+import { validateSettings } from "../../dist/policy/settings.js";
 
 test("[external-policy] Codex MCP annotation precedence and four approval modes", () => {
     for (const [annotations, expected] of [

@@ -3,9 +3,7 @@ import type { HttpClientError, HttpClientResponse } from "effect/http";
 import { DevinError, toDevinFailure, type DevinFailure } from "../errors.ts";
 import { failWith } from "../validation.ts";
 
-export { discardResponse } from "./http/response.ts";
-export { makeFetchHttpClient } from "./http/fetch-client.ts";
-export { makeNodeHttpClient, type HTTPTransportOptions } from "./http/node-client.ts";
+export { discardResponse } from "../services/http/response.ts";
 
 /** Keeps the transport cause (message and Node error code) so callers can tell network failures apart. */
 export function fromHttpClientError(error: HttpClientError.HttpClientError): DevinFailure {

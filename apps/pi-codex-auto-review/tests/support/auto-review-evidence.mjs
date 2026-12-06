@@ -2,7 +2,7 @@ import { expect } from "vitest";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { CODEX_EXECPOLICY_REVISION } from "../../dist/policy/rules.js";
-import { validatePlatformEvidence } from "../../dist/reports.js";
+import { validatePlatformEvidence } from "./reports.ts";
 import { reportRoot } from "./evidence-store.mjs";
 import { suites } from "./suites.mjs";
 

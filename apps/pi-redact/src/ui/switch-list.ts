@@ -1,6 +1,6 @@
 import { getSettingsListTheme, type Theme } from "@earendil-works/pi-coding-agent";
 import { type Component, type SettingItem, SettingsList } from "@earendil-works/pi-tui";
-import { errorText } from "../notify.js";
+import { errorText } from "../display/notify.js";
 import { messageLines, type PanelMessage, paragraph, title } from "./common.js";
 
 export interface SwitchItem {

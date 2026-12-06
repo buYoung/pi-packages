@@ -91,9 +91,7 @@ describe("shared runtime consumers", () => {
       files: [
         "src/",
         "!src/cache/types.ts",
-        "!src/auth/resolver.ts",
-        "!src/auth/pi-resolver.ts",
-        "!src/pi/chat.ts",
+        "!src/render/types.ts",
         "README.md",
         "README.ko.md",
         "CHANGELOG.md",

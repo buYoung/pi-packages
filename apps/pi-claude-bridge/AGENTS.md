@@ -10,7 +10,7 @@ This provider runs Claude Code conversations through Pi while leaving tool execu
 
 ### Stable Ownership Boundaries
 
-- **Provider lifetime.** Begin in `src/adapters/pi/registration.ts`, `src/app/layer.ts`, and `src/app/runtime.ts`. Registration and shutdown must not replace or remove another instance's provider. Verify with `tests/unit-provider-registration.mjs` and `tests/unit-cross-session-turns.mjs`.
+- **Provider lifetime.** Begin in `src/app/registration.ts`, `src/app/layer.ts`, and `src/app/runtime.ts`. Registration and shutdown must not replace or remove another instance's provider. Verify with `tests/unit-provider-registration.mjs` and `tests/unit-cross-session-turns.mjs`.
 - **SDK requests.** Environment, launch settings, and reasoning policy belong to `src/adapters/claude/environment.ts`, `launch-settings.ts`, and `request-options.ts`. `query-options.ts` assembles them; `client.ts` owns SDK invocation and instance-local injection. Follow changes to the final captured options and the child-env, launch-settings, and request-options unit cases.
 - **Prompt ownership.** `src/features/prompt/capture.ts` connects structured Pi instructions to `src/features/query/service.ts`. Preserve instruction provenance and reject unsafe projection rather than substituting an empty prompt. The prompt-capture, turn-failure, and agent-start-capture tests exercise this boundary.
 - **Session reconstruction.** Start in `src/features/session/service.ts`, `continuity.ts`, and `mirror-store.ts`. Pi history is authoritative; prior Claude files supply compatible carried data, not permission to resume an old writer. Check shared-session, continuity, and rebuild-fidelity tests.

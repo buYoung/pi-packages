@@ -3,7 +3,7 @@ import { test } from "node:test";
 import {
     GIF_UNAVAILABLE_MESSAGE,
     parseImageGenArguments,
-} from "../dist/arguments.js";
+} from "../dist/tool/arguments.js";
 
 const enabled = (args) =>
     parseImageGenArguments(args, "gpt-image-2", /*isGifEnabled*/ true);

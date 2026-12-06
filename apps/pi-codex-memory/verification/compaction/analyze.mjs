@@ -5,7 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { buildSessionProjection } from "@earendil-works/pi-coding-agent";
 import { memoryFailureCode } from "../../dist/failure.js";
-import { renderProjection } from "../../dist/sources.js";
+import { renderProjection } from "../../dist/sources/rendering.js";
 import { privateJSON } from "../live/runtime.mjs";
 import { LENGTHS, MODELS, sha256 } from "./fixtures.mjs";
 

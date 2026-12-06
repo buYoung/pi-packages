@@ -1,6 +1,6 @@
 import { input, select } from "@inquirer/prompts";
 import { fetchModelIds } from "../../src/models/api.ts";
-import { OLLAMA_BASE } from "../../src/models/base.ts";
+import { OLLAMA_BASE } from "../../src/shared/endpoint.ts";
 import { runChat } from "./chat.ts";
 import { runDiagnostic } from "./diagnostics.ts";
 import { showModelMetadata } from "./models.ts";
@@ -122,7 +122,9 @@ Run it in an interactive terminal in the monorepo after pnpm install.`);
         }
 
         console.log(`\nFetching the model list: ${OLLAMA_BASE}/v1/models`);
-        const modelIds = [...new Set(await dependencies.fetchModelIds(controller.signal))].sort();
+        const modelIds = [
+          ...new Set(await dependencies.fetchModelIds(controller.signal, process.env.OLLAMA_API_KEY)),
+        ].sort();
         if (modelIds.length === 0) {
           throw new Error("Ollama returned an empty model list. Try again later.");
         }

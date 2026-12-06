@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { normalizeContext, type AssistantMessage, type Message } from "@earendil-works/pi-ai";
-import { toDevinTranscript } from "../src/pi/adapters/pi/transcript.ts";
+import { toDevinTranscript } from "../src/pi/features/inference/transcript.ts";
 import { model, runSync } from "./helpers.ts";
 
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";

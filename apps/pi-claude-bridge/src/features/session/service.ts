@@ -39,7 +39,7 @@ export function createSessionSync({ diagnostics, configuration, sessions, prompt
 	function readCarriedSession(sessionId: string, cwd: string): CarriedSessionData | undefined {
 		let previous: ReturnType<typeof openSession>;
 		try {
-			previous = openSession({ sessionId, projectPath: cwd, claudeDir: process.env.CLAUDE_CONFIG_DIR });
+			previous = openSession({ sessionId, projectPath: cwd, claudeDir: configuration.claudeConfigDir() });
 		} catch (error) {
 			// A killed writer may have left a partial last line. Failure to carry must
 			// not prevent rebuilding from Pi's authoritative history.
@@ -137,12 +137,12 @@ export function createSessionSync({ diagnostics, configuration, sessions, prompt
 			diagnostics.debug(`WARNING session verify: ${msg}`);
 			configuration.piUI?.notify(
 				`Session file issue: ${msg}\n` +
-				`cwd=${cwd} realpath=${safeRealpath(cwd)} CLAUDE_CONFIG_DIR=${process.env.CLAUDE_CONFIG_DIR ?? "(unset)"}\n` +
+				`cwd=${cwd} realpath=${safeRealpath(cwd)} CLAUDE_CONFIG_DIR=${configuration.claudeConfigDir() ?? "(unset)"}\n` +
 				`Please copy and paste this message into a new issue at https://github.com/buYoung/pi-packages/issues/new` +
 				(diagnostics.DEBUG ? ` and attach ${debugLogPath()}` : ` (rerun with CLAUDE_BRIDGE_DEBUG=1 to capture a debug log)`),
 				"warning",
 			);
-			diagnostics.diagDump("session_verify_fail", { msg, jsonlPath, cwd, realpath: safeRealpath(cwd), claudeConfigDir: process.env.CLAUDE_CONFIG_DIR ?? null });
+			diagnostics.diagDump("session_verify_fail", { msg, jsonlPath, cwd, realpath: safeRealpath(cwd), claudeConfigDir: configuration.claudeConfigDir() ?? null });
 		}
 	}
 
@@ -166,7 +166,7 @@ export function createSessionSync({ diagnostics, configuration, sessions, prompt
 		if (realCwd !== cwd) diagnostics.debug(`${label}: realpath(cwd)=${realCwd} (DIFFERS — symlink-resolved path is what CC SDK uses)`);
 		diagnostics.debug(`${label}: jsonlPath=${jsonlPath}`);
 		diagnostics.debug(`${label}: fileExists=${fileExists}${fileSize != null ? ` size=${fileSize}` : ""}`);
-		diagnostics.debug(`${label}: env.CLAUDE_CONFIG_DIR=${process.env.CLAUDE_CONFIG_DIR ?? "(unset)"} HOME=${process.env.HOME ?? "(unset)"}`);
+		diagnostics.debug(`${label}: env.CLAUDE_CONFIG_DIR=${configuration.claudeConfigDir() ?? "(unset)"} HOME=${process.env.HOME ?? "(unset)"}`);
 	}
 
 	// Two semantic paths:
@@ -273,13 +273,13 @@ export function createSessionSync({ diagnostics, configuration, sessions, prompt
 		// Rebuild in place unless an abort/discard may still have a writer. Saved
 		// output paths must survive even when the JSONL itself is replaced.
 		const preserveId = previousSessionId !== undefined && !sharedSession?.forceRotate;
-		const linkedSessionId = previousSessionId === undefined ? lookupSessionLink(piSessionId, cwd, diagnostics.debug) : undefined;
+		const linkedSessionId = previousSessionId === undefined ? lookupSessionLink(piSessionId, cwd, diagnostics.debug, configuration.claudeConfigDir) : undefined;
 		const carrySource = previousSessionId ?? linkedSessionId;
 		const carried = carrySource !== undefined ? readCarriedSession(carrySource, cwd) : undefined;
 		if (linkedSessionId) diagnostics.debug(`Case 2: carrying from linked session ${linkedSessionId.slice(0, 8)} (new process, read-only)`);
 		const session = createSession({
 			projectPath: cwd,
-			claudeDir: process.env.CLAUDE_CONFIG_DIR,
+			claudeDir: configuration.claudeConfigDir(),
 			...(preserveId ? { sessionId: previousSessionId } : {}),
 			...(modelId ? { model: modelId } : {}),
 		});

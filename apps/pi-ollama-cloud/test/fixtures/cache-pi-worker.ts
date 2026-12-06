@@ -9,8 +9,8 @@ import {
   SessionManager,
   SettingsManager,
 } from "@earendil-works/pi-coding-agent";
-import { loadCache } from "../../src/cache/storage.ts";
 import extension from "../../src/index.ts";
+import { getDefaultWebCache } from "../../src/pi/web-tools.ts";
 
 const [path, key] = process.argv.slice(2);
 const agentDir = process.env.PI_CODING_AGENT_DIR;
@@ -35,7 +35,7 @@ globalThis.fetch = async (url) => {
   counts.unexpected += 1;
   throw new Error("Unexpected fixture transport");
 };
-loadCache();
+getDefaultWebCache().loadCache();
 const settingsManager = SettingsManager.inMemory({ retry: { enabled: false }, compaction: { enabled: false } });
 const modelRuntime = await ModelRuntime.create({
   authPath: join(agentDir, "auth.json"),

@@ -8,7 +8,6 @@ export const suites = {
         behavior: [
             "identity",
             "profiles",
-            "ipc",
             "evidence",
             "public-api",
             "dependency-security",

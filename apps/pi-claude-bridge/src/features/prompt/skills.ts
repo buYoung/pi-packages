@@ -1,8 +1,6 @@
 import { formatSkillsForPrompt, type Skill } from "@earendil-works/pi-coding-agent";
 import type { SkillReadTool } from "./types.js";
-
-export const MCP_SERVER_NAME = "custom-tools";
-export const MCP_TOOL_PREFIX = `mcp__${MCP_SERVER_NAME}__`;
+import { MCP_SERVER_NAME } from "../tool-bridge/names.js";
 
 export function renderSkillsBlock(skills: Skill[], readTool: SkillReadTool): string | undefined {
 	if (readTool === "none" || skills.length === 0) return undefined;

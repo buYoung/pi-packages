@@ -83,12 +83,12 @@ export function recordSessionLink(piSessionId: string | null | undefined, ccSess
 
 /** Read-only rebuild provenance, not a live mirror or permission to resume/delete
  *  that old session. The caller must create a new CC UUID when no mirror exists. */
-export function lookupSessionLink(piSessionId: string | null | undefined, cwd: string, debug: Debug): string | undefined {
+export function lookupSessionLink(piSessionId: string | null | undefined, cwd: string, debug: Debug, claudeConfigDir?: () => string | undefined): string | undefined {
 	try {
 		const writer = currentWriter(piSessionId, cwd);
 		const link = writer && lastBranchLink(writer);
 		if (!link) return undefined;
-		const path = getSessionPath(link.ccSessionId, cwd, process.env.CLAUDE_CONFIG_DIR);
+		const path = getSessionPath(link.ccSessionId, cwd, claudeConfigDir?.());
 		if (!lstatSync(dirname(path), { throwIfNoEntry: false })?.isDirectory() ||
 			!lstatSync(path, { throwIfNoEntry: false })?.isFile()) return undefined;
 		debug(`session-link: source pi=${piSessionId} cc=${link.ccSessionId}`);

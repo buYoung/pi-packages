@@ -8,4 +8,4 @@ top. The CLI fallback mode, its scripts and references, and the Codex UI metadat
 
 The description of the `image_gen` tool in this package (@buyong/pi-codex-image-gen) is derived
 from codex-rs/ext/image-generation/imagegen_description.md of the same project under the same
-license, with the modifications listed in the package source (src/description.ts).
+license, with the modifications listed in the package source (src/tool/description.ts).

@@ -5,8 +5,10 @@ import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { describe, expect, it } from "vitest";
 import { withMockFetch } from "../scripts/cli/mock-transport.ts";
 import { GENERATED_MODELS } from "../src/generated/catalog.generated.ts";
-import { getCatalogDiagnostics, refreshOllamaCatalog } from "../src/models/catalog.ts";
+import { createOllamaCatalog } from "../src/models/catalog.ts";
 import { isRecord } from "../src/models/types.ts";
+
+const { refresh: refreshOllamaCatalog, getDiagnostics: getCatalogDiagnostics } = createOllamaCatalog();
 
 describe("Pi ModelsStore catalog integration", () => {
   it("restores policy through two real runtimes and retains the last-good file on partial failure", async () => {

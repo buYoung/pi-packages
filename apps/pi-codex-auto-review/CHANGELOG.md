@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Improved
+
+- The package no longer includes code used only by its tests to validate test evidence.
+
 ## [0.8.3] - 2026-11-28
 
 ### New

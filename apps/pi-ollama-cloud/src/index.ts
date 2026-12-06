@@ -36,22 +36,33 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { createAccountRouter } from "./accounts/router.ts";
 import { createSessionAccountBinding } from "./accounts/session.ts";
 import { GENERATED_MODELS } from "./generated/catalog.generated.ts";
-import { OLLAMA_BASE } from "./models/base.ts";
-import { refreshOllamaCatalog } from "./models/catalog.ts";
+import { createOllamaCatalog } from "./models/catalog.ts";
 import { createAccountStreamSimple } from "./pi/account-stream.ts";
+import { readEnvironmentSettings } from "./pi/config.ts";
 import { registerSessionLifecycle } from "./pi/lifecycle.ts";
+import { OLLAMA_BASE, warnIgnoredApiBase } from "./shared/endpoint.ts";
+
+// Owned by this composition root and shared by every factory call (session) of this module instance, so
+// refresh generations and memory-only state carry over; createOllamaCatalog keys services by agentDir path.
+// Pi re-imports the extension on /reload, which starts a new instance.
+let catalog: ReturnType<typeof createOllamaCatalog> | undefined;
 
 export default async function (pi: ExtensionAPI) {
+  warnIgnoredApiBase(process.env.OLLAMA_API_BASE);
   // Nothing here touches files or the network; stores load lazily on first use.
   const router = createAccountRouter();
   const binding = createSessionAccountBinding((customType, data) => pi.appendEntry(customType, data));
+  catalog ??= createOllamaCatalog({
+    failureRetryMs: readEnvironmentSettings().modelFailRetryMs,
+    readApiKey: () => process.env.OLLAMA_API_KEY,
+  });
   pi.registerProvider("ollama-cloud", {
     name: "Ollama Cloud",
     baseUrl: `${OLLAMA_BASE}/v1`,
     apiKey: "$OLLAMA_API_KEY",
     api: "openai-completions",
     models: GENERATED_MODELS,
-    refreshModels: refreshOllamaCatalog,
+    refreshModels: catalog.refresh,
     streamSimple: createAccountStreamSimple({ router, binding }),
   });
   registerSessionLifecycle(pi, { router, binding });

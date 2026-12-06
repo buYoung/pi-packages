@@ -3,13 +3,12 @@ import type { LongContextSettings } from "../features/models/types.js";
 import type { Config, ProviderConfigurationServices } from "./types.js";
 import { fromSync } from "../adapters/effects.js";
 import { markStartupNoticeShown } from "../adapters/storage/configuration.js";
-import { getBridgeModels } from "../features/models/policy.js";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { ExtensionUIContext } from "@earendil-works/pi-coding-agent";
 
-export function createProviderConfiguration(): ProviderConfigurationServices {
-	// MODELS is buildModels(getModels("anthropic")) — projection kept in features/models/policy.ts.
-	const MODELS = getBridgeModels();
+export function createProviderConfiguration(loadModels: () => ProviderConfigurationServices["MODELS"]): ProviderConfigurationServices {
+	// The composition root supplies the catalog projection from features/models/policy.ts.
+	const MODELS = loadModels();
 
 	let providerSettings: NonNullable<Config["provider"]> = {};
 
@@ -63,8 +62,11 @@ export function createProviderConfiguration(): ProviderConfigurationServices {
 		get providerSettings() { return providerSettings; },
 		set providerSettings(value: typeof providerSettings) { providerSettings = value; },
 		showStartupNoticeOnce: () => fromSync(showStartupNoticeOnce),
+		// Read on every call, not once, so each session file operation sees the current environment.
+		claudeConfigDir: () => process.env.CLAUDE_CONFIG_DIR,
 	};
 }
 
 export class Configuration extends ServiceContext.Service<Configuration, ProviderConfigurationServices>()("claude-bridge/Configuration") {}
-export const ConfigurationLive = Layer.sync(Configuration, createProviderConfiguration);
+export const makeConfigurationLive = (loadModels: () => ProviderConfigurationServices["MODELS"]) =>
+	Layer.sync(Configuration, () => createProviderConfiguration(loadModels));

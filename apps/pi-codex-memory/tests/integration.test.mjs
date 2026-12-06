@@ -18,14 +18,15 @@ import {
     SettingsManager,
 } from "@earendil-works/pi-coding-agent";
 import { CURSOR_MARKER, stripTerminalSequences } from "@earendil-works/pi-tui";
-import { memoryCommand } from "../dist/commands.js";
 import { DEFAULT_SETTINGS } from "../dist/config.js";
 import extension from "../dist/index.js";
-import { EMPTY_SUMMARY, runPipeline } from "../dist/pipeline.js";
+import { memoryCommand } from "../dist/pi/commands.js";
+import { settingsCommand } from "../dist/pi/settings-commands.js";
+import { EMPTY_SUMMARY } from "../dist/pipeline/requests.js";
+import { runPipeline } from "../dist/pipeline/stages.js";
 import { MemoryRuntime } from "../dist/runtime.js";
 import { workspaceScope } from "../dist/safety.js";
-import { settingsCommand } from "../dist/settings-commands.js";
-import { MemoryStore } from "../dist/store.js";
+import { MemoryStore } from "../dist/store/memory-store.js";
 import { pickRow, terminalPicker } from "./ui.mjs";
 
 const packageDir = fileURLToPath(new URL("../", import.meta.url));
@@ -92,7 +93,7 @@ test("two argument-free memory commands are registered; tools validate disabled 
         "memory is off until the user turns it on",
     );
     const configured = new MemoryStore(join(f.agentDir, "pi-codex-memory"));
-    configured.saveSettings(workspaceScope(f.cwd), {
+    configured.scopes.saveSettings(workspaceScope(f.cwd), {
         ...DEFAULT_SETTINGS,
         useMemories: true,
         generateMemories: true,
@@ -152,7 +153,7 @@ test("two argument-free memory commands are registered; tools validate disabled 
         "injection is not persisted",
     );
     const external = new MemoryStore(join(f.agentDir, "pi-codex-memory"));
-    external.revise(workspaceScope(f.cwd), note.details.path, null);
+    external.records.revise(workspaceScope(f.cwd), note.details.path, null);
     external.close();
     assert.equal(
         await handlers.get("context")(event, ctx),
@@ -198,7 +199,7 @@ test("a summary citation counts only IDs shown in the memory context of the mode
     const scope = workspaceScope(f.cwd);
     const store = new MemoryStore(join(f.agentDir, "pi-codex-memory"));
     t.after(() => store.close());
-    const settings = store.saveSettings(scope, {
+    const settings = store.scopes.saveSettings(scope, {
         ...DEFAULT_SETTINGS,
         useMemories: true,
         generateMemories: true,
@@ -249,12 +250,12 @@ test("a summary citation counts only IDs shown in the memory context of the mode
             },
         },
     });
-    const [record] = store.records(scope);
+    const [record] = store.records.list(scope);
     const withId = summaryOf([{ path: record.path, thread_id: "session-1" }]);
     let attempt = 0;
     const setSummary = (summary) =>
-        store.completeConsolidation(
-            store.claim(
+        store.completion.completeConsolidation(
+            store.jobs.claim(
                 scope,
                 "consolidation",
                 `test-${attempt++}`,
@@ -262,8 +263,8 @@ test("a summary citation counts only IDs shown in the memory context of the mode
                 settings,
                 true,
             ),
-            store.state(scope).revision,
-            store.state(scope).inputs,
+            store.records.state(scope).revision,
+            store.records.state(scope).inputs,
             summary,
             Date.now(),
         );
@@ -305,8 +306,9 @@ test("a summary citation counts only IDs shown in the memory context of the mode
             ctx,
         );
     const usage = () =>
-        store.records(scope).find((item) => item.source?.id === "session-1")
-            .usageCount;
+        store.records
+            .list(scope)
+            .find((item) => item.source?.id === "session-1").usageCount;
 
     await handlers.get("before_agent_start")({}, ctx);
     assert.match(await call(), /thread_id=session-1/);
@@ -337,7 +339,10 @@ test("a summary citation counts only IDs shown in the memory context of the mode
     setSummary(withId);
     await handlers.get("before_agent_start")({}, ctx);
     assert.match(await call(), /thread_id=session-1/);
-    store.addNote(scope, "The release gate applies to this project only.");
+    store.records.addNote(
+        scope,
+        "The release gate applies to this project only.",
+    );
     assert.doesNotMatch(await call(), /session-1/);
     answer();
     assert.equal(usage(), 2);
@@ -387,7 +392,7 @@ test("TUI extraction returns control; reopening the menu keeps it running and St
         timestamp: Date.now(),
     });
     const store = new MemoryStore(join(f.agentDir, "pi-codex-memory"));
-    store.saveSettings(workspaceScope(f.cwd), {
+    store.scopes.saveSettings(workspaceScope(f.cwd), {
         ...DEFAULT_SETTINGS,
         useMemories: true,
         generateMemories: true,
@@ -431,7 +436,7 @@ test("TUI extraction returns control; reopening the menu keeps it running and St
             .jobs.find((job) => job.key.startsWith("extract:")).status,
         "cancelled",
     );
-    assert.equal(store.records(workspaceScope(f.cwd)).length, 0);
+    assert.equal(store.records.list(workspaceScope(f.cwd)).length, 0);
     await handlers.get("session_shutdown")();
     store.close();
 });
@@ -532,7 +537,7 @@ test("each stage picks its own model from the current Pi model and /scoped-model
         other = { provider: "fixture", id: "other" },
         upper = { provider: "fixture", id: "upper" };
     const store = new MemoryStore(join(f.agentDir, "pi-codex-memory"));
-    store.saveSettings(workspaceScope(f.cwd), {
+    store.scopes.saveSettings(workspaceScope(f.cwd), {
         ...DEFAULT_SETTINGS,
         useMemories: true,
         generateMemories: true,
@@ -665,7 +670,7 @@ function levelRegistry(available) {
 async function enabledModelPage(t, ui) {
     const f = await directory(t);
     const store = new MemoryStore(join(f.agentDir, "pi-codex-memory"));
-    store.saveSettings(workspaceScope(f.cwd), {
+    store.scopes.saveSettings(workspaceScope(f.cwd), {
         ...DEFAULT_SETTINGS,
         useMemories: true,
         generateMemories: true,
@@ -969,7 +974,7 @@ test("an in-place change that stops a running job swaps Stop current job for Rem
         timestamp: Date.now(),
     });
     const store = new MemoryStore(join(f.agentDir, "pi-codex-memory"));
-    store.saveSettings(workspaceScope(f.cwd), {
+    store.scopes.saveSettings(workspaceScope(f.cwd), {
         ...DEFAULT_SETTINGS,
         useMemories: true,
         generateMemories: true,
@@ -1015,10 +1020,10 @@ test("/codex-memory opens Saved memories; the list returns with its filter after
         screens,
     );
     const runtime = new MemoryRuntime(ctx, f.agentDir);
-    runtime.store.addNote(runtime.scope, "Release gate is amber.");
-    runtime.store.addNote(runtime.scope, "Region is birch.");
+    runtime.store.records.addNote(runtime.scope, "Release gate is amber.");
+    runtime.store.records.addNote(runtime.scope, "Region is birch.");
     await memoryCommand(commandOptions(ctx, runtime));
-    const bodies = runtime.store.records(runtime.scope).map((r) => r.body);
+    const bodies = runtime.store.records.list(runtime.scope).map((r) => r.body);
     assert.deepEqual(bodies, ["Region is birch."]);
     assert.match(screens[0], /Saved memories\s+2/);
     assert.match(
@@ -1107,11 +1112,11 @@ test("real Pi SDK loads extension, executes tools and commands, and receives eph
         onError: (error) => errors.push(error),
     });
     const store = new MemoryStore(join(f.agentDir, "pi-codex-memory"));
-    store.saveSettings(workspaceScope(f.cwd), {
+    store.scopes.saveSettings(workspaceScope(f.cwd), {
         ...DEFAULT_SETTINGS,
         useMemories: true,
     });
-    store.addNote(
+    store.records.addNote(
         workspaceScope(f.cwd),
         "Only use this local fixture's scoped history.",
     );
@@ -1280,7 +1285,7 @@ test("real Pi SDK loads extension, executes tools and commands, and receives eph
         },
     });
     const configured = new MemoryStore(join(f.agentDir, "pi-codex-memory"));
-    configured.saveSettings(workspaceScope(f.cwd), {
+    configured.scopes.saveSettings(workspaceScope(f.cwd), {
         ...DEFAULT_SETTINGS,
         useMemories: true,
         generateMemories: true,
@@ -1318,13 +1323,13 @@ test("real Pi SDK loads extension, executes tools and commands, and receives eph
     );
     const completed = new MemoryStore(join(f.agentDir, "pi-codex-memory"));
     assert.equal(
-        completed
-            .records(workspaceScope(f.cwd))
+        completed.records
+            .list(workspaceScope(f.cwd))
             .filter((record) => record.kind === "rollout").length,
         1,
     );
     assert.match(
-        completed.state(workspaceScope(f.cwd)).summary,
+        completed.records.state(workspaceScope(f.cwd)).summary,
         /rollout_summaries/,
     );
     completed.close();
@@ -1333,11 +1338,14 @@ test("real Pi SDK loads extension, executes tools and commands, and receives eph
 test("shutdown closes storage even when activity cleanup fails", async (t) => {
     const f = await directory(t),
         runtime = new MemoryRuntime(fakeContext(f), f.agentDir);
-    runtime.store.releaseActivity = () => {
+    runtime.store.activity.releaseHeartbeat = () => {
         throw new Error("cleanup unavailable");
     };
     await assert.rejects(runtime.dispose(), /cleanup unavailable/);
-    assert.throws(() => runtime.store.state(runtime.scope), /not open|closed/);
+    assert.throws(
+        () => runtime.store.records.state(runtime.scope),
+        /not open|closed/,
+    );
     await runtime.dispose();
 });
 test("retention cleanup runs while generation and recall are disabled", async (t) => {
@@ -1352,23 +1360,26 @@ test("retention cleanup runs while generation and recall are disabled", async (t
     };
     const runtime = new MemoryRuntime(ctx, f.agentDir);
     try {
-        runtime.store.saveSettings(runtime.scope, {
+        runtime.store.scopes.saveSettings(runtime.scope, {
             ...DEFAULT_SETTINGS,
             generateMemories: false,
             useMemories: false,
             pollIntervalMs: 1000,
         });
-        const note = runtime.store.addNote(
+        const note = runtime.store.records.addNote(
             runtime.scope,
             "brief retention fixture",
         );
-        runtime.store.setRetention(
+        runtime.store.records.setRetention(
             runtime.scope,
             note.path,
             true,
             Date.now() + 500,
         );
-        const path = join(runtime.store.artifactRoot(runtime.scope), note.path);
+        const path = join(
+            runtime.store.artifacts.root(runtime.scope),
+            note.path,
+        );
         assert.match(await readFile(path, "utf8"), /brief retention fixture/);
         runtime.start();
         await new Promise((resolve) => setTimeout(resolve, 1250));

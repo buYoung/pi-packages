@@ -12,6 +12,11 @@ import type { HttpTransport } from "./services/http-transport.ts";
 import type { ChatMessage, Credential, JsonObject, ModelInfo } from "./types.ts";
 import { failWith, object, requiredString } from "./validation.ts";
 
+/**
+ * Version of the host-independent API shared by the CLI and Pi. Version 2 returns Effect values instead of promises;
+ * version 3 takes the HTTP transport and device identity collection from services instead of options.
+ */
+export const CORE_CONTRACT_VERSION = 3;
 export const CLIENT_VERSION = "3000.11.92";
 export type MetadataProfile = "agent" | "standalone" | "login";
 const MODEL_DISPLAYS = [

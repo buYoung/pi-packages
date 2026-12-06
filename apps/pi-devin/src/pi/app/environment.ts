@@ -5,11 +5,11 @@ import { NodeHttpTransport, nodeTransport } from "../../core/services/http-trans
 import { NodePlatformLayer } from "../../core/services/platform.ts";
 import { DisplaySettingsFile, FusionSettingsFile, UsageStoreFile } from "../adapters/storage/files.ts";
 import { accountUsagePath, devinSettingsPath, fusionSettingsPath } from "../adapters/storage/settings-files.ts";
-import { LoginTransport } from "../features/auth/login.ts";
 import { PiImageCompressor } from "../features/inference/image-compressor.ts";
+import { LoginTransport } from "../features/login/service.ts";
 import { DisplaySettings, FusionSettings, memoryDisplaySettings, memoryFusionSettings } from "../features/settings/service.ts";
 import { NodeSidekickLauncher } from "../features/sidekick/launcher.ts";
-import { ExtensionConfig } from "./config.ts";
+import { ExtensionConfig } from "../config.ts";
 import type { ExtensionEnvironment } from "./layer.ts";
 
 /**

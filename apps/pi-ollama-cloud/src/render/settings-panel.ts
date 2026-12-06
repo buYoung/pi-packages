@@ -1,84 +1,29 @@
-import { getSelectListTheme, getSettingsListTheme, type Theme } from "@earendil-works/pi-coding-agent";
+import { getSettingsListTheme, type Theme } from "@earendil-works/pi-coding-agent";
 import {
   type Component,
   type Focusable,
-  getKeybindings,
-  Input,
-  type SelectItem,
-  SelectList,
   type SettingItem,
   SettingsList,
   truncateToWidth,
 } from "@earendil-works/pi-tui";
 import { Effect } from "effect";
 import { fromPromise, fromSync } from "../shared/effects.ts";
-import { formatUsageDetails, formatUsageStatusColored, type UsageData, type UsageStats } from "../usage/api.ts";
-import { SecretInput } from "./secret-input.ts";
+import { formatUsageDetails, formatUsageStatusColored } from "../usage/api.ts";
+import { AccountMenu } from "./account-menu.ts";
+import { AddAccountForm } from "./add-account-form.ts";
+import type {
+  PanelAccount,
+  PanelMessage,
+  PanelToggle,
+  PanelUsageReport,
+  PanelView,
+  SettingsPanelActions,
+} from "./types.ts";
 
 /** Usage report refresh interval while the panel is open. */
 export const USAGE_REPORT_INTERVAL_MS = 5_000;
 /** Delay after a rate-limited balance check. */
 export const USAGE_REPORT_BACKOFF_MS = 30_000;
-
-export interface PanelToggle {
-  enabled: boolean;
-  /** A locked toggle is shown but cannot be changed here (for example an environment override). */
-  isLocked?: boolean;
-  description: string;
-}
-
-export interface PanelAccount {
-  id: string;
-  isSession: boolean;
-  isDefault: boolean;
-  isDisabled: boolean;
-  /** Right-hand summary: key prefix, usage, and availability. */
-  summary: string;
-  description: string;
-}
-
-export interface PanelView {
-  usageStatus: PanelToggle;
-  webTools: PanelToggle;
-  accounts: PanelAccount[];
-  problems: { id: string; error: string }[];
-}
-
-export interface PanelMessage {
-  level: "info" | "warning" | "error";
-  text: string;
-}
-
-export type AccountAction = "use" | "enable" | "disable" | "reset" | "remove";
-
-export interface PanelUsageEntry {
-  id: string;
-  isSession: boolean;
-  data?: UsageData;
-  /** Request statistics, fetched for the session's account only. */
-  stats?: UsageStats;
-  error?: string;
-  isRateLimited?: boolean;
-}
-
-export interface PanelUsageReport {
-  entries: PanelUsageEntry[];
-  checkedAtMs: number;
-}
-
-/** Operations the panel triggers; implemented by the /ollama command against real state. */
-export interface SettingsPanelActions {
-  load(): Promise<PanelView>;
-  /** Fresh balances for every account; the panel calls it repeatedly while open. */
-  fetchUsageReport(signal: AbortSignal): Promise<PanelUsageReport>;
-  setUsageStatus(enabled: boolean): Promise<PanelMessage>;
-  setWebTools(enabled: boolean): Promise<PanelMessage>;
-  runAccountAction(id: string, action: AccountAction): Promise<PanelMessage>;
-  validateAccountId(id: string): string | undefined;
-  /** An unused account name offered as the default, e.g. `account-1`. */
-  suggestAccountId(): string;
-  addAccount(id: string, value: string): Promise<PanelMessage>;
-}
 
 export interface PanelRenderer {
   requestRender(): void;
@@ -100,202 +45,6 @@ function messageColor(level: PanelMessage["level"]) {
 
 function shapeOf(view: PanelView): string {
   return JSON.stringify([view.accounts.map((account) => account.id), view.problems.map((problem) => problem.id)]);
-}
-
-/** Actions for one account; removal asks for confirmation first. */
-class AccountMenu implements Component {
-  private readonly list: SelectList;
-  private readonly account: PanelAccount;
-  private readonly theme: Theme;
-  private readonly finish: (action: AccountAction | undefined) => void;
-  private isConfirmingRemoval = false;
-
-  constructor(account: PanelAccount, theme: Theme, finish: (action: AccountAction | undefined) => void) {
-    this.account = account;
-    this.theme = theme;
-    this.finish = finish;
-    const items: SelectItem[] = [];
-    if (!account.isSession && !account.isDisabled) {
-      items.push({ value: "use", label: "Use for this session", description: "Bind this session to the account" });
-    }
-    items.push(
-      account.isDisabled
-        ? { value: "enable", label: "Enable", description: "Include the account in the rotation again" }
-        : { value: "disable", label: "Disable", description: "Skip the account in the rotation" },
-      { value: "reset", label: "Clear limit markers", description: "Forget usage-limit and rejected-key markers" },
-    );
-    if (!account.isDefault) {
-      items.push({ value: "remove", label: "Remove account", description: "Delete it from the accounts file" });
-    }
-    this.list = new SelectList(items, items.length, getSelectListTheme());
-    this.list.onSelect = (item) => {
-      if (item.value === "remove") this.isConfirmingRemoval = true;
-      else finish(item.value as AccountAction);
-    };
-    this.list.onCancel = () => finish(undefined);
-  }
-
-  render(width: number): string[] {
-    const title = truncateToWidth(this.theme.fg("accent", `Account ${this.account.id}`), width);
-    if (this.isConfirmingRemoval) {
-      return [
-        title,
-        truncateToWidth(`Remove "${this.account.id}" from the accounts file?`, width),
-        truncateToWidth(this.theme.fg("dim", "Enter removes it, Esc keeps it."), width),
-      ];
-    }
-    return [title, ...this.list.render(width)];
-  }
-
-  handleInput(data: string): void {
-    if (this.isConfirmingRemoval) {
-      const keys = getKeybindings();
-      if (keys.matches(data, "tui.select.confirm")) this.finish("remove");
-      else if (keys.matches(data, "tui.select.cancel")) this.isConfirmingRemoval = false;
-      return;
-    }
-    this.list.handleInput(data);
-  }
-
-  invalidate(): void {
-    this.list.invalidate();
-  }
-}
-
-interface AddResult {
-  message: PanelMessage;
-  accountId?: string;
-}
-
-/** Longest name rendered as typed; anything longer, or with a dot, is probably a pasted key. */
-const MAX_VISIBLE_NAME_LENGTH = 32;
-const looksLikeKey = (value: string) => value.length > MAX_VISIBLE_NAME_LENGTH || value.includes(".");
-
-/**
- * The key comes first so the field most likely to receive a pasted key is always
- * masked; the account name follows, with an unused default used when left empty.
- */
-class AddAccountForm implements Component, Focusable {
-  private readonly keyInput: SecretInput;
-  private readonly nameInput: Input;
-  private readonly suggestedName: string;
-  private readonly theme: Theme;
-  private readonly actions: SettingsPanelActions;
-  private readonly finish: (result: AddResult | undefined) => void;
-  private readonly rerender: () => void;
-  private readonly keyPrefixLength: number;
-  private step: "key" | "name" | "saving" = "key";
-  private key = "";
-  private accountId = "";
-  private error: string | undefined;
-  private isFocused = false;
-
-  constructor(
-    theme: Theme,
-    actions: SettingsPanelActions,
-    keyPrefixLength: number,
-    finish: (result: AddResult | undefined) => void,
-    rerender: () => void,
-  ) {
-    this.theme = theme;
-    this.actions = actions;
-    this.keyPrefixLength = keyPrefixLength;
-    this.finish = finish;
-    this.rerender = rerender;
-    this.keyInput = new SecretInput(
-      "Paste the Ollama Cloud API key, or a $ENV/!command reference",
-      theme,
-      (value) => this.submitKey(value),
-      { visiblePrefixLength: keyPrefixLength },
-    );
-    this.suggestedName = actions.suggestAccountId();
-    this.nameInput = new Input({
-      placeholder: `${this.suggestedName} (Enter to use)`,
-      placeholderStyle: (text) => theme.fg("dim", text),
-    });
-    this.nameInput.onSubmit = (value) => this.submitName(value);
-    this.nameInput.onEscape = () => finish(undefined);
-  }
-
-  get focused(): boolean {
-    return this.isFocused;
-  }
-
-  set focused(value: boolean) {
-    this.isFocused = value;
-    this.keyInput.focused = value && this.step === "key";
-    this.nameInput.focused = value && this.step === "name";
-  }
-
-  private submitKey(value: string | undefined) {
-    if (value === undefined) {
-      this.finish(undefined);
-      return;
-    }
-    if (!value.trim()) {
-      this.error = "Enter an API key or reference, or press Esc to cancel.";
-      return;
-    }
-    this.key = value.trim();
-    this.error = undefined;
-    this.step = "name";
-    this.focused = this.isFocused;
-  }
-
-  private submitName(value: string) {
-    const id = value.trim() || this.suggestedName;
-    const error = this.actions.validateAccountId(id);
-    if (error) {
-      this.error = looksLikeKey(id)
-        ? "That looks like an API key. This field is the account name, for example work."
-        : error;
-      return;
-    }
-    this.accountId = id;
-    this.step = "saving";
-    this.error = undefined;
-    this.focused = this.isFocused;
-    this.rerender();
-    this.actions.addAccount(id, this.key).then(
-      (message) => this.finish({ message, accountId: message.level === "error" ? undefined : id }),
-      (error: unknown) => this.finish({ message: { level: "error", text: errorText(error) } }),
-    );
-  }
-
-  handleInput(data: string): void {
-    if (this.step === "key") this.keyInput.handleInput(data);
-    else if (this.step === "name") this.nameInput.handleInput(data);
-  }
-
-  private renderName(width: number): string[] {
-    const value = this.nameInput.getValue();
-    if (!looksLikeKey(value)) return this.nameInput.render(width);
-    // Never echo a pasted key in full, even in the name field.
-    const masked = `${value.slice(0, this.keyPrefixLength)}${"•".repeat(Math.max(value.length - this.keyPrefixLength, 0))}`;
-    return [truncateToWidth(`> ${masked}`, width, "")];
-  }
-
-  render(width: number): string[] {
-    const lines = [truncateToWidth(this.theme.fg("accent", "Add Ollama Cloud account"), width)];
-    if (this.step === "key") {
-      lines.push(...this.keyInput.render(width));
-    } else if (this.step === "name") {
-      lines.push(
-        truncateToWidth("Account name (1-32 lowercase letters, digits, - or _):", width),
-        ...this.renderName(width),
-        truncateToWidth(this.theme.fg("dim", "Enter saves, Esc cancels."), width),
-      );
-    } else {
-      lines.push(truncateToWidth(`Saving "${this.accountId}" and checking its balance…`, width));
-    }
-    if (this.error) lines.push(truncateToWidth(this.theme.fg("error", this.error), width));
-    return lines;
-  }
-
-  invalidate(): void {
-    this.keyInput.invalidate();
-    this.nameInput.invalidate();
-  }
 }
 
 export interface SettingsPanelOptions {

@@ -6,8 +6,8 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { authFeature } from "../scripts/cli/auth.ts";
 import { chatResponse, withMockFetch } from "../scripts/cli/mock-transport.ts";
+import { completeOllamaChat } from "../scripts/lib/chat.ts";
 import { readStoredOllamaCloudKey, resolveOllamaCloudApiKey } from "../scripts/ollama-cloud-auth.ts";
-import { completeOllamaChat } from "../src/pi/chat.ts";
 
 describe("Ollama Cloud script credentials", () => {
   let authDir: string;

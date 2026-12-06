@@ -13,12 +13,12 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
-import { memoryCommand } from "../dist/commands.js";
 import { DEFAULT_SETTINGS } from "../dist/config.js";
-import { WORKER_LIMIT } from "../dist/coordinator.js";
-import { EMPTY_SUMMARY } from "../dist/pipeline.js";
+import { memoryCommand } from "../dist/pi/commands.js";
+import { WORKER_LIMIT } from "../dist/pipeline/coordinator.js";
+import { EMPTY_SUMMARY } from "../dist/pipeline/requests.js";
 import { MemoryRuntime } from "../dist/runtime.js";
-import { ACTIVITY_TTL_MS } from "../dist/store.js";
+import { ACTIVITY_TTL_MS } from "../dist/store/activity.js";
 import { pickRow, terminalPicker } from "./ui.mjs";
 
 const HOUR = 3_600_000;
@@ -263,7 +263,7 @@ test("the heartbeat marks a session open only while memory is on", async (t) => 
     const f = await fixture(t);
     const { runtime } = f.open();
     const isOpen = () =>
-        runtime.store.isSessionOpen(runtime.sessionId, f.clock.now);
+        runtime.store.activity.isSessionOpen(runtime.sessionId, f.clock.now);
     await runtime.tick();
     assert.equal(isOpen(), false, "memory off records nothing");
     await runtime.saveSettings(ENABLED);
@@ -282,13 +282,13 @@ test("one session per scope coordinates; only closed, idle conversations become 
     const f = await fixture(t);
     const a = f.open(),
         b = f.open();
-    a.runtime.store.saveSettings(a.runtime.scope, ENABLED);
+    a.runtime.store.scopes.saveSettings(a.runtime.scope, ENABLED);
     await f.writeSession("closed-1", START - 3 * HOUR);
     await f.writeSession("open-1", START - 3 * HOUR);
     await f.writeSession("recent-1", START - HOUR / 2);
     // Another Pi process keeps open-1 open; its heartbeat is renewed every step.
     const keepOpen = () =>
-        a.runtime.store.activity(
+        a.runtime.store.activity.heartbeat(
             a.runtime.scope,
             "open-1",
             "another-process",
@@ -315,18 +315,21 @@ test("one session per scope coordinates; only closed, idle conversations become 
     assert.equal(a.model.consolidations, 1);
     assert.deepEqual(b.model.extractions, []);
     assert.equal(b.model.consolidations, 0);
-    const records = a.runtime.store.records(a.runtime.scope);
+    const records = a.runtime.store.records.list(a.runtime.scope);
     assert.deepEqual(
         records.map((record) => record.source.id),
         ["closed-1"],
     );
-    assert.match(a.runtime.store.state(a.runtime.scope).summary, /closed-1/);
+    assert.match(
+        a.runtime.store.records.state(a.runtime.scope).summary,
+        /closed-1/,
+    );
 });
 
 test("at most eight conversations run at once, and the summary waits until none is left", async (t) => {
     const f = await fixture(t);
     const a = f.open();
-    a.runtime.store.saveSettings(a.runtime.scope, ENABLED);
+    a.runtime.store.scopes.saveSettings(a.runtime.scope, ENABLED);
     const ids = Array.from({ length: 12 }, (_, index) => `closed-${index}`);
     for (const [index, id] of ids.entries())
         await f.writeSession(id, START - 3 * HOUR - index * 60_000);
@@ -352,14 +355,14 @@ test("at most eight conversations run at once, and the summary waits until none 
     await f.step(30_000, a.runtime);
     await f.step(30_000, a.runtime);
     assert.equal(a.model.consolidations, 1);
-    assert.equal(a.runtime.store.records(a.runtime.scope).length, 12);
+    assert.equal(a.runtime.store.records.list(a.runtime.scope).length, 12);
 });
 
 test("when the coordinating session freezes, another takes over and the conversation becomes memory once", async (t) => {
     const f = await fixture(t);
     const a = f.open(),
         b = f.open();
-    a.runtime.store.saveSettings(a.runtime.scope, ENABLED);
+    a.runtime.store.scopes.saveSettings(a.runtime.scope, ENABLED);
     await f.writeSession("closed-1", START - 3 * HOUR);
     a.model.hold = new Promise(() => {});
     await f.step(0, a.runtime, b.runtime);
@@ -389,8 +392,8 @@ test("when the coordinating session freezes, another takes over and the conversa
     await settled(b.runtime);
     assert.deepEqual(b.model.extractions, ["closed-1"]);
     assert.deepEqual(
-        b.runtime.store
-            .records(b.runtime.scope)
+        b.runtime.store.records
+            .list(b.runtime.scope)
             .map((record) => record.source.id),
         ["closed-1"],
     );
@@ -399,10 +402,10 @@ test("when the coordinating session freezes, another takes over and the conversa
 test("after a long gap the coordinator waits for open sessions to renew their heartbeat", async (t) => {
     const f = await fixture(t);
     const a = f.open();
-    a.runtime.store.saveSettings(a.runtime.scope, ENABLED);
+    a.runtime.store.scopes.saveSettings(a.runtime.scope, ENABLED);
     await f.writeSession("open-1", START - 3 * HOUR);
     const keepOpen = () =>
-        a.runtime.store.activity(
+        a.runtime.store.activity.heartbeat(
             a.runtime.scope,
             "open-1",
             "another-process",
@@ -433,7 +436,7 @@ test("after a long gap the coordinator waits for open sessions to renew their he
 test("typing stops only the current conversation's job; Stop and shutdown stop every job and release the lease", async (t) => {
     const f = await fixture(t);
     const a = f.open();
-    a.runtime.store.saveSettings(a.runtime.scope, ENABLED);
+    a.runtime.store.scopes.saveSettings(a.runtime.scope, ENABLED);
     await f.writeSession("closed-1", START - 3 * HOUR);
     await f.writeSession("closed-2", START - 3 * HOUR);
     a.model.hold = new Promise(() => {});
@@ -487,7 +490,7 @@ test("a killed session's expired heartbeat and lease are removed at the next hea
     const f = await fixture(t);
     const a = f.open(),
         b = f.open();
-    a.runtime.store.saveSettings(a.runtime.scope, ENABLED);
+    a.runtime.store.scopes.saveSettings(a.runtime.scope, ENABLED);
     await f.step(0, a.runtime, b.runtime);
     assert.equal(isLeader(a.runtime), true);
     // A is killed: it never renews or releases its rows. Then B turns memory off.
@@ -512,7 +515,7 @@ test("turning memory off in any session stops coordination and releases the leas
     const f = await fixture(t);
     const a = f.open(),
         b = f.open();
-    a.runtime.store.saveSettings(a.runtime.scope, ENABLED);
+    a.runtime.store.scopes.saveSettings(a.runtime.scope, ENABLED);
     await f.step(0, a.runtime, b.runtime);
     assert.equal(isLeader(a.runtime), true);
     assert.equal(f.inspect("SELECT * FROM activity").length, 2);
@@ -526,7 +529,7 @@ test("turning memory off in any session stops coordination and releases the leas
 test("a finished conversation is not reread until its file changes, and a change makes memory again", async (t) => {
     const f = await fixture(t);
     const a = f.open();
-    a.runtime.store.saveSettings(a.runtime.scope, ENABLED);
+    a.runtime.store.scopes.saveSettings(a.runtime.scope, ENABLED);
     const first = await f.writeSession("closed-1", START - 3 * HOUR);
     const second = await f.writeSession("closed-2", START - 3 * HOUR);
     await f.step(0, a.runtime);
@@ -574,13 +577,16 @@ test("a finished conversation is not reread until its file changes, and a change
 test("the timer starts the heartbeat with the session and shutdown removes it", async (t) => {
     const f = await fixture(t);
     const a = f.open();
-    a.runtime.store.saveSettings(a.runtime.scope, {
+    a.runtime.store.scopes.saveSettings(a.runtime.scope, {
         ...ENABLED,
         pollIntervalMs: 1000,
     });
     a.runtime.start();
     assert.equal(
-        a.runtime.store.isSessionOpen(a.runtime.sessionId, f.clock.now),
+        a.runtime.store.activity.isSessionOpen(
+            a.runtime.sessionId,
+            f.clock.now,
+        ),
         true,
     );
     await until(() => isLeader(a.runtime), "the timer runs the coordinator");
@@ -592,7 +598,7 @@ test("the timer starts the heartbeat with the session and shutdown removes it", 
 test("parallel jobs that update existing memories do not void each other", async (t) => {
     const f = await fixture(t);
     const a = f.open();
-    a.runtime.store.saveSettings(a.runtime.scope, ENABLED);
+    a.runtime.store.scopes.saveSettings(a.runtime.scope, ENABLED);
     const paths = [
         await f.writeSession("closed-1", START - 3 * HOUR),
         await f.writeSession("closed-2", START - 3 * HOUR),
@@ -635,12 +641,15 @@ test("parallel jobs that update existing memories do not void each other", async
 test("an empty summary at start does not delay the first real summary", async (t) => {
     const f = await fixture(t);
     const a = f.open();
-    a.runtime.store.saveSettings(a.runtime.scope, ENABLED);
+    a.runtime.store.scopes.saveSettings(a.runtime.scope, ENABLED);
     await f.step(0, a.runtime);
     await f.step(45_000, a.runtime);
     await f.step(45_000, a.runtime);
     await settled(a.runtime);
-    assert.equal(a.runtime.store.state(a.runtime.scope).consolidatedAtMs, 0);
+    assert.equal(
+        a.runtime.store.records.state(a.runtime.scope).consolidatedAtMs,
+        0,
+    );
     // Later a conversation qualifies.
     await f.writeSession("closed-1", f.clock.now - 3 * HOUR);
     for (let index = 0; index < 4; index++) await f.step(30_000, a.runtime);
@@ -657,14 +666,17 @@ test("a session marks itself open when Personal memory is on or its folder moved
     await mkdir(other);
     const b = f.open(fakeModel(), other);
     const isOpen = () =>
-        b.runtime.store.isSessionOpen(b.runtime.sessionId, f.clock.now);
+        b.runtime.store.activity.isSessionOpen(
+            b.runtime.sessionId,
+            f.clock.now,
+        );
     await f.step(0, b.runtime);
     assert.equal(isOpen(), false, "every scope is off");
     // Personal collects every folder, so its memory being on is enough.
-    b.runtime.store.saveSettings("global", ENABLED);
+    b.runtime.store.scopes.saveSettings("global", ENABLED);
     await f.step(1000, b.runtime);
     assert.equal(isOpen(), true);
-    b.runtime.store.saveSettings("global", {
+    b.runtime.store.scopes.saveSettings("global", {
         ...ENABLED,
         generateMemories: false,
     });
@@ -672,8 +684,8 @@ test("a session marks itself open when Personal memory is on or its folder moved
     assert.equal(isOpen(), false);
     // Another session moves this folder to Personal while this session's runtime is idle.
     const c = f.open(fakeModel(), other);
-    c.runtime.store.selectScope(other, "global");
-    c.runtime.store.saveSettings("global", ENABLED);
+    c.runtime.store.scopes.selectScope(other, "global");
+    c.runtime.store.scopes.saveSettings("global", ENABLED);
     assert.equal(b.runtime.scope.startsWith("workspace-"), true, "old scope");
     await f.step(1000, b.runtime);
     assert.equal(isOpen(), true);
@@ -683,10 +695,10 @@ test("turning memory off and on between two heartbeats restarts the coordinator'
     const f = await fixture(t);
     const a = f.open(),
         b = f.open();
-    a.runtime.store.saveSettings(a.runtime.scope, ENABLED);
+    a.runtime.store.scopes.saveSettings(a.runtime.scope, ENABLED);
     await f.writeSession("open-1", START - 3 * HOUR);
     const keepOpen = () =>
-        a.runtime.store.activity(
+        a.runtime.store.activity.heartbeat(
             a.runtime.scope,
             "open-1",
             "another-process",
@@ -704,7 +716,7 @@ test("turning memory off and on between two heartbeats restarts the coordinator'
     await f.step(30_000, a.runtime);
     // Memory goes off and on; meanwhile open-1's process saw it off and dropped its mark.
     await b.runtime.saveSettings({ ...ENABLED, generateMemories: false });
-    a.runtime.store.releaseActivity("another-process");
+    a.runtime.store.activity.releaseHeartbeat("another-process");
     await b.runtime.saveSettings(ENABLED);
     await f.step(30_000, a.runtime);
     await settled(a.runtime);
@@ -720,11 +732,14 @@ test("turning memory off and on between two heartbeats restarts the coordinator'
 test("an unavailable memory model keeps the summary waiting and the failure visible", async (t) => {
     const f = await fixture(t);
     const a = f.open();
-    a.runtime.store.saveSettings(a.runtime.scope, {
+    a.runtime.store.scopes.saveSettings(a.runtime.scope, {
         ...ENABLED,
         extractModel: { provider: "fixture", id: "missing" },
     });
-    a.runtime.store.addNote(a.runtime.scope, "Deploys need a second reviewer.");
+    a.runtime.store.records.addNote(
+        a.runtime.scope,
+        "Deploys need a second reviewer.",
+    );
     await f.writeSession("closed-1", START - 3 * HOUR);
     await f.step(0, a.runtime);
     await f.step(45_000, a.runtime);
@@ -738,7 +753,7 @@ test("an unavailable memory model keeps the summary waiting and the failure visi
 test("a database error while scheduling does not stop the heartbeat timer", async (t) => {
     const f = await fixture(t);
     const a = f.open();
-    a.runtime.store.saveSettings(a.runtime.scope, {
+    a.runtime.store.scopes.saveSettings(a.runtime.scope, {
         ...ENABLED,
         pollIntervalMs: 1000,
     });
@@ -747,12 +762,14 @@ test("a database error while scheduling does not stop the heartbeat timer", asyn
     process.on("uncaughtException", onError);
     t.after(() => process.off("uncaughtException", onError));
     a.runtime.start();
-    const getSettings = a.runtime.store.getSettings.bind(a.runtime.store);
-    a.runtime.store.getSettings = () => {
+    const getSettings = a.runtime.store.scopes.getSettings.bind(
+        a.runtime.store.scopes,
+    );
+    a.runtime.store.scopes.getSettings = () => {
         throw new Error("database is locked");
     };
     await new Promise((resolve) => setTimeout(resolve, 1500));
-    a.runtime.store.getSettings = getSettings;
+    a.runtime.store.scopes.getSettings = getSettings;
     assert.deepEqual(errors, []);
     assert.ok(a.runtime.failure, "the error is reported instead");
     await a.runtime.tick();
@@ -763,7 +780,7 @@ test("every session in the scope shows what memory jobs are doing, wherever they
     const f = await fixture(t);
     const a = f.open(),
         b = f.open();
-    a.runtime.store.saveSettings(a.runtime.scope, ENABLED, f.clock.now);
+    a.runtime.store.scopes.saveSettings(a.runtime.scope, ENABLED, f.clock.now);
     await f.writeSession("closed-1", START - 3 * HOUR);
     await f.writeSession("closed-2", START - 3 * HOUR);
     let release;
@@ -798,7 +815,7 @@ test("every session in the scope shows what memory jobs are doing, wherever they
     assert.equal(b.runtime.activityText(), undefined);
     // A failure in A's session shows in B's.
     await f.writeSession("closed-3", START - 3 * HOUR);
-    a.runtime.store.saveSettings(
+    a.runtime.store.scopes.saveSettings(
         a.runtime.scope,
         { ...ENABLED, extractModel: { provider: "fixture", id: "missing" } },
         f.clock.now,
@@ -813,7 +830,7 @@ test("every session in the scope shows what memory jobs are doing, wherever they
 test("Create memories now turns closed conversations into memory without the wait and updates the summary at once", async (t) => {
     const f = await fixture(t);
     const a = f.open();
-    a.runtime.store.saveSettings(a.runtime.scope, ENABLED, f.clock.now);
+    a.runtime.store.scopes.saveSettings(a.runtime.scope, ENABLED, f.clock.now);
     await f.writeSession("closed-0", START - 3 * HOUR);
     await f.step(0, a.runtime);
     await f.step(45_000, a.runtime);
@@ -825,7 +842,7 @@ test("Create memories now turns closed conversations into memory without the wai
     // Closed ten minutes ago: the automatic run would wait two hours.
     await f.writeSession("closed-1", f.clock.now - 10 * 60_000);
     await f.writeSession("open-1", f.clock.now - 10 * 60_000);
-    a.runtime.store.activity(
+    a.runtime.store.activity.heartbeat(
         a.runtime.scope,
         "open-1",
         "another-process",
@@ -840,7 +857,10 @@ test("Create memories now turns closed conversations into memory without the wai
     assert.deepEqual(tally, { extracted: 1, failed: 0 });
     assert.deepEqual(a.model.extractions, ["closed-0", "closed-1"]);
     assert.equal(a.model.consolidations, 2, "the summary is updated at once");
-    assert.match(a.runtime.store.state(a.runtime.scope).summary, /closed-1/);
+    assert.match(
+        a.runtime.store.records.state(a.runtime.scope).summary,
+        /closed-1/,
+    );
 });
 
 test("Create memories now waits one heartbeat period after memory was turned on, and Stop ends it", async (t) => {
@@ -923,7 +943,7 @@ for (const range of ["recent", "all"]) {
         const f = await fixture(t);
         const a = f.open();
         const settings = { ...ENABLED, maxRolloutAgeDays: 3 };
-        a.runtime.store.saveSettings(
+        a.runtime.store.scopes.saveSettings(
             a.runtime.scope,
             settings,
             f.clock.now - ACTIVITY_TTL_MS,
@@ -943,7 +963,7 @@ for (const range of ["recent", "all"]) {
         await mkdir(other);
         await f.writeSession("foreign", START - day, other);
         await f.step(0, a.runtime);
-        a.runtime.store.activity(
+        a.runtime.store.activity.heartbeat(
             a.runtime.scope,
             "open",
             "another-process",
@@ -964,8 +984,13 @@ for (const range of ["recent", "all"]) {
             extracted: 0,
             failed: 0,
         });
-        const record = a.runtime.store.records(a.runtime.scope)[0];
-        a.runtime.store.revise(a.runtime.scope, record.path, null, f.clock.now);
+        const record = a.runtime.store.records.list(a.runtime.scope)[0];
+        a.runtime.store.records.revise(
+            a.runtime.scope,
+            record.path,
+            null,
+            f.clock.now,
+        );
         assert.deepEqual(await a.runtime.createNow(undefined, range), {
             extracted: 0,
             failed: 0,
@@ -991,7 +1016,7 @@ for (const mode of ["tui", "rpc"]) {
             const screens = [];
             const a = f.open(fakeModel(), f.cwd, {});
             a.ctx.mode = mode;
-            a.runtime.store.saveSettings(
+            a.runtime.store.scopes.saveSettings(
                 a.runtime.scope,
                 { ...ENABLED, maxRolloutAgeDays: 14 },
                 f.clock.now - ACTIVITY_TTL_MS,
@@ -1036,7 +1061,7 @@ for (const mode of ["tui", "rpc"]) {
             notify: (message) => notices.push(message),
         });
         a.ctx.mode = mode;
-        a.runtime.store.saveSettings(a.runtime.scope, ENABLED, START);
+        a.runtime.store.scopes.saveSettings(a.runtime.scope, ENABLED, START);
         await f.writeSession("closed", START - 3 * HOUR);
         const choices = ["Create memories now", undefined, undefined];
         a.ctx.ui.custom = terminalPicker(choices, screens);
@@ -1082,7 +1107,7 @@ test("a failed job stays visible in every session until it succeeds, whatever fi
     const f = await fixture(t);
     const a = f.open(),
         b = f.open();
-    a.runtime.store.saveSettings(a.runtime.scope, ENABLED, f.clock.now);
+    a.runtime.store.scopes.saveSettings(a.runtime.scope, ENABLED, f.clock.now);
     a.model.failIds.add("bad-1");
     await f.writeSession("bad-1", START - 3 * HOUR);
     await f.writeSession("good-1", START - 3 * HOUR);
@@ -1113,7 +1138,7 @@ test("a failed job stays visible in every session until it succeeds, whatever fi
 test("a failed job stays visible after an empty summary is written", async (t) => {
     const f = await fixture(t);
     const a = f.open();
-    a.runtime.store.saveSettings(a.runtime.scope, ENABLED, f.clock.now);
+    a.runtime.store.scopes.saveSettings(a.runtime.scope, ENABLED, f.clock.now);
     a.model.failIds.add("bad-1");
     await f.writeSession("bad-1", START - 3 * HOUR);
     await f.step(0, a.runtime);
@@ -1123,7 +1148,7 @@ test("a failed job stays visible after an empty summary is written", async (t) =
     await f.step(30_000, a.runtime);
     await f.step(30_000, a.runtime);
     assert.equal(
-        a.runtime.store.state(a.runtime.scope).summary.startsWith("v1"),
+        a.runtime.store.records.state(a.runtime.scope).summary.startsWith("v1"),
         true,
     );
     assert.equal(a.model.consolidations, 0, "an empty template needs no model");
@@ -1135,7 +1160,7 @@ test("turning memory off for a while and on again does not stop Create memories 
     const { sleep, waits } = manualSleep(f.clock);
     const a = f.open(fakeModel(), f.cwd, undefined, sleep),
         b = f.open();
-    a.runtime.store.saveSettings(a.runtime.scope, ENABLED, f.clock.now);
+    a.runtime.store.scopes.saveSettings(a.runtime.scope, ENABLED, f.clock.now);
     await f.step(0, a.runtime);
     await b.runtime.saveSettings({ ...ENABLED, generateMemories: false });
     for (let index = 0; index < 4; index++) await f.step(30_000, a.runtime);
@@ -1151,7 +1176,7 @@ test("turning memory off for a while and on again does not stop Create memories 
 test("Create memories now right after the computer wakes waits for open sessions", async (t) => {
     const f = await fixture(t);
     const a = f.open();
-    a.runtime.store.saveSettings(a.runtime.scope, ENABLED, f.clock.now);
+    a.runtime.store.scopes.saveSettings(a.runtime.scope, ENABLED, f.clock.now);
     f.clock.now += 10 * 60_000;
     await f.step(0, a.runtime);
     // The computer sleeps for ten minutes; Create memories now runs before the next heartbeat.
@@ -1166,7 +1191,7 @@ test("Create memories now right after the computer wakes waits for open sessions
 test("Create memories now reports a failed summary, and retries a waiting conversation once", async (t) => {
     const f = await fixture(t);
     const a = f.open();
-    a.runtime.store.saveSettings(a.runtime.scope, ENABLED, f.clock.now);
+    a.runtime.store.scopes.saveSettings(a.runtime.scope, ENABLED, f.clock.now);
     a.model.failIds.add("bad-1");
     await f.writeSession("bad-1", START - 3 * HOUR);
     await f.step(0, a.runtime);
@@ -1183,7 +1208,7 @@ test("Create memories now reports a failed summary, and retries a waiting conver
     assert.deepEqual(a.model.extractions, ["bad-1", "bad-1"]);
     // Fixed: the retry succeeds, but the summary model is missing.
     a.model.failIds.clear();
-    a.runtime.store.saveSettings(
+    a.runtime.store.scopes.saveSettings(
         a.runtime.scope,
         {
             ...ENABLED,
@@ -1199,7 +1224,7 @@ test("Create memories now counts jobs that a scheduled round started, and memory
     const { sleep, waits } = manualSleep(f.clock);
     const a = f.open(fakeModel(), f.cwd, undefined, sleep),
         b = f.open();
-    a.runtime.store.saveSettings(a.runtime.scope, ENABLED, f.clock.now);
+    a.runtime.store.scopes.saveSettings(a.runtime.scope, ENABLED, f.clock.now);
     await f.writeSession("closed-1", START - 3 * HOUR);
     let release;
     a.model.hold = new Promise((resolve) => {
@@ -1228,7 +1253,7 @@ test("a settings change elsewhere ends running jobs at once; an edit does not de
     const f = await fixture(t);
     const a = f.open(),
         b = f.open();
-    a.runtime.store.saveSettings(a.runtime.scope, ENABLED, f.clock.now);
+    a.runtime.store.scopes.saveSettings(a.runtime.scope, ENABLED, f.clock.now);
     await f.writeSession("closed-1", START - 3 * HOUR);
     a.model.hold = new Promise(() => {});
     await f.step(0, a.runtime);
@@ -1254,8 +1279,16 @@ test("a settings change elsewhere ends running jobs at once; an edit does not de
     await settled(a.runtime);
     assert.deepEqual(a.model.extractions, ["closed-1", "closed-1"]);
     // Forgetting a note bumps the epoch but not the heartbeat period.
-    const note = b.runtime.store.addNote(b.runtime.scope, "A note to forget.");
-    b.runtime.store.revise(b.runtime.scope, note.path, null, f.clock.now);
+    const note = b.runtime.store.records.addNote(
+        b.runtime.scope,
+        "A note to forget.",
+    );
+    b.runtime.store.records.revise(
+        b.runtime.scope,
+        note.path,
+        null,
+        f.clock.now,
+    );
     let waited;
     await a.runtime.createNow((ms) => {
         waited = ms;
@@ -1268,7 +1301,7 @@ test("turning memory off ends Create memories now in a session that does not coo
     const { sleep, waits } = manualSleep(f.clock);
     const leader = f.open(),
         a = f.open(fakeModel(), f.cwd, undefined, sleep);
-    leader.runtime.store.saveSettings(
+    leader.runtime.store.scopes.saveSettings(
         leader.runtime.scope,
         ENABLED,
         f.clock.now,
@@ -1289,7 +1322,7 @@ test("turning memory off ends Create memories now in a session that does not coo
 test("a scheduled scan does not parse a session file that held no work again until it changes", async (t) => {
     const f = await fixture(t);
     const a = f.open();
-    a.runtime.store.saveSettings(a.runtime.scope, ENABLED);
+    a.runtime.store.scopes.saveSettings(a.runtime.scope, ENABLED);
     const atMs = START - 3 * HOUR,
         iso = new Date(atMs).toISOString();
     const path = join(f.sessions, `${iso.replace(/[:.]/g, "-")}_empty-1.jsonl`);
@@ -1368,7 +1401,7 @@ test("Create memories now also takes a conversation memory saw only after it beg
     await writeFile(join(f.cwd, ".git", "config"), "[core]\nbare = false\n");
     const a = f.open();
     assert.match(a.runtime.scope, /^repository-/);
-    a.runtime.store.saveSettings(a.runtime.scope, ENABLED);
+    a.runtime.store.scopes.saveSettings(a.runtime.scope, ENABLED);
     // Its origin carries no repository binding.
     await f.writeSession("unbound-1", START - 3 * HOUR);
     await f.step(0, a.runtime);
@@ -1383,7 +1416,8 @@ test("Create memories now also takes a conversation memory saw only after it beg
     assert.deepEqual(await a.runtime.createNow(), { extracted: 1, failed: 0 });
     assert.deepEqual(a.model.extractions, ["unbound-1"]);
     assert.equal(
-        a.runtime.store.records(a.runtime.scope)[0].source.repository.binding,
+        a.runtime.store.records.list(a.runtime.scope)[0].source.repository
+            .binding,
         "current_location",
     );
 });

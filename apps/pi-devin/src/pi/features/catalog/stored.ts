@@ -1,8 +1,8 @@
 import type { ModelsStoreEntry } from "@earendil-works/pi-ai";
 import type { Credential, JsonObject } from "../../../core/types.ts";
 import { PACKAGE_VERSION } from "../../../package.ts";
+import { catalogScope } from "../credentials/keys.ts";
 import { CATALOG_VERSION, DEVIN_API } from "./constants.ts";
-import { catalogScope } from "./scope.ts";
 import type { DevinModel, FusionSelection, StoredBy } from "./types.ts";
 
 /*

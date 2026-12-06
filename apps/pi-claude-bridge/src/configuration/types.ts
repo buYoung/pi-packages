@@ -39,4 +39,6 @@ export interface ProviderConfigurationServices {
 	listPiToolMeta: (() => ReadonlyMap<string, Record<string, unknown>>) | null;
 	providerSettings: NonNullable<Config["provider"]>;
 	readonly showStartupNoticeOnce: () => Effect.Effect<void, unknown>;
+	/** `CLAUDE_CONFIG_DIR`, the Claude Code directory that holds its session files. */
+	readonly claudeConfigDir: () => string | undefined;
 }

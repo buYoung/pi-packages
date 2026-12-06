@@ -9,8 +9,8 @@ import {
 } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { GuardError, type PermissionProfile } from "./contracts.js";
-import type { GuardSettings } from "./policy/index.js";
 import { isProtectedWithin, isWithin } from "./policy/paths.js";
+import type { GuardSettings } from "./policy/settings.js";
 
 export interface ContextFile {
     readonly path: string;

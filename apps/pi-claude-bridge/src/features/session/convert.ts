@@ -4,7 +4,7 @@
 import type { Message as PiMessage } from "@earendil-works/pi-ai";
 import type { DroppedContent } from "./types.js";
 import type { ContentBlock, Message as SessionMessage, ToolResultBlock } from "cc-session-io";
-import { MCP_TOOL_PREFIX } from "../prompt/skills.js";
+import { MCP_TOOL_PREFIX } from "../tool-bridge/names.js";
 import { toolResultToMcpContent } from "../tool-bridge/results.js";
 
 export const PROVIDER_ID = "claude-bridge";
@@ -31,20 +31,6 @@ export function mapPiToolNameToSdk(name: string, customToolNameToSdk?: Map<strin
 		throw new Error(`mapPiToolNameToSdk: "${name}" is already an SDK tool name — pi history holds pi tool names`);
 	}
 	return customToolNameToSdk?.get(name) ?? customToolNameToSdk?.get(normalized) ?? `${MCP_TOOL_PREFIX}${name}`;
-}
-
-export function messageContentToText(
-	content: string | Array<{ type: string; text?: string; data?: string; mimeType?: string }>,
-): string {
-	if (typeof content === "string") return content;
-	if (!Array.isArray(content)) return "";
-	const parts = [];
-	let hasText = false;
-	for (const block of content) {
-		if (block.type === "text" && block.text) { parts.push(block.text); hasText = true; }
-		else if (block.type !== "text" && block.type !== "image") { parts.push(`[${block.type}]`); }
-	}
-	return hasText ? parts.join("\n") : "";
 }
 
 // Rebuild the same content the live MCP bridge sent. CC keeps successful text

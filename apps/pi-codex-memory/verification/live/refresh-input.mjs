@@ -2,7 +2,7 @@ import { copyFile, mkdir, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { DEFAULT_SETTINGS } from "../../dist/config.js";
 import { digest } from "../../dist/safety.js";
-import { readSource } from "../../dist/sources.js";
+import { readSource } from "../../dist/sources/session-sources.js";
 import { privateJSON } from "./runtime.mjs";
 
 const from = resolve(process.argv[2]),

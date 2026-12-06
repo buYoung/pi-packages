@@ -1,8 +1,8 @@
 import { type ExtensionAPI, getAgentDir } from "@earendil-works/pi-coding-agent";
 import { Effect } from "effect";
-import { analyticsPath } from "./analytics.js";
-import { createAnalyticsSession } from "./analytics-session.js";
-import { makeMaskingSession } from "./masking-session.js";
+import { createAnalyticsSession } from "./analytics/session.js";
+import { analyticsPath } from "./analytics/store.js";
+import { makeMaskingSession } from "./masking/session.js";
 import { registerRedactCommands } from "./pi/commands.js";
 import { createRedactController } from "./pi/controller.js";
 import { createSessionFeedback } from "./pi/feedback.js";

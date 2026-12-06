@@ -9,6 +9,7 @@ import {
   truncateToWidth,
   wrapTextWithAnsi,
 } from "@earendil-works/pi-tui";
+import { type Excerpt, excerptDiffText } from "../analytics/excerpt.js";
 import {
   ANALYTICS_RETENTION_DAYS,
   type AnalyticsReader,
@@ -16,9 +17,8 @@ import {
   type AnalyticsSummary,
   type RecordSummary,
   type StoredRecord,
-} from "../analytics.js";
-import { type Excerpt, excerptDiffText } from "../excerpt.js";
-import { errorText } from "../notify.js";
+} from "../analytics/store.js";
+import { errorText } from "../display/notify.js";
 import { hint, messageLines, type PanelMessage, paragraph, title } from "./common.js";
 
 export interface AnalyticsPanelOptions {

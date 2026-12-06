@@ -1,9 +1,9 @@
 import { createRedactor } from "@buyong/redact";
 import { describe, expect, it } from "vitest";
-import { createMaskEngine } from "../../dist/engine.js";
-import { maskMessage, maskMessages, maskSessionEntriesInPlace, WITHHELD_TEXT } from "../../dist/messages.js";
-import { REDACTION_MARKER } from "../../dist/render.js";
-import { maskToolResult, withheldToolResult } from "../../dist/tool-results.js";
+import { createMaskEngine } from "../../dist/masking/engine.js";
+import { maskMessage, maskMessages, maskSessionEntriesInPlace, WITHHELD_TEXT } from "../../dist/masking/messages.js";
+import { REDACTION_MARKER } from "../../dist/masking/render.js";
+import { maskToolResult, withheldToolResult } from "../../dist/masking/tool-results.js";
 import { leakedSecrets } from "../support/fixtures.mjs";
 
 const M = REDACTION_MARKER;

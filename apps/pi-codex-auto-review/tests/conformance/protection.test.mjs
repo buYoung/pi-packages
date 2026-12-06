@@ -1,15 +1,12 @@
 import { mkdir, readFile, symlink, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "vitest";
-import { createProfile } from "../../dist/contracts.js";
-import {
-    defaultProfile,
-    validateSettings,
-} from "../../dist/policy/index.js";
 import { fixture } from "../harness/fixtures.mjs";
 import { FAKE_MODEL, guardedFixture } from "../harness/pi.mjs";
 import { replayReviews, replayScenario } from "../harness/scenarios.mjs";
 import { shellQuote } from "../harness/shell.mjs";
+import { createProfile, defaultProfile } from "../../dist/policy/profile.js";
+import { validateSettings } from "../../dist/policy/settings.js";
 
 const allow = {
     risk_level: "low",

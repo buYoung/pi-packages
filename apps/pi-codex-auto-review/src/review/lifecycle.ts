@@ -1,13 +1,13 @@
 import { randomUUID } from "node:crypto";
+import { retryIdentity } from "../action-identity.js";
 import { redact } from "../audit.js";
+import { immutable } from "../canonical-json.js";
 import {
     type GuardAction,
     GuardError,
-    immutable,
     type RecentDenial,
     type RetryAuthorization,
     type ReviewResult,
-    retryIdentity,
 } from "../contracts.js";
 
 export class ReviewLifecycle {

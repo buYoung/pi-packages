@@ -10,8 +10,7 @@
 import type { AssistantMessage, AssistantMessageEventStream, Model, SimpleStreamOptions } from "@earendil-works/pi-ai";
 import type { PromptStream } from "../../adapters/claude/types.js";
 import type { RateLimitInfo } from "../../adapters/pi/types.js";
-import type { McpResult } from "../tool-bridge/types.js";
-import type { PendingToolCall } from "./types.js";
+import type { McpResult, PendingToolCall } from "../tool-bridge/types.js";
 import type { QueryExecution } from "./lifecycle.js";
 
 export class QueryContext {

@@ -2,7 +2,7 @@ import type { ModelsStoreEntry } from "@earendil-works/pi-ai";
 import { Effect } from "effect";
 import { restoreModelVariants, type VariantProjection } from "../../../core/models/variants.ts";
 import type { Credential } from "../../../core/types.ts";
-import { catalogScope } from "./scope.ts";
+import { catalogScope } from "../credentials/keys.ts";
 import { storedConfigs } from "./stored.ts";
 
 export interface RestoredCatalog { projection: VariantProjection; account?: string; isSameSession: boolean }

@@ -1,17 +1,18 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "vitest";
-import { ApprovalManager } from "../../dist/approvals.js";
+import { ApprovalManager } from "../../dist/approvals/manager.js";
 import { AuditLog } from "../../dist/audit.js";
-import { createAction, decision } from "../../dist/contracts.js";
 import {
     isPackageCacheEligible,
     PackageApprovalStore,
     skillPackageApproval,
-} from "../../dist/package-approvals.js";
-import { PolicyEngine, validateSettings } from "../../dist/policy/index.js";
+} from "../../dist/approvals/packages.js";
 import { isReadOnlyReview } from "../../dist/review/read-only.js";
 import { fixture } from "../harness/fixtures.mjs";
+import { createAction } from "../../dist/action-identity.js";
+import { decision, PolicyEngine } from "../../dist/policy/engine.js";
+import { validateSettings } from "../../dist/policy/settings.js";
 
 const WSL_BASH = "C:\\Windows\\System32\\bash.exe";
 const GIT_BASH = "C:\\Program Files\\Git\\bin\\bash.exe";

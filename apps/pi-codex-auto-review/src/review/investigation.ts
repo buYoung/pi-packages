@@ -2,9 +2,8 @@ import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
 import { lstat, open } from "node:fs/promises";
 import type { Redactor } from "@buyong/redact";
+import { canonicalJson } from "../canonical-json.js";
 import {
-    canonicalJson,
-    createProfile,
     EMPTY_DELTA,
     GuardError,
     type Json,
@@ -15,6 +14,7 @@ import {
     isProtectedWithin,
     isRemoteWindowsPath,
 } from "../policy/paths.js";
+import { createProfile } from "../policy/profile.js";
 import type { ToolExecutor } from "../tools/executor.js";
 import { safeEvidence } from "./context.js";
 import { reviewRedactor } from "./redaction.js";

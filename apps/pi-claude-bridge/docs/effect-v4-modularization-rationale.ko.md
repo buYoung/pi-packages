@@ -545,9 +545,9 @@ Opus를 통한 문서 검토는 수행했지만, 브리지 기능을 검증하�
 | 설계상의 책임 | 실제 구현 |
 | --- | --- |
 | 서비스 조립과 인스턴스 수명 | [`app/layer.ts`](../src/app/layer.ts)의 `BridgeLive`와 [`app/runtime.ts`](../src/app/runtime.ts)의 `ManagedRuntime` |
-| 동기 공급자 진입과 요청 분기 | [`adapters/pi/registration.ts`](../src/adapters/pi/registration.ts), [`app/requests.ts`](../src/app/requests.ts) |
+| 동기 공급자 진입과 요청 분기 | [`app/registration.ts`](../src/app/registration.ts), [`app/requests.ts`](../src/app/requests.ts) |
 | QueryRun의 상태·실행 소유권 | [`features/query/state.ts`](../src/features/query/state.ts)의 `QueryContext`, [`lifecycle.ts`](../src/features/query/lifecycle.ts)의 `QueryExecution` |
-| SDK 소비와 Pi 이벤트 변환 | [`features/query/consume.ts`](../src/features/query/consume.ts), [`adapters/pi/stream-events.ts`](../src/adapters/pi/stream-events.ts) |
+| SDK 소비와 Pi 이벤트 변환 | [`features/query/consume.ts`](../src/features/query/consume.ts), [`features/query/stream-events.ts`](../src/features/query/stream-events.ts) |
 | 세션 미러와 기록 변경 이벤트 | [`features/session/mirror-store.ts`](../src/features/session/mirror-store.ts), [`app/session-events.ts`](../src/app/session-events.ts) |
 | 도구 대기와 stdin 확인 응답 | [`features/tool-bridge/service.ts`](../src/features/tool-bridge/service.ts), [`adapters/claude/prompt-input.ts`](../src/adapters/claude/prompt-input.ts)의 `Deferred` |
 | 독립 요약과 SDK 반복자 정리 | [`features/summary/service.ts`](../src/features/summary/service.ts), [`adapters/claude/messages.ts`](../src/adapters/claude/messages.ts) |
@@ -667,7 +667,7 @@ pnpm test:unit tests/unit-queue.mjs tests/unit-deliver-tool-results.mjs tests/un
 
 [캡처 전송 계층](../diag/lib/capture-http.mjs)에 선택적 실시간 전달 모드를 추가했다. 기존 버퍼링 방식은 기본값으로 유지한다. 새 모드는 응답 완료를 기다리지 않고 청크를 전달하고, 쓰기 대기와 UTF-8 청크 경계를 처리하며, 연결 종료 시 upstream 취소를 관측한다.
 
-실제 연결을 첫 텍스트 델타 뒤에 끊자 SDK는 정상 `message_delta.stop_reason` 없이 `content_block_stop`과 `message_stop`을 합성했다. 기존 변환기는 이를 완료된 출력으로 보고, 실패한 시도의 `1`을 재시도 결과 `1…600` 앞에 남겼다. [쿼리 상태](../src/features/query/state.ts)에 완료가 확인되지 않은 내용의 존재를 추적하고, [스트림 변환기](../src/adapters/pi/stream-events.ts)가 재시도·비스트리밍 대체 응답·합성 실패 보고 전에 해당 시도의 블록만 제거하도록 수정했다. 앞서 정상 완료된 내용은 보존한다. [회귀 테스트](../tests/unit-nonstreaming-fallback.mjs)에서 두 경계를 함께 확인했다.
+실제 연결을 첫 텍스트 델타 뒤에 끊자 SDK는 정상 `message_delta.stop_reason` 없이 `content_block_stop`과 `message_stop`을 합성했다. 기존 변환기는 이를 완료된 출력으로 보고, 실패한 시도의 `1`을 재시도 결과 `1…600` 앞에 남겼다. [쿼리 상태](../src/features/query/state.ts)에 완료가 확인되지 않은 내용의 존재를 추적하고, [스트림 변환기](../src/features/query/stream-events.ts)가 재시도·비스트리밍 대체 응답·합성 실패 보고 전에 해당 시도의 블록만 제거하도록 수정했다. 앞서 정상 완료된 내용은 보존한다. [회귀 테스트](../tests/unit-nonstreaming-fallback.mjs)에서 두 경계를 함께 확인했다.
 
 SDK 갱신 뒤 실제 연결 단절에서도 최종 숫자는 중복 없이 `1…600`이었다. 소유한 SDK 프로세스를 출력 도중 `SIGKILL`로 종료한 경우는 호출자 취소가 아닌 일반 오류로 끝났고, 다음 요청은 복구됐다. 후속 기억 검사는 질문에 정답을 다시 넣지 않고 처음 전달한 무작위 코드를 회상하게 해 통과했다.
 

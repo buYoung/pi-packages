@@ -1,6 +1,6 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Context, Effect, Layer } from "effect";
-import { ExtensionConfig } from "../../app/config.ts";
+import { ExtensionConfig } from "../../config.ts";
 import { Accounts } from "../../features/accounts/service.ts";
 import { ModelCatalog } from "../../features/catalog/service.ts";
 import { DisplaySettings } from "../../features/settings/service.ts";

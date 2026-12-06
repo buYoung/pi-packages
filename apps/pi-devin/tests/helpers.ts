@@ -7,9 +7,8 @@ import { login, loginAccount, type LoginOptions } from "../src/core/auth/login.t
 import { makeDevinClient, type DevinClient, type DevinClientOptions } from "../src/core/client.ts";
 import { makeConnectClient, type ConnectClient, type ConnectClientOptions } from "../src/core/protocol/connect-client.ts";
 import { makeFingerprintProvider } from "../src/core/protocol/fingerprint.ts";
-import type { HTTPTransportOptions } from "../src/core/protocol/http.ts";
-import type { DeviceIdentity } from "../src/core/protocol/device.ts";
-import { DeviceIdentitySource } from "../src/core/services/device-identity.ts";
+import type { HTTPTransportOptions } from "../src/core/services/http/node-client.ts";
+import { DeviceIdentitySource, type DeviceIdentity } from "../src/core/services/device-identity.ts";
 import { fetchTransport, HttpTransport, nodeTransport } from "../src/core/services/http-transport.ts";
 import { encodeFrame } from "../src/core/protocol/frames.ts";
 import { CHAT_METHOD, chatRequestCodec, chatResponseCodec, unaryCodecs } from "../src/core/protocol/protobuf.ts";

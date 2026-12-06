@@ -15,22 +15,24 @@ import {
     type ReadToolOptions,
     type ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
-import { registerApprovalCommands } from "./approval-commands.js";
-import { ApprovalSettingsStore } from "./approval-settings.js";
-import { ApprovalManager, FileGrantPersistence } from "./approvals.js";
+import { registerApprovalCommands } from "./approvals/commands.js";
+import { ApprovalManager, FileGrantPersistence } from "./approvals/manager.js";
+import { PackageApprovalStore } from "./approvals/packages.js";
+import { ApprovalSettingsStore } from "./approvals/settings-store.js";
 import { AuditLog } from "./audit.js";
 import type { PermissionProfile } from "./contracts.js";
-import { createProfile, GuardError } from "./contracts.js";
-import { PackageApprovalStore } from "./package-approvals.js";
-import { defaultProfile, type GuardSettingsInput } from "./policy/index.js";
+import { GuardError } from "./contracts.js";
+import { createProfile, defaultProfile } from "./policy/profile.js";
+import type { GuardSettingsInput } from "./policy/settings.js";
 import { ReviewApprovalCache } from "./review/cache.js";
 import {
     AUTHORIZATION_ENTRY,
     REVIEW_CONTEXT_ENTRY,
     safeEvidence,
 } from "./review/context.js";
-import type { ReviewProvider } from "./reviewer.js";
-import { GuardController, guardedToolParameters } from "./tools/controller.js";
+import type { ReviewProvider } from "./review/reviewer.js";
+import { GuardController } from "./tools/controller.js";
+import { guardedToolParameters } from "./tools/execution.js";
 import { PiExecutor, type ToolExecutor } from "./tools/executor.js";
 import { type McpToolPolicies, mcpToolCall } from "./tools/mcp.js";
 export interface GuardOptions {

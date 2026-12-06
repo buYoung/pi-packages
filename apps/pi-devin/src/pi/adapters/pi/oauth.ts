@@ -1,6 +1,6 @@
 import type { OAuthAuth } from "@earendil-works/pi-ai";
 import type { ProviderRuntime } from "../../app/runtime.ts";
-import { AccountLogin } from "../../features/auth/login.ts";
+import { AccountLogin } from "../../features/login/service.ts";
 
 /** Pi's OAuth contract over the sign-in service. Promises reject with the original failure, so Pi sees its name and message. */
 export function makeOAuthAuth(runtime: ProviderRuntime): OAuthAuth {

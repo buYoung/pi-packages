@@ -42,6 +42,7 @@
     "build": "node scripts/build.mjs",
     "generate:schema": "node scripts/generate-schema.mjs",
     "typecheck": "tsc --noEmit",
+    "lint": "biome lint --only=style/noRestrictedImports src",
     "verify:offline": "vitest run",
     "test:unit": "vitest run",
     "cli": "node cli.ts",
@@ -53,6 +54,7 @@
     "@earendil-works/pi-tui": "*"
   },
   "devDependencies": {
+    "@biomejs/biome": "catalog:",
     "@bufbuild/buf": "1.75.0",
     "@earendil-works/pi-ai": "catalog:devin",
     "@earendil-works/pi-coding-agent": "catalog:devin",

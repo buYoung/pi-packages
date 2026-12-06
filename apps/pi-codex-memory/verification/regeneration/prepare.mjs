@@ -3,7 +3,7 @@ import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
-import { currentSource } from "../../dist/sources.js";
+import { currentSource } from "../../dist/sources/session-sources.js";
 import { MODELS, QUERY, sha256 } from "../compaction/fixtures.mjs";
 import { loadPackage } from "./load-package.mjs";
 

@@ -2,8 +2,8 @@ import { link, mkdir, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 import { loadContextFiles } from "../../dist/context-files.js";
-import { validateSettings } from "../../dist/policy/index.js";
 import { fixture } from "../harness/fixtures.mjs";
+import { validateSettings } from "../../dist/policy/settings.js";
 
 const options = (f, extra = {}) => ({
     cwd: f.workspace,

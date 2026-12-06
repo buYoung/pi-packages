@@ -1,16 +1,16 @@
 import { Effect } from "effect";
 import { concurrentMapEffect } from "../shared/concurrent.ts";
 import { fromSync } from "../shared/effects.ts";
+import { OLLAMA_BASE } from "../shared/endpoint.ts";
 import { fetchJsonWithTimeoutEffect } from "../shared/http.ts";
-import { OLLAMA_BASE } from "./base.ts";
 import { isOllamaShowResponse, isRecord, type OllamaShowResponse } from "./types.ts";
 
 const FETCH_TIMEOUT_MS = 10000;
 // --- Fetch Models ---
-export function fetchModelIdsEffect(signal?: AbortSignal, timeoutMs = FETCH_TIMEOUT_MS) {
+// The catalog endpoints are keyless-capable; a caller-supplied key is sent as a bearer.
+export function fetchModelIdsEffect(signal?: AbortSignal, apiKey?: string, timeoutMs = FETCH_TIMEOUT_MS) {
   return Effect.gen(function* () {
     const headers: Record<string, string> = {};
-    const apiKey = process.env.OLLAMA_API_KEY;
     if (apiKey) {
       headers.Authorization = `Bearer ${apiKey}`;
     }
@@ -47,10 +47,14 @@ export function fetchModelIds(...args: Parameters<typeof fetchModelIdsEffect>): 
   return Effect.runPromise(fetchModelIdsEffect(...args));
 }
 
-export function fetchModelDetailsEffect(id: string, signal?: AbortSignal, timeoutMs = FETCH_TIMEOUT_MS) {
+export function fetchModelDetailsEffect(
+  id: string,
+  signal?: AbortSignal,
+  apiKey?: string,
+  timeoutMs = FETCH_TIMEOUT_MS,
+) {
   return Effect.gen(function* () {
     const headers: Record<string, string> = { "Content-Type": "application/json" };
-    const apiKey = process.env.OLLAMA_API_KEY;
     if (apiKey) {
       headers.Authorization = `Bearer ${apiKey}`;
     }
@@ -100,10 +104,13 @@ export function fetchModelDetails(...args: Parameters<typeof fetchModelDetailsEf
 export function refreshOllamaCloudModels(
   modelIds: string[],
   signal?: AbortSignal,
+  apiKey?: string,
 ): Promise<{ models: Record<string, OllamaShowResponse>; failed: number }> {
   return Effect.runPromise(
     Effect.gen(function* () {
-      const result = yield* collectModelDetailsEffect(modelIds, signal);
+      const result = yield* collectModelDetailsEffect(modelIds, signal, (id, detailSignal) =>
+        fetchModelDetails(id, detailSignal, apiKey),
+      );
       if (Object.keys(result.models).length === 0) {
         throw new Error(
           `Failed to fetch model details${result.failures.length ? ` (${result.failures.length} failed)` : ""}`,

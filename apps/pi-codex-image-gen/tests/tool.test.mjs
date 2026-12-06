@@ -4,18 +4,18 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { inflateSync } from "node:zlib";
-import { GIF_UNAVAILABLE_MESSAGE } from "../dist/arguments.js";
+import { GIF_UNAVAILABLE_MESSAGE } from "../dist/tool/arguments.js";
 import {
     IMAGE_GEN_DESCRIPTION,
     IMAGE_GEN_GIF_DESCRIPTION,
-} from "../dist/description.js";
+} from "../dist/tool/description.js";
 import imageGenExtension from "../dist/index.js";
 import {
     createImageGenTool,
     IMAGE_GEN_GIF_SCHEMA,
     IMAGE_GEN_SCHEMA,
     imageGenTool,
-} from "../dist/tool.js";
+} from "../dist/tool/tool.js";
 
 // Two one-pixel frames, red then blue, with a 200 ms frame duration (Codex's test fixture).
 const GIF =

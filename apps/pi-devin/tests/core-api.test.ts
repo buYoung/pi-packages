@@ -1,5 +1,7 @@
 import { expect, test } from "vitest";
-import { CORE_CONTRACT_VERSION, ChatAccumulator, getModelByUID } from "../src/core/index.ts";
+import { CORE_CONTRACT_VERSION } from "../src/core/client.ts";
+import { ChatAccumulator } from "../src/core/inference/accumulator.ts";
+import { getModelByUID } from "../src/core/models/select.ts";
 import { chatResponseCodec } from "../src/core/protocol/protobuf.ts";
 import type { JsonObject } from "../src/core/types.ts";
 import { object } from "../src/core/validation.ts";

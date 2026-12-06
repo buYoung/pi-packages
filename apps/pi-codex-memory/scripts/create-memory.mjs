@@ -10,18 +10,15 @@ import {
     getAgentDir,
     ModelRegistry,
 } from "@earendil-works/pi-coding-agent";
-import { WORKER_LIMIT } from "../dist/coordinator.js";
 import { MemoryUserError, memoryFailureCode } from "../dist/failure.js";
-import {
-    createStages,
-    needsExtraction,
-    piMemoryModel,
-} from "../dist/pipeline.js";
+import { WORKER_LIMIT } from "../dist/pipeline/coordinator.js";
+import { piMemoryModel } from "../dist/pipeline/model.js";
+import { createStages, needsExtraction } from "../dist/pipeline/stages.js";
 import { findRepository } from "../dist/repositories.js";
 import { safeError } from "../dist/safety.js";
-import { readSessionFile } from "../dist/session-file.js";
-import { readSources } from "../dist/sources.js";
-import { MemoryStore } from "../dist/store.js";
+import { readSessionFile } from "../dist/sources/session-file.js";
+import { readSources } from "../dist/sources/session-sources.js";
+import { MemoryStore } from "../dist/store/memory-store.js";
 
 const USAGE = "Usage: create-memory <session-file>";
 
@@ -41,10 +38,10 @@ async function main(arg, signal) {
     const store = new MemoryStore(join(agentDir, "pi-codex-memory"));
     try {
         const repository = findRepository(header.cwd);
-        if (repository) store.registerRepository(repository);
-        const scope = store.scopeFor(header.cwd);
+        if (repository) store.repositories.register(repository);
+        const scope = store.scopes.scopeFor(header.cwd);
         // An explicit request runs whether memory is on or off in the scope.
-        const settings = store.getSettings(scope);
+        const settings = store.scopes.getSettings(scope);
         // An explicit request, like Create memories now: parts no repository binding covers count
         // for the repository the session folder belongs to now.
         const sources = await readSources(
@@ -60,7 +57,7 @@ async function main(arg, signal) {
                 isCwdExcluded:
                     scope === "global"
                         ? undefined
-                        : (cwd) => store.selectsGlobal(cwd),
+                        : (cwd) => store.scopes.selectsGlobal(cwd),
             },
         );
         const pending = sources.filter((source) =>
@@ -127,7 +124,7 @@ async function main(arg, signal) {
                     );
                     return;
                 }
-                const lease = store.claim(
+                const lease = store.jobs.claim(
                     scope,
                     key,
                     source.fingerprint,

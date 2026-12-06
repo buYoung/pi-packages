@@ -11,7 +11,7 @@ export default async function devinExtension(pi: ExtensionAPI): Promise<void> {
   const isFusionChild = process.env[FUSION_CHILD_ENV] === "1";
   const load = async (): Promise<DevinInstance> => {
     const [{ makeDevinInstance }, { productionEnvironment }] = await Promise.all([
-      import("./src/pi/adapters/pi/instance.ts"), import("./src/pi/app/environment.ts"),
+      import("./src/pi/app/instance.ts"), import("./src/pi/app/environment.ts"),
     ]);
     return makeDevinInstance(pi, productionEnvironment({ isFusionChild }));
   };

@@ -1,11 +1,6 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "vitest";
-import { createAction } from "../../dist/contracts.js";
-import {
-    PolicyEngine,
-    validateSettings,
-} from "../../dist/policy/index.js";
 import {
     CODEX_EXECPOLICY_REVISION,
     evaluateRules,
@@ -13,6 +8,9 @@ import {
     parseRules,
 } from "../../dist/policy/rules.js";
 import { fixture } from "../harness/fixtures.mjs";
+import { createAction } from "../../dist/action-identity.js";
+import { PolicyEngine } from "../../dist/policy/engine.js";
+import { validateSettings } from "../../dist/policy/settings.js";
 
 // Ported boundaries from Codex a956835d/execpolicy parser, host_executable and network-rule tests.
 test("[rules] Codex Starlark functions, comprehensions, f-strings and tuple examples reach actual matching", async () => {

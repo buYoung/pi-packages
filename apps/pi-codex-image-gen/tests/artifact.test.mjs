@@ -7,7 +7,7 @@ import {
     generatedImageFormat,
     imageGenerationArtifactPath,
     saveGeneratedImage,
-} from "../dist/artifact.js";
+} from "../dist/tool/artifact.js";
 
 // Two one-pixel frames, red then blue, with a 200 ms frame duration (Codex's test fixture).
 const GIF =

@@ -10,7 +10,7 @@ import {
     pathModule,
     windowsMissingTailIssue,
     windowsPathIssue,
-} from "./platform-paths.js";
+} from "../shell/platform-paths.js";
 
 export { isProtectedWithin, isRemoteWindowsPath };
 

@@ -9,9 +9,10 @@ import type { TLSSocket } from "node:tls";
 import { Effect } from "effect";
 import { HttpClientRequest } from "effect/http";
 import { isAuthenticationError, RPCError } from "../src/core/errors.ts";
-import { fromHttpClientError, makeNodeHttpClient } from "../src/core/protocol/http.ts";
-import { DevinHttpResponse } from "../src/core/protocol/http/response.ts";
+import { fromHttpClientError } from "../src/core/protocol/http.ts";
 import { unaryCodecs } from "../src/core/protocol/protobuf.ts";
+import { makeNodeHttpClient } from "../src/core/services/http/node-client.ts";
+import { DevinHttpResponse } from "../src/core/services/http/response.ts";
 import { close, connectClient, run, runSync, STATUS_METHOD, statusResponse } from "./helpers.ts";
 
 async function localCertificate(t: TestContext): Promise<{ key: Buffer; cert: Buffer }> {

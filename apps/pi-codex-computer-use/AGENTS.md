@@ -10,10 +10,10 @@ This extension connects Pi to the Computer Use runtime already installed by Code
 
 ### Stable Ownership Boundaries
 
-- **Discovery and launch.** `src/runtime.ts` and `src/platform.ts` decide which installation is usable; `src/connection.ts` launches it with a controlled environment and MCP connection. Do not bundle, copy, download, or replace the private runtime. Check discovery plans, enabled surfaces, and `/computer-use status`, distinguishing unavailable and simulated plans from a working native installation.
-- **Connection and tools.** `src/index.ts` replaces the shared connection; `src/tools.ts` registers and executes tools. An old connection's exit must not clear its replacement. Only `js` and `js_reset` are model-facing. Inspect exposure and logged turn metadata across startup, failure, restart, and disabling both surfaces.
-- **Runtime approval requests.** `src/elicitation.ts` owns classification, dialogs, and responses; `src/active-call.ts` supplies the owning invocation and signal. Check accept/decline/cancel, non-UI behavior, and persistence metadata at the wire boundary. Automatic acceptance is a narrowly defined empty-form exception.
-- **Preferences and diagnostics.** `src/settings.ts` validates the two flags, and `src/commands.ts` changes them after idle. `src/install.ts` and `src/browser-checks.ts` perform a separate diagnostic flow, and `src/connection-check.ts` runs one `cua.listApps` through its own temporary computer-only server. Compare saved preferences with actual diagnostic results; `missing`, `unverified`, `skipped`, and `user-owned` are not success states.
+- **Discovery and launch.** `src/runtime/discovery.ts` and `src/runtime/platform.ts` decide which installation is usable; `src/connection/connection.ts` launches it with a controlled environment and MCP connection. Do not bundle, copy, download, or replace the private runtime. Check discovery plans, enabled surfaces, and `/computer-use status`, distinguishing unavailable and simulated plans from a working native installation.
+- **Connection and tools.** `src/connection/shared-server.ts` starts, replaces, and stops the shared connection and shows its status, and `src/index.ts` connects it to session events and commands; `src/tools/tools.ts` registers and executes tools. An old connection's exit must not clear its replacement. Only `js` and `js_reset` are model-facing. Inspect exposure and logged turn metadata across startup, failure, restart, and disabling both surfaces.
+- **Runtime approval requests.** `src/elicitation/classification.ts` owns classification and the fixed responses, and `src/elicitation/dialog.ts` owns dialogs and the chosen responses; `src/tools/active-call.ts` supplies the owning invocation and signal. Check accept/decline/cancel, non-UI behavior, and persistence metadata at the wire boundary. Automatic acceptance is a narrowly defined empty-form exception.
+- **Preferences and diagnostics.** `src/settings/settings.ts` validates the two flags, and `src/commands.ts` changes them after idle. `src/prerequisites/checks.ts` and `src/prerequisites/browser-checks.ts` perform a separate diagnostic flow whose results `src/prerequisites/report.ts` defines and formats, and `src/prerequisites/connection-check.ts` runs one `cua.listApps` through its own temporary computer-only server. Compare saved preferences with actual diagnostic results; `missing`, `unverified`, `skipped`, and `user-owned` are not success states.
 
 ## 3. Core Behaviors & Patterns
 
@@ -49,7 +49,7 @@ This extension connects Pi to the Computer Use runtime already installed by Code
 - Preserve server descriptions, annotations, and namespace instructions. Add Pi-specific constraints through `promptGuidelines` and `prepareLoadout`; fill absent schema properties with `{}`. Entry/reset/compaction guidance must reflect enabled backends rather than advertise unsupported Desktop examples.
 - Keep unavailable and invalid-configuration states explicit through `RuntimeDiscovery.kind` and `SettingsLoadResult.source`. `BridgeToolResult` reports `isError`, `durationMs`, and optional `cancelled`; a missing connection is not empty success.
 - `_meta.persist`, `hook_event_name`, and `x-codex-turn-metadata` are external contracts. Keep their transformations in `responseForChoice`, `hookEventNameFor`, and `buildCallMeta`.
-- Use strict ESM TypeScript and `.js` relative imports. Keep process/transport work in `connection.ts`; UI panels call command-owned setters rather than launch children directly.
+- Use strict ESM TypeScript and `.js` relative imports. Keep process/transport work in `connection/connection.ts`; UI panels call command-owned setters rather than launch children directly.
 
 ## 5. Working Agreements
 

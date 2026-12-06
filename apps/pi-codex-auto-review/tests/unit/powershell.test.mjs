@@ -1,12 +1,14 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "vitest";
-import { createAction, createProfile, decision } from "../../dist/contracts.js";
-import { PolicyEngine, validateSettings } from "../../dist/policy/index.js";
-import { analyzePowerShell } from "../../dist/policy/powershell.js";
+import { analyzePowerShell } from "../../dist/shell/powershell.js";
 import { powershellRuleCommands } from "../../dist/policy/rules.js";
 import { isReadOnlyReview } from "../../dist/review/read-only.js";
 import { fixture } from "../harness/fixtures.mjs";
+import { createAction } from "../../dist/action-identity.js";
+import { createProfile } from "../../dist/policy/profile.js";
+import { decision, PolicyEngine } from "../../dist/policy/engine.js";
+import { validateSettings } from "../../dist/policy/settings.js";
 
 const corpus = JSON.parse(
     await readFile(

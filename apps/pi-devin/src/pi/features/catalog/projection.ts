@@ -1,9 +1,9 @@
 import { EFFECTIVE_THINKING_LEVELS, type EffectiveThinkingLevel, type ModelVariant, type VariantProjection } from "../../../core/models/variants.ts";
 import type { Credential } from "../../../core/types.ts";
+import { catalogScope } from "../credentials/keys.ts";
 import { CATALOG_VERSION, DEVIN_API, FUSION_MODEL_ID } from "./constants.ts";
 import { effectiveFusion } from "./fusion.ts";
 import { groupDisplayNames, isUsable, publicModelIDs, publishedVariants } from "./ids.ts";
-import { catalogScope } from "./scope.ts";
 import type { DevinModel, FusionSelection } from "./types.ts";
 
 /** Options for projecting the model list. Defaults: group list, Fusion included, recommended filter off. */

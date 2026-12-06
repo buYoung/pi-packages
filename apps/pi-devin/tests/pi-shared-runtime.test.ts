@@ -5,7 +5,7 @@ import { expect, test } from "vitest";
 import { InMemoryCredentialStore, InMemoryModelsStore } from "@earendil-works/pi-ai";
 import { createAgentSession, DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager } from "@earendil-works/pi-coding-agent";
 import { CHAT_METHOD } from "../src/core/protocol/protobuf.ts";
-import { catalogScope } from "../src/pi/features/catalog/scope.ts";
+import { catalogScope } from "../src/pi/features/credentials/keys.ts";
 import { DEVIN_STATE_ENTRY } from "../src/pi/features/runs/entry.ts";
 import type { DevinSessionState } from "../src/pi/features/runs/types.ts";
 import { registerTestExtension } from "./extension-harness.ts";

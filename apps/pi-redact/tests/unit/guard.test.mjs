@@ -1,8 +1,8 @@
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
-import { findMaskedWrite } from "../../dist/guard.js";
-import { REDACTION_MARKER } from "../../dist/render.js";
+import { findMaskedWrite } from "../../dist/masking/guard.js";
+import { REDACTION_MARKER } from "../../dist/masking/render.js";
 import { temporaryTree } from "../support/fixtures.mjs";
 
 const M = REDACTION_MARKER;

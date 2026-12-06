@@ -5,9 +5,10 @@ import type { Model } from "@earendil-works/pi-ai";
 import { appendFileSync } from "node:fs";
 import { acquireQueryMessages } from "../../adapters/claude/messages.js";
 import { Diagnostics } from "../../diagnostics/service.js";
+import { recordStreamPath } from "../../diagnostics/paths.js";
 import { Errors } from "../../adapters/pi/error-mapping.js";
 import { Configuration } from "../../configuration/service.js";
-import { StreamEvents } from "../../adapters/pi/stream-events.js";
+import { StreamEvents } from "./stream-events.js";
 import type { QueryContext } from "./state.js";
 
 export function createQueryConsumer({ diagnostics, errors, configuration, events }: QueryConsumerDependencies): QueryConsumerServices {
@@ -29,9 +30,9 @@ export function createQueryConsumer({ diagnostics, errors, configuration, events
 				// sees, one JSON object per line. Used by tests/lib/record-sdk-streams.mjs to
 				// capture replay fixtures, so unit tests assert against message shapes Claude
 				// Code really emitted rather than ones we imagined.
-				const recordStreamPath = process.env.CLAUDE_BRIDGE_RECORD_STREAM;
-				if (recordStreamPath) {
-					try { appendFileSync(recordStreamPath, `${JSON.stringify(message)}\n`); } catch { /* Best-effort diagnostics only. */ }
+				const recordPath = recordStreamPath();
+				if (recordPath) {
+					try { appendFileSync(recordPath, `${JSON.stringify(message)}\n`); } catch { /* Best-effort diagnostics only. */ }
 				}
 				if (wasAborted()) break;
 				yield* events.reportHeldRateLimit(queryCtx, model);

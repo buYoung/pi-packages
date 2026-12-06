@@ -1,27 +1,31 @@
 import {
   listSupportedPiiEntities,
-  type NormalizedRedactionConfig,
-  normalizeFieldName,
-  normalizeRedactionConfig,
-  PRIVATE_KEY_RULE_ID,
   piiRuleId,
-  type RedactionConfigIssue,
   type RedactionExceptionConfig,
   type RedactionRuleConfig,
-  SENSITIVE_FIELD_RULE_ID,
 } from "@buyong/redact";
 import { getSettingsListTheme, type Theme } from "@earendil-works/pi-coding-agent";
 import { type Component, type Focusable, type SettingItem, SettingsList } from "@earendil-works/pi-tui";
-import type { MaskPreview } from "../masking-session.js";
-import { errorText } from "../notify.js";
+import { errorText } from "../display/notify.js";
+import type { MaskPreview } from "../masking/session.js";
 import {
-  type CustomTarget,
   EMPTY_SETTINGS_DOCUMENT,
   type SettingsDocument,
   type SettingsScope,
   SWITCHABLE_RULE_IDS,
-} from "../settings.js";
+} from "../settings/document.js";
+import type { CustomTarget } from "../settings/layers.js";
 import { messageLines, type PanelMessage, paragraph, title } from "./common.js";
+import {
+  buildException,
+  buildFieldName,
+  buildPattern,
+  exceptionRuleIds,
+  RULE_DESCRIPTIONS,
+  withConfig,
+  withPiiEntitySwitched,
+  withRuleSwitched,
+} from "./custom-entries.js";
 import { ListEditor } from "./list-editor.js";
 import { SwitchList } from "./switch-list.js";
 import { TryPanel } from "./try-panel.js";
@@ -40,33 +44,6 @@ export interface CustomPanelOptions {
   readonly actions: CustomPanelActions;
   requestRender(): void;
   onClose(): void;
-}
-
-const RULE_DESCRIPTIONS: Readonly<Record<string, string>> = {
-  "token.aws-access-key": "AWS access key ids: AKIA or ASIA and 16 uppercase letters or digits.",
-  "token.github": "GitHub tokens: ghp_, gho_, ghu_, ghs_, ghr_, and github_pat_.",
-  "token.openai": "OpenAI keys: sk- and 16 or more token characters.",
-  "token.google": "Google API keys: AIza and 30 or more token characters.",
-  "token.slack": "Slack tokens: xoxb-, xoxa-, xoxp-, xoxr-, and xoxs-.",
-  "token.jwt": "JSON Web Tokens: three dot-separated segments starting with eyJ.",
-  "token.stripe": "Stripe keys: sk_live_, sk_test_, rk_live_, and rk_test_.",
-  "token.gitlab": "GitLab personal access tokens: glpat-.",
-  "token.npm": "npm tokens: npm_ and 20 or more letters or digits.",
-  "token.sendgrid": "SendGrid keys: SG. and two token segments.",
-  "credential.authorization": "Basic and Bearer values of Authorization and Proxy-Authorization headers.",
-  "credential.bearer": "Bearer values anywhere in text.",
-  "credential.url-password": "The password in scheme://user:password@ URLs.",
-  "credential.webhook-url": "The secret path after /hooks/ in http and https URLs.",
-  [PRIVATE_KEY_RULE_ID]: "PEM private key blocks.",
-  [SENSITIVE_FIELD_RULE_ID]:
-    "Values of fields and assignments whose names end in token, password, secret, apikey, and similar, " +
-    "plus your sensitive field names. Turning it off also stops masking .env-style assignments.",
-};
-
-const issueText = (issues: readonly RedactionConfigIssue[]) => issues.map((issue) => issue.message).join("; ");
-
-function withConfig(document: SettingsDocument, change: Partial<NormalizedRedactionConfig>): SettingsDocument {
-  return { ...document, config: { ...document.config, ...change } };
 }
 
 function fileDescription(target: CustomTarget): string {
@@ -200,13 +177,7 @@ export class CustomPanel implements Component, Focusable {
                   intro: "Only the global settings file can turn built-in rules off.",
                   items: SWITCHABLE_RULE_IDS.map((id) => ({ id, label: id, description: RULE_DESCRIPTIONS[id] })),
                   isOn: (id) => !(this.#document()?.disabledRules ?? []).includes(id),
-                  setOn: (id, isOn) =>
-                    this.#save((current) => {
-                      const next = new Set(current.disabledRules);
-                      if (isOn) next.delete(id);
-                      else next.add(id);
-                      return { ...current, disabledRules: SWITCHABLE_RULE_IDS.filter((ruleId) => next.has(ruleId)) };
-                    }),
+                  setOn: (id, isOn) => this.#save((current) => withRuleSwitched(current, id, isOn)),
                   requestRender,
                   onClose: close,
                 }),
@@ -238,13 +209,7 @@ export class CustomPanel implements Component, Focusable {
             items: entities.map((name) => ({ id: name, label: name, description: `Rule id ${piiRuleId(name)}` })),
             isSearchable: true,
             isOn: (name) => (this.#document()?.config.piiEntities ?? []).includes(name),
-            setOn: (name, isOn) =>
-              this.#save((current) => {
-                const next = new Set(current.config.piiEntities);
-                if (isOn) next.add(name);
-                else next.delete(name);
-                return withConfig(current, { piiEntities: entities.filter((entity) => next.has(entity)) });
-              }),
+            setOn: (name, isOn) => this.#save((current) => withPiiEntitySwitched(current, entities, name, isOn)),
             requestRender,
             onClose: close,
           }),
@@ -271,15 +236,7 @@ export class CustomPanel implements Component, Focusable {
             describe: (name) => ({ label: name }),
             fields: () => [{ label: "Field name", placeholder: "for example OPENAI_KEY" }],
             valuesOf: (name) => [name],
-            build: ([name = ""], index) => {
-              const { issues } = normalizeRedactionConfig({ sensitiveFields: [name] });
-              if (issues.length) return { error: issueText(issues) };
-              const key = normalizeFieldName(name);
-              const fields = this.#document()?.config.sensitiveFields ?? [];
-              if (fields.some((field, position) => position !== index && normalizeFieldName(field) === key))
-                return { error: `${name} is already in the list.` };
-              return { entry: name };
-            },
+            build: (values, index) => buildFieldName(values, this.#document()?.config.sensitiveFields ?? [], index),
             save: (sensitiveFields) => this.#save((current) => withConfig(current, { sensitiveFields })),
             requestRender,
             onClose: close,
@@ -311,18 +268,7 @@ export class CustomPanel implements Component, Focusable {
               { label: "Flags", placeholder: "any of i, m, s, u, or empty", isOptional: true },
             ],
             valuesOf: (rule) => [rule.id, rule.pattern, rule.flags ?? ""],
-            build: ([rawId = "", pattern = "", flags = ""], index) => {
-              const id = rawId.startsWith("custom.") ? rawId : `custom.${rawId}`;
-              const rules = this.#document()?.config.rules ?? [];
-              if (rules.some((rule, position) => position !== index && rule.id === id))
-                return { error: `${id} already exists; edit it instead.` };
-              const { config: checked, issues } = normalizeRedactionConfig({
-                rules: [flags ? { id, pattern, flags } : { id, pattern }],
-              });
-              const rule = checked.rules[0];
-              if (issues.length || !rule) return { error: issueText(issues) || "The pattern could not be read." };
-              return { entry: rule };
-            },
+            build: (values, index) => buildPattern(values, this.#document()?.config.rules ?? [], index),
             save: (rules) => this.#save((current) => withConfig(current, { rules })),
             requestRender,
             onClose: close,
@@ -346,34 +292,12 @@ export class CustomPanel implements Component, Focusable {
             emptyText: "No exceptions yet.",
             entries: () => this.#document()?.config.exceptions ?? [],
             describe: (exception) => ({ label: exception.ruleId, description: exception.value }),
-            fields: () => {
-              const current = this.#document()?.config;
-              const choices = new Set([
-                ...SWITCHABLE_RULE_IDS,
-                ...(current?.rules.map((rule) => rule.id) ?? []),
-                ...(current?.piiEntities.map(piiRuleId) ?? []),
-                ...(current?.exceptions.map((exception) => exception.ruleId) ?? []),
-              ]);
-              return [
-                { label: "Rule", choices: [...choices] },
-                { label: "Visible value", placeholder: "the exact value to keep visible" },
-              ];
-            },
+            fields: () => [
+              { label: "Rule", choices: exceptionRuleIds(this.#document()?.config) },
+              { label: "Visible value", placeholder: "the exact value to keep visible" },
+            ],
             valuesOf: (exception) => [exception.ruleId, exception.value],
-            build: ([ruleId = "", value = ""], index) => {
-              const exceptions = this.#document()?.config.exceptions ?? [];
-              if (
-                exceptions.some(
-                  (entry, position) => position !== index && entry.ruleId === ruleId && entry.value === value,
-                )
-              )
-                return { error: "This exception is already in the list." };
-              const { config: checked, issues } = normalizeRedactionConfig({ exceptions: [{ ruleId, value }] });
-              const exception = checked.exceptions[0];
-              if (issues.length || !exception)
-                return { error: issueText(issues) || "The exception could not be read." };
-              return { entry: exception };
-            },
+            build: (values, index) => buildException(values, this.#document()?.config.exceptions ?? [], index),
             save: (exceptions) => this.#save((current) => withConfig(current, { exceptions })),
             requestRender,
             onClose: close,

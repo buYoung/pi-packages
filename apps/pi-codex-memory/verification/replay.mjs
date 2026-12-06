@@ -1,11 +1,11 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { DEFAULT_SETTINGS } from "../dist/config.js";
-import { parseExtraction } from "../dist/pipeline.js";
-import { MemoryReader } from "../dist/retrieval.js";
+import { parseExtraction } from "../dist/pipeline/requests.js";
+import { MemoryReader } from "../dist/retrieval/reader.js";
 import { workspaceScope } from "../dist/safety.js";
-import { readSource } from "../dist/sources.js";
-import { MemoryStore } from "../dist/store.js";
+import { readSource } from "../dist/sources/session-sources.js";
+import { MemoryStore } from "../dist/store/memory-store.js";
 
 // Offline replay of the operator-approved snapshot and already recorded model output.
 // Never opens authentication or calls a provider. Outputs stay outside the package.
@@ -50,7 +50,7 @@ for (const key of ["sol", "luna"]) {
         const extraction = parseExtraction(
             await readFile(join(input, key, "extraction-output.txt"), "utf8"),
         );
-        const lease = store.claim(
+        const lease = store.jobs.claim(
             scope,
             key,
             source.fingerprint,
@@ -60,7 +60,7 @@ for (const key of ["sol", "luna"]) {
         );
         if (
             !lease ||
-            !store.completeExtraction(
+            !store.completion.completeExtraction(
                 lease,
                 source,
                 extraction.rollout_summary,
@@ -69,7 +69,7 @@ for (const key of ["sol", "luna"]) {
             )
         )
             throw new Error("Replay storage failed.");
-        const record = store.records(scope)[0];
+        const record = store.records.list(scope)[0];
         result[key] = {
             originalBytes: Buffer.byteLength(extraction.rollout_summary),
             storedBytes: Buffer.byteLength(record.body),
@@ -93,7 +93,7 @@ for (const key of ["sol", "luna"]) {
             );
             reader.recordCitations(answer);
             result[key].wrongIdAcceptedAsUsage =
-                store.records(scope)[0].usageCount > 0;
+                store.records.list(scope)[0].usageCount > 0;
             result[key].citationEvidence = reader.evidence?.() ?? null;
         }
     } finally {

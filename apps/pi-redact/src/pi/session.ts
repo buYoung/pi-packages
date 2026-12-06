@@ -1,9 +1,9 @@
 import { type ExtensionAPI, getAgentDir } from "@earendil-works/pi-coding-agent";
 import { Effect } from "effect";
-import type { AnalyticsSession } from "../analytics-session.js";
-import type { MaskingSession } from "../masking-session.js";
-import { restoreSessionChoice } from "../session-choice.js";
-import { loadSettingsEffect } from "../settings.js";
+import type { AnalyticsSession } from "../analytics/session.js";
+import type { MaskingSession } from "../masking/session.js";
+import { loadSettingsEffect } from "../settings/layers.js";
+import { restoreSessionChoice } from "../settings/session-choice.js";
 import type { SessionFeedback } from "./feedback.js";
 
 /** Restore the active branch and settings before publishing the new session's status. */

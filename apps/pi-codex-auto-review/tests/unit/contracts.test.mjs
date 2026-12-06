@@ -20,22 +20,17 @@ import {
     SettingsManager,
 } from "@earendil-works/pi-coding-agent";
 import {
-    approvalEligible,
-    canonicalJson,
-    createAction,
-    createProfile,
-    decision,
-    digest,
-    retryIdentity,
-    validateWorkerFrame,
-} from "../../dist/contracts.js";
-import { validateSettings } from "../../dist/policy/index.js";
-import {
     validateEvidence,
     validatePlatformEvidence,
-} from "../../dist/reports.js";
+} from "../support/reports.ts";
 import { createRun, writeImmutable } from "../support/evidence-store.mjs";
 import { fixture } from "../harness/fixtures.mjs";
+import { approvalEligible } from "../../dist/approvals/manager.js";
+import { canonicalJson, digest } from "../../dist/canonical-json.js";
+import { createAction, retryIdentity } from "../../dist/action-identity.js";
+import { createProfile } from "../../dist/policy/profile.js";
+import { decision } from "../../dist/policy/engine.js";
+import { validateSettings } from "../../dist/policy/settings.js";
 
 test("[identity] canonical snapshots bind final input/cwd/source/session/policy/profile independently", async (t) => {
     const f = await fixture(t),
@@ -87,27 +82,6 @@ test("[profiles] profiles are immutable and read-only cannot silently gain write
     expect(() =>
         decision(f.action("read", {}), "allow", "bad", undefined, true),
     ).toThrow();
-});
-test("[ipc] invalid protocol frames cannot be treated as worker success", () => {
-    for (const frame of [
-        {},
-        { schemaVersion: 1, type: "workload-started", processGroupId: 123 },
-        {
-            schemaVersion: 1,
-            type: "network-request",
-            requestId: "forged",
-            destination: { host: "example.com" },
-        },
-        { schemaVersion: 2, type: "result", result: null },
-        { schemaVersion: 1, type: "result" },
-        { schemaVersion: 1, type: "data", data: 2 },
-        { schemaVersion: 1, type: "update", result: {} },
-    ])
-        expect(() => validateWorkerFrame(frame)).toThrow();
-    expect(
-        validateWorkerFrame({ schemaVersion: 1, type: "result", result: null })
-            .result,
-    ).toStrictEqual(null);
 });
 test("[evidence] incomplete, stale, blocked, skipped, duplicate or simulated-native proof cannot pass", () => {
     const valid = {

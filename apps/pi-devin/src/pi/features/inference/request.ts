@@ -12,19 +12,20 @@ import { CHAT_METHOD, chatRequestCodec } from "../../../core/protocol/protobuf.t
 import { safeError } from "../../../core/redaction.ts";
 import type { ChatMessage, Credential, JsonObject } from "../../../core/types.ts";
 import { failWith, object, requiredString, tokenCount } from "../../../core/validation.ts";
-import { DevinResponseStream } from "../../adapters/pi/response-stream.ts";
-import { toDevinTranscript } from "../../adapters/pi/transcript.ts";
 import type { AccountsShape } from "../accounts/types.ts";
-import type { AuthStateShape, CredentialGuardShape } from "../auth/types.ts";
+import type { CredentialGuardShape } from "../auth/types.ts";
 import { isFusionModelID } from "../catalog/constants.ts";
 import { hasExtendedPromptCacheRetention } from "../catalog/projection.ts";
 import type { DevinAPI, ModelCatalogShape } from "../catalog/types.ts";
 import type { DevinClientsShape } from "../clients/types.ts";
+import type { AuthStateShape } from "../credentials/types.ts";
 import type { ProviderLifetimeShape } from "../lifetime/types.ts";
 import type { DevinLifecycle } from "../runs/lifecycle.ts";
 import { FUSION_LEAD_GUIDANCE } from "../sidekick/prompts.ts";
 import { withoutOldToolImages } from "./image-age.ts";
 import { fitImages } from "./image-budget.ts";
+import { DevinResponseStream } from "./response-stream.ts";
+import { toDevinTranscript } from "./transcript.ts";
 import type { ImageCompressorShape } from "./types.ts";
 
 /** Services one request uses, resolved once when the inference service is built. */

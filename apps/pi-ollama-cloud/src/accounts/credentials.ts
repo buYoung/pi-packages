@@ -1,8 +1,8 @@
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { CredentialSynchronizationError, getAgentDir, ModelRuntime } from "@earendil-works/pi-coding-agent";
-import { OLLAMA_BASE } from "../models/base.ts";
 import { isRecord } from "../models/types.ts";
+import { OLLAMA_BASE } from "../shared/endpoint.ts";
 import { DEFAULT_ACCOUNT_ID } from "./types.ts";
 
 /**

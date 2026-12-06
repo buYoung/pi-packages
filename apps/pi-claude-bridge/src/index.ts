@@ -1,7 +1,7 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { BridgeRuntimeOptions } from "./app/types.js";
 import { createBridgeRuntime } from "./app/runtime.js";
-import { PiBridge } from "./adapters/pi/registration.js";
+import { PiBridge } from "./app/registration.js";
 
 export type { ClaudeChildPurpose, GetChildEnv } from "./adapters/claude/types.js";
 

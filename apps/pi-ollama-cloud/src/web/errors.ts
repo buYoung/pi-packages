@@ -1,6 +1,5 @@
 import type { PageCacheEntry } from "../cache/storage.ts";
 import { isUsageLimitMessage } from "../shared/http.ts";
-import { FAIL_TTL_MINUTES } from "./constants.ts";
 import { clipField } from "./paging.ts";
 /** Throw a no-API-key error. */
 export function noApiKeyError(): never {
@@ -11,6 +10,7 @@ export function fetchFailureMessage(
   url: string,
   entry: PageCacheEntry,
   failureState: "cached" | "live-cached" | "live-uncached",
+  failTtlMinutes: number,
 ): string {
   const lines = [
     `Ollama Cloud fetch failed: ${clipField(url, 1024, 4)}`,
@@ -18,9 +18,9 @@ export function fetchFailureMessage(
     entry.errorType === "response-shape"
       ? "Status: live request returned an unexpected response shape (not cached; the next call retries the API)"
       : failureState === "cached"
-        ? `Status: from cache (failure cached for ${FAIL_TTL_MINUTES} min; pass refresh=true to force a live retry)`
+        ? `Status: from cache (failure cached for ${failTtlMinutes} min; pass refresh=true to force a live retry)`
         : failureState === "live-cached"
-          ? `Status: live request failed (failure cached for ${FAIL_TTL_MINUTES} min; pass refresh=true to force a live retry)`
+          ? `Status: live request failed (failure cached for ${failTtlMinutes} min; pass refresh=true to force a live retry)`
           : "Status: live request failed (not cached; the next call retries the API)",
   ];
   if (entry.status === 401 || entry.status === 403) {

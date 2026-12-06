@@ -8,7 +8,7 @@
 - `src/{auth,models,cache,web,render,usage,shared}/`: 공용 runtime 구현. CLI와 실제 확장이 함께 사용
 - `src/generated/catalog.generated.ts`: 모델·가격·추론 데이터와 출처를 함께 보관하는 단일 artifact
 - `src/generated/limits.generated.ts`: 별도 출력 한도 측정 결과
-- `scripts/cli/`: 중앙 메뉴와 01~11 진단. `scripts/lib/`: 생성·배포물·실서비스 검증
+- `scripts/cli/`: 중앙 메뉴와 01~11 진단. `scripts/lib/`: CLI 인증 해석(`auth/`)과 채팅(`chat.ts`), 생성·배포물·실서비스 검증
 - `test/`: Vitest·subprocess·SDK/TUI fixture. `scripts/`와 함께 npm 배포에서 제외
 
 Pi는 TypeScript 소스를 직접 로드하므로 별도 빌드는 없습니다. `package.json`의 `files`는 `src/`와 배포 문서만 포함합니다. 루트 `.ts` 파일과 generated 재노출 파일은 제거했으며, 직접 import하는 소비자는 `src/`의 구현 경로를 사용합니다. 개발 스크립트와 검증 코드를 `src/`로 옮기지 않습니다.

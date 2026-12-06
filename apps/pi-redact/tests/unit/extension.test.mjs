@@ -2,10 +2,10 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { AnalyticsStore, analyticsPath } from "../../dist/analytics.js";
+import { AnalyticsStore, analyticsPath } from "../../dist/analytics/store.js";
 import piRedact from "../../dist/index.js";
-import { WITHHELD_TEXT } from "../../dist/messages.js";
-import { REDACTION_MARKER } from "../../dist/render.js";
+import { WITHHELD_TEXT } from "../../dist/masking/messages.js";
+import { REDACTION_MARKER } from "../../dist/masking/render.js";
 import { temporaryTree } from "../support/fixtures.mjs";
 
 const M = REDACTION_MARKER;

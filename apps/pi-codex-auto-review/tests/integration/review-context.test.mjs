@@ -7,8 +7,6 @@ import {
     createReadToolDefinition,
     SettingsManager,
 } from "@earendil-works/pi-coding-agent";
-import { digest } from "../../dist/contracts.js";
-import { validateSettings } from "../../dist/policy/index.js";
 import {
     AUTHORIZATION_ENTRY,
     REVIEW_CONTEXT_ENTRY,
@@ -18,6 +16,8 @@ import {
 import { reviewRedactor } from "../../dist/review/redaction.js";
 import { fixture } from "../harness/fixtures.mjs";
 import { FAKE_MODEL, guardedFixture, planStream } from "../harness/pi.mjs";
+import { digest } from "../../dist/canonical-json.js";
+import { validateSettings } from "../../dist/policy/settings.js";
 
 test("[review-context] the final provider sees late instructions, final tool results, nested provenance and the active permission profile", async (t) => {
     const f = await fixture(t),

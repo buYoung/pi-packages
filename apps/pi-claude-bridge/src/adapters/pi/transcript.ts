@@ -84,3 +84,19 @@ export function toBridgeContext(context: Context): Context {
 export function nonSystemMessages<T extends { role: string }>(messages: readonly T[]): T[] {
 	return messages.filter((message) => message.role !== "system");
 }
+
+/** A pi message's content as plain text: text blocks joined by newlines, other non-image
+ *  blocks as `[type]` markers, and "" when no text block is present. */
+export function messageContentToText(
+	content: string | Array<{ type: string; text?: string; data?: string; mimeType?: string }>,
+): string {
+	if (typeof content === "string") return content;
+	if (!Array.isArray(content)) return "";
+	const parts = [];
+	let hasText = false;
+	for (const block of content) {
+		if (block.type === "text" && block.text) { parts.push(block.text); hasText = true; }
+		else if (block.type !== "text" && block.type !== "image") { parts.push(`[${block.type}]`); }
+	}
+	return hasText ? parts.join("\n") : "";
+}

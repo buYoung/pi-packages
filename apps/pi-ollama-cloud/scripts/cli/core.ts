@@ -3,7 +3,7 @@ import { readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { fetchModelIds } from "../../src/models/api.ts";
 import { assembleModels } from "../../src/models/metadata.ts";
-import { completeOllamaChat } from "../../src/pi/chat.ts";
+import { completeOllamaChat } from "../lib/chat.ts";
 import { chatResponse, withMockFetch } from "./mock-transport.ts";
 import { runCLI } from "./runner.ts";
 import { runFeature, type VerificationFeature } from "./verification.ts";
@@ -11,7 +11,7 @@ import { runFeature, type VerificationFeature } from "./verification.ts";
 export const coreFeature: VerificationFeature = {
   id: "01-core-cli",
   cli: "scripts/cli/core.ts",
-  shared: ["src/models/metadata.ts", "src/pi/chat.ts", "src/pi/lifecycle.ts", "src/pi/web-tools.ts"],
+  shared: ["src/models/metadata.ts", "scripts/lib/chat.ts", "src/pi/lifecycle.ts", "src/pi/web-tools.ts"],
   consumers: ["src/index.ts", "src/models/catalog.ts", "src/pi/web-tools.ts", "scripts/cli.ts"],
   async verify({ check }) {
     await check("Shared model assembly and unauthenticated list lookup", async () => {
@@ -21,7 +21,7 @@ export const coreFeature: VerificationFeature = {
           assert.equal(new Headers(init?.headers).has("Authorization"), false);
           return Response.json({ data: [{ id: "fixture" }] });
         },
-        async () => assert.deepEqual(await fetchModelIds(), ["fixture"]),
+        async () => assert.deepEqual(await fetchModelIds(undefined, process.env.OLLAMA_API_KEY), ["fixture"]),
       );
     });
     await check("Model ID, prompt, and token limit in the real Pi request, and temporary folder cleanup", async () => {

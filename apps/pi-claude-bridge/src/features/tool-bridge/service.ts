@@ -1,15 +1,13 @@
 import { Context as ServiceContext, Deferred, Effect, Layer } from "effect";
 import type { PromptStream } from "../../adapters/claude/types.js";
-import type { McpResult, ToolBridgeDependencies, ToolBridgeServices } from "./types.js";
+import type { McpResult, ToolBridgeDependencies, ToolBridgeServices, ToolBridgeSessions, ToolCallOwner } from "./types.js";
 import { Diagnostics } from "../../diagnostics/service.js";
-import { SessionStore } from "../session/mirror-store.js";
 import { Configuration } from "../../configuration/service.js";
 import { extractAllToolResults as _extractAllToolResults } from "./results.js";
 import { createToolServer } from "../../adapters/claude/mcp-server.js";
 import { userMessage } from "../../adapters/claude/prompt-input.js";
-import { QueryContext } from "../query/state.js";
-import { MCP_SERVER_NAME } from "../prompt/skills.js";
-import { MCP_TOOL_PREFIX } from "../prompt/skills.js";
+import { MCP_SERVER_NAME } from "./names.js";
+import { MCP_TOOL_PREFIX } from "./names.js";
 import type { ContentBlockParam } from "@anthropic-ai/sdk/resources";
 import type { Context } from "@earendil-works/pi-ai";
 import type { Tool } from "@earendil-works/pi-ai";
@@ -110,7 +108,7 @@ export function createToolBridge({ diagnostics, sessions, configuration }: ToolB
 	// Each tool also carries the `_meta` pi's extensions report for it (an MCP
 	// server's own `_meta`, see adapters/pi/tool-meta.ts), unchanged. Tools nobody
 	// reports one for get none.
-	function buildMcpServers(tools: Tool[], queryCtx: QueryContext): Record<string, ReturnType<typeof createToolServer>> | undefined {
+	function buildMcpServers(tools: Tool[], queryCtx: ToolCallOwner): Record<string, ReturnType<typeof createToolServer>> | undefined {
 		if (!tools.length) return undefined;
 		let metas: ReadonlyMap<string, Record<string, unknown>> = new Map();
 		try {
@@ -145,7 +143,7 @@ export function createToolBridge({ diagnostics, sessions, configuration }: ToolB
 	/** A steer that never made it into CC's session. The cursor has already counted
 	 *  it, so count-based sync would skip it forever — rebuild instead, which
 	 *  re-imports the message from pi's context. */
-	function steerMissedSession(c: QueryContext, text: string): void {
+	function steerMissedSession(c: ToolCallOwner, text: string): void {
 		c.missedSteer = true;
 		const state = sessions.sessionStateFor(c.piSessionId);
 		if (state) sessions.setSessionStateFor(c.piSessionId, { ...state, needsRebuild: true });
@@ -166,7 +164,7 @@ export function createToolBridge({ diagnostics, sessions, configuration }: ToolB
 	 *  Both the post-tool-call drain and the FIFO ordering are CC CLI internals,
 	 *  not SDK contract — tests/int-tool-message.mjs is the tripwire if they move. */
 	function deliverToolResults(
-		c: QueryContext,
+		c: ToolCallOwner,
 		results: McpResult[],
 		steer: ContentBlockParam[] | null,
 		contextLength: number,
@@ -219,7 +217,7 @@ export function createToolBridge({ diagnostics, sessions, configuration }: ToolB
 	 *  awaiting a subprocess we are about to kill. The pump abandons iteration on
 	 *  abort, so an in-flight prompt-stream push would hang forever and take
 	 *  tool-result delivery with it. */
-	function drainForAbort(c: QueryContext, promptStream: PromptStream): void {
+	function drainForAbort(c: ToolCallOwner, promptStream: PromptStream): void {
 		promptStream.fail(new Error("Operation aborted"));
 		c.releasePendingToolCalls("Operation aborted");
 	}
@@ -236,9 +234,11 @@ export function createToolBridge({ diagnostics, sessions, configuration }: ToolB
 }
 
 export class ToolBridge extends ServiceContext.Service<ToolBridge, ToolBridgeServices>()("claude-bridge/ToolBridge") {}
-export const ToolBridgeLive = Layer.effect(ToolBridge, Effect.gen(function* () {
+/** The composition root supplies the session mirror store: the session feature depends
+ *  on this one for MCP tool names and content, so this one cannot import it back. */
+export const makeToolBridgeLive = <R>(sessionStore: Effect.Effect<ToolBridgeSessions, never, R>) => Layer.effect(ToolBridge, Effect.gen(function* () {
 	const diagnostics = yield* Diagnostics;
-	const sessions = yield* SessionStore;
+	const sessions = yield* sessionStore;
 	const configuration = yield* Configuration;
 	return createToolBridge({ diagnostics, sessions, configuration });
 }));

@@ -10,7 +10,7 @@
 
 import type { JsonlRecord, ImportAttachment } from "cc-session-io";
 import type { AttachmentAnchor, CarriedAttachment } from "./types.js";
-import { messageContentToText } from "./convert.js";
+import { messageContentToText } from "../../adapters/pi/transcript.js";
 
 // File expansions and session context must stay where CC first put them. If
 // context is dropped, CC reattaches it to the newest prompt instead and changes

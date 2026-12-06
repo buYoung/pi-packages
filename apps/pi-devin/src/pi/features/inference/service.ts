@@ -1,9 +1,9 @@
 import { Context, Effect, FiberSet, Layer } from "effect";
 import { Accounts } from "../accounts/service.ts";
 import { CredentialGuard } from "../auth/guard.ts";
-import { AuthState } from "../auth/state.ts";
 import { ModelCatalog } from "../catalog/service.ts";
 import { DevinClients } from "../clients/service.ts";
+import { AuthState } from "../credentials/state.ts";
 import { onDefaultScheduler } from "../default-scheduler.ts";
 import { ProviderLifetime } from "../lifetime/service.ts";
 import { Runs } from "../runs/service.ts";

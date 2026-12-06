@@ -1,7 +1,4 @@
-import { createHash } from "node:crypto";
-import { isAbsolute, resolve } from "node:path";
 import type { ReadToolOptions } from "@earendil-works/pi-coding-agent";
-import { isDomainPattern, normalizeHost } from "./policy/domains.js";
 
 export type Json =
     | null
@@ -12,11 +9,6 @@ export type Json =
     | { [key: string]: Json };
 export type DecisionKind = "allow" | "ask" | "deny";
 export type ActionSource = "model" | "nested" | "user-bash" | "extension";
-export type EvidenceStatus =
-    | "pass"
-    | "fail"
-    | "environment-blocked"
-    | "not-run";
 export type ToolName =
     | "bash"
     | "powershell"
@@ -208,14 +200,6 @@ export interface ExecutionOptions {
     /** Execute the original Pi definition after admission, in the same process. */
     readonly delegate?: (signal: AbortSignal) => Promise<Json>;
     readonly authority?: ExecutionAuthority;
-    readonly onNetworkRequest?: (
-        request: NetworkApprovalRequest,
-        signal: AbortSignal,
-    ) => Promise<boolean>;
-}
-export interface NetworkApprovalRequest {
-    readonly host: string;
-    readonly port?: number;
 }
 export type WorkerJob =
     | {
@@ -243,67 +227,6 @@ export type WorkerJob =
           content?: string;
           cwd: string;
       };
-export type WorkerFrame =
-    | { schemaVersion: 1; type: "data"; data: string }
-    | { schemaVersion: 1; type: "update"; result: ToolResult }
-    | { schemaVersion: 1; type: "result"; result: Json }
-    | { schemaVersion: 1; type: "error"; code: string; message: string };
-/** Only the unsandboxed broker's private IPC channel can send this control frame. */
-export interface BrokerControlFrame {
-    readonly schemaVersion: 1;
-    readonly type: "workload-started";
-    readonly processGroupId: number;
-}
-/** Private controller/broker IPC only. Workload stdout must still reject these frame types. */
-export interface BrokerNetworkRequest {
-    readonly schemaVersion: 1;
-    readonly type: "network-request";
-    readonly requestId: string;
-    readonly destination: NetworkApprovalRequest;
-}
-export interface TestEvidence {
-    readonly schemaVersion?: 1 | 2;
-    readonly runId?: string;
-    readonly artifactPath?: string;
-    readonly provenance?: "executed" | "preserved-legacy" | "synthetic";
-    readonly startedAt?: string;
-    readonly recordedAt?: string;
-    readonly provider?: {
-        readonly package: string;
-        readonly version: string;
-        readonly id: string;
-        readonly model: string;
-    };
-    readonly imageDigest?: string;
-    readonly pluginArtifactDigest?: string;
-    readonly suite: string;
-    readonly status: EvidenceStatus;
-    readonly command: string;
-    readonly testFiles: readonly string[];
-    readonly coveredBehavior: readonly string[];
-    readonly tests: readonly {
-        name: string;
-        status: EvidenceStatus;
-        isSkipped?: boolean;
-    }[];
-    readonly platform: string;
-    readonly sourceDigest: string;
-    readonly contractDigest: string;
-    readonly runtimeVersions: Readonly<Record<string, string>>;
-    readonly evidenceKind:
-        | "unit-doubles"
-        | "simulated-provider-ui"
-        | "native-os"
-        | "workflow";
-    readonly nativeControls?: readonly {
-        kind: "allow" | "deny";
-        effect: string;
-        isObserved: boolean;
-        platform: string;
-    }[];
-    readonly blockedReasons: readonly string[];
-}
-
 export class GuardError extends Error {
     constructor(
         readonly code: string,
@@ -313,206 +236,4 @@ export class GuardError extends Error {
         super(message, options);
         this.name = "GuardError";
     }
-}
-
-export function canonicalJson(value: unknown): string {
-    if (
-        value === null ||
-        typeof value === "string" ||
-        typeof value === "boolean"
-    )
-        return JSON.stringify(value);
-    if (typeof value === "number" && Number.isFinite(value))
-        return JSON.stringify(value);
-    if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
-    if (
-        typeof value === "object" &&
-        value !== null &&
-        Object.getPrototypeOf(value) === Object.prototype
-    ) {
-        return `{${Object.keys(value)
-            .sort()
-            .map(
-                (key) =>
-                    `${JSON.stringify(key)}:${canonicalJson((value as Record<string, unknown>)[key])}`,
-            )
-            .join(",")}}`;
-    }
-    throw new GuardError("INVALID_JSON", "Expected finite JSON data");
-}
-export function digest(value: unknown): string {
-    return createHash("sha256").update(canonicalJson(value)).digest("hex");
-}
-export function immutable<T>(value: T): T {
-    if (value && typeof value === "object") {
-        for (const item of Object.values(value)) immutable(item);
-        Object.freeze(value);
-    }
-    return value;
-}
-export function createProfile(input: PermissionProfile): PermissionProfile {
-    if (!["read-only", "workspace-write"].includes(input.mode))
-        throw new GuardError("INVALID_PROFILE", "Unknown permission mode");
-    for (const key of [
-        "readRoots",
-        "writeRoots",
-        "denyRead",
-        "denyWrite",
-    ] as const) {
-        if (
-            !Array.isArray(input[key]) ||
-            input[key].some(
-                (p) =>
-                    typeof p !== "string" || !isAbsolute(p) || p.includes("\0"),
-            )
-        )
-            throw new GuardError("INVALID_PROFILE", `Invalid ${key}`);
-    }
-    if (
-        input.readOnlyPaths !== undefined &&
-        (!Array.isArray(input.readOnlyPaths) ||
-            input.readOnlyPaths.some(
-                (path) =>
-                    typeof path !== "string" ||
-                    !isAbsolute(path) ||
-                    path.includes("\0"),
-            ))
-    )
-        throw new GuardError("INVALID_PROFILE", "Invalid readOnlyPaths");
-    if (input.mode === "read-only" && input.writeRoots.length)
-        throw new GuardError(
-            "INVALID_PROFILE",
-            "Read-only profiles cannot contain write roots",
-        );
-    for (const key of ["allowedDomains", "deniedDomains"] as const) {
-        if (
-            !Array.isArray(input[key]) ||
-            input[key].some((p) => !isDomainPattern(p))
-        )
-            throw new GuardError("INVALID_PROFILE", `Invalid ${key}`);
-    }
-    return immutable(
-        JSON.parse(
-            canonicalJson({
-                ...input,
-                allowedDomains: input.allowedDomains.map(normalizeHost),
-                deniedDomains: input.deniedDomains.map(normalizeHost),
-            }),
-        ) as PermissionProfile,
-    );
-}
-export function createAction(
-    input: Omit<GuardAction, "schemaVersion" | "digest" | "permissionDigest">,
-    profile: PermissionProfile,
-): GuardAction {
-    for (const key of [
-        "toolCallId",
-        "tool",
-        "cwd",
-        "sessionId",
-        "policyRevision",
-    ] as const) {
-        if (
-            typeof input[key] !== "string" ||
-            !input[key] ||
-            input[key].includes("\0")
-        )
-            throw new GuardError("INVALID_ACTION", `Invalid ${key}`);
-    }
-    if (!["model", "nested", "user-bash", "extension"].includes(input.source))
-        throw new GuardError("INVALID_ACTION", "Invalid action source");
-    if (
-        !input.args ||
-        Array.isArray(input.args) ||
-        typeof input.args !== "object"
-    )
-        throw new GuardError("INVALID_ACTION", "Arguments must be an object");
-    const fields = JSON.parse(
-        canonicalJson({
-            ...input,
-            cwd: resolve(input.cwd),
-            schemaVersion: 1,
-            permissionDigest: digest(profile),
-        }),
-    );
-    return immutable({ ...fields, digest: digest(fields) });
-}
-/** Reusable grants still bind exact inputs/cwd/source/profile, but not a previous logical call id. */
-export function ruleDigest(action: GuardAction): string {
-    const {
-        digest: ignoredDigest,
-        toolCallId: ignoredId,
-        sessionId: ignoredSession,
-        ...fields
-    } = action;
-    return digest(fields);
-}
-/** A retry gets a new invocation ID, but cannot change session, semantics or context. */
-export function retryIdentity(action: GuardAction, contextId: string): string {
-    // A runtime destination belongs to the same semantic command even though its new
-    // invocation necessarily has a different origin digest. Destination/port stay bound.
-    const { originatingActionDigest: ignoredOrigin, ...networkArgs } =
-        action.args;
-    const semantic =
-        action.args.networkDestination && typeof ignoredOrigin === "string"
-            ? { ...action, args: networkArgs }
-            : action;
-    return digest({
-        action: ruleDigest(semantic),
-        sessionId: action.sessionId,
-        contextId,
-    });
-}
-export function approvalEligible(
-    policy: ApprovalPolicy,
-    category: "sandbox" | "rules" | "mcp_elicitations",
-): boolean {
-    return (
-        policy === "on-request" ||
-        (typeof policy === "object" && policy[category] === true)
-    );
-}
-export function decision(
-    action: GuardAction,
-    kind: DecisionKind,
-    reason: string,
-    delta: PermissionDelta = EMPTY_DELTA,
-    isHardDeny = false,
-): PolicyDecision {
-    if (
-        !["allow", "ask", "deny"].includes(kind) ||
-        (isHardDeny && kind !== "deny")
-    )
-        throw new GuardError("INVALID_DECISION", "Invalid decision");
-    return immutable({
-        kind,
-        reason,
-        actionDigest: action.digest,
-        delta: JSON.parse(canonicalJson(delta)),
-        isHardDeny,
-    });
-}
-export function validateWorkerFrame(value: unknown): WorkerFrame {
-    const frame = value as WorkerFrame;
-    if (
-        frame?.schemaVersion !== 1 ||
-        !["data", "update", "result", "error"].includes(frame.type)
-    )
-        throw new GuardError("INVALID_IPC", "Invalid worker frame");
-    canonicalJson(value);
-    if (frame.type === "data" && typeof frame.data !== "string")
-        throw new GuardError("INVALID_IPC", "Invalid data frame");
-    if (
-        frame.type === "error" &&
-        (typeof frame.code !== "string" || typeof frame.message !== "string")
-    )
-        throw new GuardError("INVALID_IPC", "Invalid error frame");
-    if (frame.type === "result" && !Object.hasOwn(frame, "result"))
-        throw new GuardError("INVALID_IPC", "Missing worker result");
-    if (
-        frame.type === "update" &&
-        (!frame.result || !Array.isArray(frame.result.content))
-    )
-        throw new GuardError("INVALID_IPC", "Invalid update");
-    return frame;
 }

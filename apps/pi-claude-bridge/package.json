@@ -52,6 +52,7 @@
     "test:cache": "CLAUDE_BRIDGE_TEST_LOG_DIR=$(mktemp -d); export CLAUDE_BRIDGE_TEST_LOG_DIR; tests/int-cache.sh && node tests/lib/check-deadlock-logs.mjs \"$CLAUDE_BRIDGE_TEST_LOG_DIR\" && node --import tsx tools/verify/cli.ts --cache --live",
     "test:usage": "tests/usage-test.sh",
     "typecheck": "tsc --noEmit",
+    "lint": "biome lint --only=style/noRestrictedImports src",
     "verify": "node --import tsx tools/verify/cli.ts",
     "release": "node scripts/release.mjs"
   },
@@ -68,6 +69,7 @@
   },
   "devDependencies": {
     "@anthropic-ai/sdk": "^1.16.0",
+    "@biomejs/biome": "catalog:",
     "@earendil-works/pi-ai": "catalog:",
     "@earendil-works/pi-coding-agent": "catalog:",
     "@earendil-works/pi-tui": "catalog:",

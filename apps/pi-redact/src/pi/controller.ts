@@ -1,17 +1,17 @@
 import { type ExtensionAPI, type ExtensionContext, getAgentDir } from "@earendil-works/pi-coding-agent";
 import { Effect } from "effect";
-import type { AnalyticsSession } from "../analytics-session.js";
-import type { MaskingSession } from "../masking-session.js";
-import { errorText } from "../notify.js";
-import { SESSION_CHOICE_ENTRY, sessionChoiceData } from "../session-choice.js";
+import type { AnalyticsSession } from "../analytics/session.js";
+import { errorText } from "../display/notify.js";
+import type { AnalyticsCounts } from "../display/status.js";
+import type { MaskingSession } from "../masking/session.js";
 import {
   customTargetsEffect,
   globalSettingsPath,
   loadSettingsEffect,
   saveSettingsEffect,
   setGlobalEnabledEffect,
-} from "../settings.js";
-import type { AnalyticsCounts } from "../status.js";
+} from "../settings/layers.js";
+import { SESSION_CHOICE_ENTRY, sessionChoiceData } from "../settings/session-choice.js";
 import type { RedactController } from "./commands.js";
 import type { SessionFeedback } from "./feedback.js";
 

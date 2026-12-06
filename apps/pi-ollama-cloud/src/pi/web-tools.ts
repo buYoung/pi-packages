@@ -1,11 +1,12 @@
 import type { ExtensionAPI, ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
-import { type CacheStore, defaultCache } from "../cache/storage.ts";
+import { type CacheStore, createCache } from "../cache/storage.ts";
 import { createRenderResult } from "../render/result.ts";
-import { FAIL_TTL_MINUTES, READ_CHUNK, SNIPPET_LIMIT, SUCCESS_TTL_HOURS } from "../web/constants.ts";
+import type { WebToolLimits } from "../web/constants.ts";
 import { executeWebFetch, type FetchParams } from "../web/fetch.ts";
 import { executeWebSearch, type SearchParams } from "../web/search.ts";
 import { type AccountRequestRunner, singleAccountRunner } from "./account-requests.ts";
+import { readEnvironmentSettings } from "./config.ts";
 
 type ToolSchema = ToolDefinition["parameters"];
 
@@ -72,19 +73,29 @@ const WEB_FETCH_PARAMETERS = {
   required: ["url"],
 } as unknown as ToolSchema;
 
+// Shared by every session this module instance registers tools for; Pi re-imports the extension on /reload.
+let defaultCache: CacheStore | undefined;
+
+/** The extension's web cache, created on first use from the environment settings. */
+export function getDefaultWebCache(): CacheStore {
+  defaultCache ??= createCache(readEnvironmentSettings().webCache);
+  return defaultCache;
+}
+
 export function registerWebSearchTool(
   pi: ExtensionAPI,
-  cacheStore: CacheStore = defaultCache,
+  cacheStore: CacheStore = getDefaultWebCache(),
   runWithAccount: AccountRequestRunner = singleAccountRunner,
+  limits: WebToolLimits = readEnvironmentSettings().webTools,
 ) {
   pi.registerTool({
     name: "ollama_web_search",
     label: "Ollama Web Search",
     description:
       "Search the web for real-time information using Ollama Cloud's web search API. " +
-      `Returns up to max_results results (default 5, max 10; title, URL, ${SNIPPET_LIMIT}-char snippet; [truncated] means the source is longer — ` +
+      `Returns up to max_results results (default 5, max 10; title, URL, ${limits.snippetLimit}-char snippet; [truncated] means the source is longer — ` +
       "pass expand=<index> to read that result in bounded pages; use offset from the response to continue). " +
-      `Results are cached for up to ${SUCCESS_TTL_HOURS}h. Reuse costs 0 API calls only while the entry is fresh and retained. ` +
+      `Results are cached for up to ${limits.successTtlHours}h. Reuse costs 0 API calls only while the entry is fresh and retained. ` +
       "Eviction or expiry may require another API call. Title, URL and details fields are bounded previews. " +
       "Pass refresh=true to bypass the cache and re-call the API (e.g. results look stale). " +
       "Requires an Ollama Cloud API key.",
@@ -92,7 +103,7 @@ export function registerWebSearchTool(
     async execute(_toolCallId, rawParams, signal, _onUpdate, ctx) {
       const params = rawParams as SearchParams;
       return runWithAccount(ctx, signal, (resolveApiKey) =>
-        executeWebSearch(params, signal, resolveApiKey, cacheStore, ctx.modelRegistry),
+        executeWebSearch(params, signal, resolveApiKey, cacheStore, ctx.modelRegistry, limits),
       );
     },
     renderCall(rawArgs, theme, _context) {
@@ -106,24 +117,25 @@ export function registerWebSearchTool(
 
 export function registerWebFetchTool(
   pi: ExtensionAPI,
-  cacheStore: CacheStore = defaultCache,
+  cacheStore: CacheStore = getDefaultWebCache(),
   runWithAccount: AccountRequestRunner = singleAccountRunner,
+  limits: WebToolLimits = readEnvironmentSettings().webTools,
 ) {
   pi.registerTool({
     name: "ollama_web_fetch",
     label: "Ollama Web Fetch",
     description:
       "Fetch and extract text content from a web page URL using Ollama Cloud's web fetch API. " +
-      `Returns the page title, a ${READ_CHUNK}-char slice of the content, and links. Pages are cached for ${SUCCESS_TTL_HOURS}h. ` +
+      `Returns the page title, a ${limits.readChunk}-char slice of the content, and links. Pages are cached for ${limits.successTtlHours}h. ` +
       "Pass offset=N to continue reading from char N (the output tells you the next offset), or " +
-      `full=true to request the largest bounded page, not unlimited content. Eviction or expiry can require another API call. A cacheable failed URL is cached for ${FAIL_TTL_MINUTES} min ` +
-      `— retrying it within the failure TTL (${FAIL_TTL_MINUTES} min) costs 0 API calls and fails the same way; pass refresh=true to ` +
+      `full=true to request the largest bounded page, not unlimited content. Eviction or expiry can require another API call. A cacheable failed URL is cached for ${limits.failTtlMinutes} min ` +
+      `— retrying it within the failure TTL (${limits.failTtlMinutes} min) costs 0 API calls and fails the same way; pass refresh=true to ` +
       "force a live retry. Requires an Ollama Cloud API key.",
     parameters: WEB_FETCH_PARAMETERS,
     async execute(_toolCallId, rawParams, signal, _onUpdate, ctx) {
       const params = rawParams as FetchParams;
       return runWithAccount(ctx, signal, (resolveApiKey) =>
-        executeWebFetch(params, signal, resolveApiKey, cacheStore, ctx.modelRegistry),
+        executeWebFetch(params, signal, resolveApiKey, cacheStore, ctx.modelRegistry, limits),
       );
     },
     renderCall(rawArgs, theme, _context) {

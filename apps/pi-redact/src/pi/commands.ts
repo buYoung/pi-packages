@@ -1,17 +1,13 @@
 import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Effect } from "effect";
-import type { AnalyticsReader } from "../analytics.js";
-import { excerptDiffText } from "../excerpt.js";
-import type { MaskPreview } from "../masking-session.js";
-import { errorText, notify } from "../notify.js";
-import {
-  type CustomTarget,
-  parseSettingsDocument,
-  readSettingsTextEffect,
-  type SettingsDocument,
-  type SettingsScope,
-} from "../settings.js";
-import { onOff, type RedactStatus, statusLines } from "../status.js";
+import { excerptDiffText } from "../analytics/excerpt.js";
+import type { AnalyticsReader } from "../analytics/store.js";
+import { errorText, notify } from "../display/notify.js";
+import { onOff, type RedactStatus, statusLines } from "../display/status.js";
+import type { MaskPreview } from "../masking/session.js";
+import { parseSettingsDocument, type SettingsDocument, type SettingsScope } from "../settings/document.js";
+import { readSettingsTextEffect } from "../settings/file.js";
+import type { CustomTarget } from "../settings/layers.js";
 import { AnalyticsPanel } from "../ui/analytics-panel.js";
 import { CustomPanel } from "../ui/custom-panel.js";
 import { RedactPanel } from "../ui/redact-panel.js";

@@ -2,14 +2,8 @@ import { randomUUID } from "node:crypto";
 import { chmodSync, closeSync, mkdirSync, openSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import {
-    canonicalJson,
-    digest,
-    immutable,
-    type Json,
-    type ReviewAssessment,
-    type ReviewContext,
-} from "../contracts.js";
+import { canonicalJson, digest, immutable } from "../canonical-json.js";
+import type { Json, ReviewAssessment, ReviewContext } from "../contracts.js";
 import { isContentStructure } from "./redaction.js";
 
 const CACHE_VERSION = 2;

@@ -1,7 +1,7 @@
 import { getSettingsListTheme, type Theme } from "@earendil-works/pi-coding-agent";
 import { type Component, getKeybindings, type SettingItem, SettingsList } from "@earendil-works/pi-tui";
-import { errorText } from "../notify.js";
-import { onOff, type RedactStatus, statusLines } from "../status.js";
+import { errorText } from "../display/notify.js";
+import { onOff, type RedactStatus, statusLines } from "../display/status.js";
 import { hint, messageLines, type PanelMessage, paragraph, title } from "./common.js";
 
 export interface RedactPanelOptions {

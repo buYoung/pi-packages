@@ -6,10 +6,11 @@ import { modelIDForUID, projectModelVariants, resolveBackendSelection, type Vari
 import { endpoint } from "../../../core/protocol/endpoint.ts";
 import type { Credential } from "../../../core/types.ts";
 import { failWith } from "../../../core/validation.ts";
-import { ExtensionConfig } from "../../app/config.ts";
+import { ExtensionConfig } from "../../config.ts";
 import { Accounts } from "../accounts/service.ts";
 import { CredentialGuard } from "../auth/guard.ts";
-import { AuthState } from "../auth/state.ts";
+import { catalogScope } from "../credentials/keys.ts";
+import { AuthState } from "../credentials/state.ts";
 import { ProviderLifetime } from "../lifetime/service.ts";
 import { DisplaySettings, FusionSettings } from "../settings/service.ts";
 import { UsageChanges } from "../usage/changes.ts";
@@ -19,7 +20,7 @@ import { isUsable, publicModelIDs } from "./ids.ts";
 import { modelsFromProjection } from "./projection.ts";
 import { RemoteCatalog } from "./remote.ts";
 import { restoredCatalog } from "./restore.ts";
-import { catalogScope, modelsInScope } from "./scope.ts";
+import { modelsInScope } from "./scope.ts";
 import { isFresh, storedBy, storedCheckedAtMs } from "./stored.ts";
 import type { DevinModel, ModelCatalogShape } from "./types.ts";
 
