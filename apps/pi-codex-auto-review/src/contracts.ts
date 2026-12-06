@@ -12,11 +12,6 @@ export type Json =
     | { [key: string]: Json };
 export type DecisionKind = "allow" | "ask" | "deny";
 export type ActionSource = "model" | "nested" | "user-bash" | "extension";
-export type EvidenceStatus =
-    | "pass"
-    | "fail"
-    | "environment-blocked"
-    | "not-run";
 export type ToolName =
     | "bash"
     | "powershell"
@@ -208,14 +203,6 @@ export interface ExecutionOptions {
     /** Execute the original Pi definition after admission, in the same process. */
     readonly delegate?: (signal: AbortSignal) => Promise<Json>;
     readonly authority?: ExecutionAuthority;
-    readonly onNetworkRequest?: (
-        request: NetworkApprovalRequest,
-        signal: AbortSignal,
-    ) => Promise<boolean>;
-}
-export interface NetworkApprovalRequest {
-    readonly host: string;
-    readonly port?: number;
 }
 export type WorkerJob =
     | {
@@ -243,67 +230,6 @@ export type WorkerJob =
           content?: string;
           cwd: string;
       };
-export type WorkerFrame =
-    | { schemaVersion: 1; type: "data"; data: string }
-    | { schemaVersion: 1; type: "update"; result: ToolResult }
-    | { schemaVersion: 1; type: "result"; result: Json }
-    | { schemaVersion: 1; type: "error"; code: string; message: string };
-/** Only the unsandboxed broker's private IPC channel can send this control frame. */
-export interface BrokerControlFrame {
-    readonly schemaVersion: 1;
-    readonly type: "workload-started";
-    readonly processGroupId: number;
-}
-/** Private controller/broker IPC only. Workload stdout must still reject these frame types. */
-export interface BrokerNetworkRequest {
-    readonly schemaVersion: 1;
-    readonly type: "network-request";
-    readonly requestId: string;
-    readonly destination: NetworkApprovalRequest;
-}
-export interface TestEvidence {
-    readonly schemaVersion?: 1 | 2;
-    readonly runId?: string;
-    readonly artifactPath?: string;
-    readonly provenance?: "executed" | "preserved-legacy" | "synthetic";
-    readonly startedAt?: string;
-    readonly recordedAt?: string;
-    readonly provider?: {
-        readonly package: string;
-        readonly version: string;
-        readonly id: string;
-        readonly model: string;
-    };
-    readonly imageDigest?: string;
-    readonly pluginArtifactDigest?: string;
-    readonly suite: string;
-    readonly status: EvidenceStatus;
-    readonly command: string;
-    readonly testFiles: readonly string[];
-    readonly coveredBehavior: readonly string[];
-    readonly tests: readonly {
-        name: string;
-        status: EvidenceStatus;
-        isSkipped?: boolean;
-    }[];
-    readonly platform: string;
-    readonly sourceDigest: string;
-    readonly contractDigest: string;
-    readonly runtimeVersions: Readonly<Record<string, string>>;
-    readonly evidenceKind:
-        | "unit-doubles"
-        | "simulated-provider-ui"
-        | "native-os"
-        | "workflow";
-    readonly nativeControls?: readonly {
-        kind: "allow" | "deny";
-        effect: string;
-        isObserved: boolean;
-        platform: string;
-    }[];
-    readonly blockedReasons: readonly string[];
-}
-
 export class GuardError extends Error {
     constructor(
         readonly code: string,
@@ -491,28 +417,4 @@ export function decision(
         delta: JSON.parse(canonicalJson(delta)),
         isHardDeny,
     });
-}
-export function validateWorkerFrame(value: unknown): WorkerFrame {
-    const frame = value as WorkerFrame;
-    if (
-        frame?.schemaVersion !== 1 ||
-        !["data", "update", "result", "error"].includes(frame.type)
-    )
-        throw new GuardError("INVALID_IPC", "Invalid worker frame");
-    canonicalJson(value);
-    if (frame.type === "data" && typeof frame.data !== "string")
-        throw new GuardError("INVALID_IPC", "Invalid data frame");
-    if (
-        frame.type === "error" &&
-        (typeof frame.code !== "string" || typeof frame.message !== "string")
-    )
-        throw new GuardError("INVALID_IPC", "Invalid error frame");
-    if (frame.type === "result" && !Object.hasOwn(frame, "result"))
-        throw new GuardError("INVALID_IPC", "Missing worker result");
-    if (
-        frame.type === "update" &&
-        (!frame.result || !Array.isArray(frame.result.content))
-    )
-        throw new GuardError("INVALID_IPC", "Invalid update");
-    return frame;
 }

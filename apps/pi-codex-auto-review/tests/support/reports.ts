@@ -1,4 +1,52 @@
-import { GuardError, type TestEvidence } from "./contracts.js";
+import { GuardError } from "../../dist/contracts.js";
+
+export type EvidenceStatus =
+    | "pass"
+    | "fail"
+    | "environment-blocked"
+    | "not-run";
+export interface TestEvidence {
+    readonly schemaVersion?: 1 | 2;
+    readonly runId?: string;
+    readonly artifactPath?: string;
+    readonly provenance?: "executed" | "preserved-legacy" | "synthetic";
+    readonly startedAt?: string;
+    readonly recordedAt?: string;
+    readonly provider?: {
+        readonly package: string;
+        readonly version: string;
+        readonly id: string;
+        readonly model: string;
+    };
+    readonly imageDigest?: string;
+    readonly pluginArtifactDigest?: string;
+    readonly suite: string;
+    readonly status: EvidenceStatus;
+    readonly command: string;
+    readonly testFiles: readonly string[];
+    readonly coveredBehavior: readonly string[];
+    readonly tests: readonly {
+        name: string;
+        status: EvidenceStatus;
+        isSkipped?: boolean;
+    }[];
+    readonly platform: string;
+    readonly sourceDigest: string;
+    readonly contractDigest: string;
+    readonly runtimeVersions: Readonly<Record<string, string>>;
+    readonly evidenceKind:
+        | "unit-doubles"
+        | "simulated-provider-ui"
+        | "native-os"
+        | "workflow";
+    readonly nativeControls?: readonly {
+        kind: "allow" | "deny";
+        effect: string;
+        isObserved: boolean;
+        platform: string;
+    }[];
+    readonly blockedReasons: readonly string[];
+}
 
 export function validateEvidence(
     evidence: TestEvidence,
