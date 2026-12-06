@@ -87,7 +87,7 @@ for (const [name, kit] of Object.entries(kits)) {
     const probe = new kit.MemoryStore(join(directory, `scope-probe-${name}`));
     try {
         assert.equal(
-            probe.scopes.scopeFor(input.cwd),
+            probe.scopeFor(input.cwd),
             scope,
             "HISTORICAL_CWD_FIXTURE_REQUIRED: prepare a separate repository-scope experiment.",
         );
@@ -421,12 +421,12 @@ async function generate(name, kit, store, settings, command = "extract") {
     const callStart = report.calls.length,
         eventStart = report.events.length,
         entryStart = active.session.sessionManager.getEntries().length;
-    const before = store.records.list(scope).map((row) => ({
+    const before = store.records(scope).map((row) => ({
         id: row.id,
         fingerprint: row.source?.fingerprint,
         bodySHA256: sha256(row.body),
     }));
-    store.scopes.saveSettings(scope, {
+    store.saveSettings(scope, {
         ...settings,
         useMemories: true,
         generateMemories: true,
@@ -434,7 +434,7 @@ async function generate(name, kit, store, settings, command = "extract") {
     try {
         await active.session.prompt(`/codex-memory ${command}`);
     } finally {
-        store.scopes.saveSettings(scope, settings);
+        store.saveSettings(scope, settings);
     }
     const entries = active.session.sessionManager
         .getEntries()
@@ -464,9 +464,9 @@ async function generate(name, kit, store, settings, command = "extract") {
         active.session.sessionManager,
         settings.maxInputBytes - 8192,
     );
-    const records = store.records.list(scope),
+    const records = store.records(scope),
         calls = report.calls.slice(callStart),
-        state = store.records.state(scope);
+        state = store.state(scope);
     const actualExtraction =
         calls.filter(
             (call) => call.kind === "extraction" && call.stopReason === "stop",
@@ -499,9 +499,9 @@ function restoreVerifiedMemory(_kit, store, settings, prior) {
     );
     assert.ok(first, "No previously verified generation to restore");
     const now = Date.now();
-    store.scopes.saveSettings(scope, settings);
+    store.saveSettings(scope, settings);
     for (const record of first.snapshot.records) {
-        const lease = store.jobs.claim(
+        const lease = store.claim(
             scope,
             `extract:${record.source.id}`,
             record.source.fingerprint,
@@ -512,7 +512,7 @@ function restoreVerifiedMemory(_kit, store, settings, prior) {
         assert.ok(lease);
         const slug = basename(record.path, ".md").replace(/^[a-f0-9]+-/, "");
         assert.ok(
-            store.completion.completeExtraction(
+            store.completeExtraction(
                 lease,
                 { ...record.source, text: "" },
                 record.body,
@@ -521,12 +521,11 @@ function restoreVerifiedMemory(_kit, store, settings, prior) {
             ),
         );
         assert.equal(
-            store.records.list(scope).find((item) => item.id === record.id)
-                ?.body,
+            store.records(scope).find((item) => item.id === record.id)?.body,
             record.body,
         );
     }
-    const lease = store.jobs.claim(
+    const lease = store.claim(
         scope,
         "consolidate",
         `verified-fixture:${sha256(first.snapshot.state.summary)}`,
@@ -535,9 +534,9 @@ function restoreVerifiedMemory(_kit, store, settings, prior) {
         true,
     );
     assert.ok(
-        store.completion.completeConsolidation(
+        store.completeConsolidation(
             lease,
-            store.records.state(scope).revision,
+            store.state(scope).revision,
             first.snapshot.state.inputs,
             first.snapshot.state.summary,
             now,
@@ -588,11 +587,11 @@ async function finishForgetting(kit, store, settings, agentDir, expected) {
         "run",
     );
     report.mutation.forgottenStayedAbsent =
-        store.records.list(scope).length === 0 &&
+        store.records(scope).length === 0 &&
         report.calls.length === callsBefore &&
         report.mutation.forgottenRegeneration.pipelineResult?.skipped >= 1 &&
         report.mutation.forgottenRescan.pipelineResult?.skipped >= 1 &&
-        store.exclusions.isForgotten(scope, input.sourceSessionId);
+        store.isForgotten(scope, input.sourceSessionId);
     await close();
     await checkpoint();
     report.mutation.forgottenRecall = await recall(
@@ -644,10 +643,8 @@ try {
         });
         const store = new kit.MemoryStore(join(agentDir, "pi-codex-memory"));
         try {
-            assert.equal(store.records.list(scope).length, 0);
-            assert.ok(
-                store.exclusions.isForgotten(scope, input.sourceSessionId),
-            );
+            assert.equal(store.records(scope).length, 0);
+            assert.ok(store.isForgotten(scope, input.sourceSessionId));
             active = await open(
                 SessionManager.open(join(agentDir, "source.jsonl"), agentDir),
                 kit,
@@ -760,9 +757,7 @@ try {
             report.cases[variant] = row;
             if (isRecallRecheck) {
                 assert.deepEqual(
-                    store.records
-                        .list(scope)
-                        .map((record) => sha256(record.body)),
+                    store.records(scope).map((record) => sha256(record.body)),
                     originalReport.cases[variant].generation.records.map(
                         (record) => sha256(record.body),
                     ),
@@ -833,8 +828,8 @@ try {
                         kit,
                         agentDir,
                     );
-                    const record = store.records
-                        .list(scope)
+                    const record = store
+                        .records(scope)
                         .find(
                             (item) => item.source?.id === input.sourceSessionId,
                         );
@@ -848,12 +843,7 @@ try {
                     ];
                     await active.session.prompt("/codex-memory");
                     assert.equal(menuSelections.length, 0);
-                    assert.ok(
-                        store.exclusions.isForgotten(
-                            scope,
-                            input.sourceSessionId,
-                        ),
-                    );
+                    assert.ok(store.isForgotten(scope, input.sourceSessionId));
                     active.session.setActiveToolsByName([]);
                     begin("current-after-forget-turn", 1);
                     await active.session.prompt(

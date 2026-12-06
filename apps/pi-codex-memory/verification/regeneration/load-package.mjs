@@ -22,13 +22,9 @@ registerHooks({
 });
 export async function loadPackage(root) {
     const modules = await Promise.all(
-        [
-            "index",
-            "sources/session-sources",
-            "sources/scan",
-            "store/memory-store",
-            "config",
-        ].map((name) => import(pathToFileURL(join(root, `dist/${name}.js`)))),
+        ["index", "sources", "store", "config"].map(
+            (name) => import(pathToFileURL(join(root, `dist/${name}.js`))),
+        ),
     );
     return Object.assign({}, ...modules);
 }

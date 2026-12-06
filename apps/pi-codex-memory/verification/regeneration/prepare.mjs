@@ -101,7 +101,7 @@ for (const path of await publishedFiles(currentPackage)) {
 }
 assert.notEqual(
     sha256(await readFile(join(previousPackage, "dist/sources.js"))),
-    manifest.runtimeFiles["dist/sources/rendering.js"],
+    manifest.runtimeFiles["dist/sources.js"],
 );
 
 const offline = [];
