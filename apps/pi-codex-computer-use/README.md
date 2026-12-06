@@ -96,4 +96,4 @@ For package releases, use the [repository release process](https://github.com/bu
 
 ## License
 
-Bridge code: [Apache-2.0](LICENSE), included as `LICENSE` in the archive, with attribution in [NOTICE](NOTICE). OpenAI's proprietary runtime is not included or relicensed. [Implementation and verification records](https://github.com/buYoung/pi-packages/blob/main/docs/verification/computer-use) describe historical checks, not new results from installing the package.
+Bridge code: [Apache-2.0](LICENSE), included as `LICENSE` in the archive, with attribution in [NOTICE](NOTICE). OpenAI's proprietary runtime is not included or relicensed. [Implementation and verification records](https://github.com/buYoung/pi-packages/blob/b556f9cf286ba8bf6cbdf3142d913050b3caa228/docs/verification/computer-use) describe historical checks, not new results from installing the package.

@@ -91,7 +91,7 @@ pi -e ./apps/pi-ollama-cloud        # load an app in Pi for one session
 - `@buyong/pi-codex-auto-review`와 `@buyong/pi-redact`는 `@buyong/redact`를 npm에서 설치합니다. `redact`의 새 버전을 먼저 배포하세요. 그 버전이 npm에 없으면 `pnpm release`와 dry-run이 멈춥니다.
 - `@buyong/pi-codex`는 구성 확장 5개를 `bundleDependencies`로 묶으며, `pi-codex` 배포 태그 시점의 작업 공간 코드를 넣습니다. 바뀐 구성 요소를 먼저 배포한 뒤 통합 패키지를 배포하세요. pnpm은 hoisted 연결에서만 `bundleDependencies`를 포장하므로, 공통 CI는 이 패키지만 `pnpm pack --config.node-linker=hoisted`로 포장합니다.
 - 이전 저장소에서 등록한 npm Trusted Publisher는 `buYoung/pi-codex-auto-review`와 `npm-package.yml`을 가리킵니다. 이 저장소에서 처음 배포하기 전에 패키지마다 `buYoung/pi-packages`와 `pi-packages.yml`로 바꾸세요.
-- `pi-codex-auto-review`의 Docker·Windows 검증과 증거 저장 스크립트는 이전 저장소(`buYoung/pi-codex-auto-review`)에 남아 있습니다. 이 저장소의 `test:unit`은 현재 OS의 단위·통합 검증만 다룹니다. 단계별 검증 기록은 저장소 루트 [`docs/verification/`](docs/verification)의 `auto-review`, `computer-use`, `image-gen`, `pi-guard`, `reviewer-redact` 폴더에 있습니다.
+- `pi-codex-auto-review`의 Docker·Windows 검증과 증거 저장 스크립트는 이전 저장소(`buYoung/pi-codex-auto-review`)에 남아 있습니다. 이 저장소의 `test:unit`은 현재 OS의 단위·통합 검증만 다룹니다. `auto-review`, `computer-use`, `image-gen`, `pi-guard`, `reviewer-redact`의 이전 단계별 검증 기록은 저장소에서 지웠습니다. 커밋 `b556f9c`의 [`docs/verification/`](https://github.com/buYoung/pi-packages/tree/b556f9cf286ba8bf6cbdf3142d913050b3caa228/docs/verification)에서 볼 수 있습니다.
 
 ## pi-claude-bridge 유지보수
 

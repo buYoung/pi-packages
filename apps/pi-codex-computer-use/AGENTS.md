@@ -53,4 +53,4 @@ This extension connects Pi to the Computer Use runtime already installed by Code
 
 ## 5. Working Agreements
 
-Apply the [root working agreements](../../AGENTS.md). After code changes, run `pnpm typecheck` from this package directory. Report actual Desktop, browser, platform, and remembered-permission verification separately. Material under `../../docs/verification/computer-use` records earlier observations, not the result of the current run.
+Apply the [root working agreements](../../AGENTS.md). After code changes, run `pnpm typecheck` from this package directory. Report actual Desktop, browser, platform, and remembered-permission verification separately. Records under `docs/verification/computer-use` at commit `b556f9c` are earlier observations, not the result of the current run.

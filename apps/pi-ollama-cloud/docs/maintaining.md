@@ -92,7 +92,7 @@ pnpm --filter @buyong/pi-ollama-cloud exec tsx scripts/cli/live.ts --live-minima
 
 공용 채팅 경로에서 `glm-5.3-flash:cloud`에 `1+1` 1회(120,000ms, 최대 4,096 토큰), 등록된 웹 도구에서 `Ollama Cloud` 검색 1회(3개 결과), `https://ollama.com` fetch 1회입니다. 실패도 횟수에 포함하며 이후 단계는 중단합니다. 같은 보고서 경로는 재실행을 거절하고, 전송 전 호출 수를 기록합니다. redirect·추가 요청·retry는 전송 전에 차단합니다. 인증값·전체 응답은 기록하지 않습니다. cache replay는 실제 보관된 항목에만 수행하고 추가 전송을 차단합니다.
 
-`docs/verification/ollama-cloud/`는 역사적 CLI/consumer 기록을 보존합니다. 01–11 기록은 루트 호환 파일을 유지했던 이전 구조의 증거입니다. 후속 수정·경로 이동은 관련 진단·최종 소비자 검증을 다시 실행하고 별도 기록에 현재 해시와 명령을 남깁니다. 단순 해시 교체는 검증이 아닙니다. PTY/TUI 확인은 `python3 apps/pi-ollama-cloud/test/fixtures/run-render-tui.py --report <temp-report.json>`이며, mock renderer callback이나 별도 GUI 육안 검사와 구분합니다.
+역사적 CLI/consumer 기록은 커밋 `b556f9c`의 `docs/verification/ollama-cloud/`에 남아 있습니다. 01–11 기록은 루트 호환 파일을 유지했던 이전 구조의 증거입니다. 후속 수정·경로 이동은 관련 진단·최종 소비자 검증을 다시 실행하고 별도 기록에 현재 해시와 명령을 남깁니다. 단순 해시 교체는 검증이 아닙니다. PTY/TUI 확인은 `python3 apps/pi-ollama-cloud/test/fixtures/run-render-tui.py --report <temp-report.json>`이며, mock renderer callback이나 별도 GUI 육안 검사와 구분합니다.
 
 ## npm 배포 출처 설정
 
