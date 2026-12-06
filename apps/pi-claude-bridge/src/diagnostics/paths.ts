@@ -14,6 +14,11 @@ export function debugLogPath(): string {
 	return process.env.CLAUDE_BRIDGE_DEBUG_PATH || join(getAgentDir(), "claude-bridge.log");
 }
 
+/** The SDK message recording file named by CLAUDE_BRIDGE_RECORD_STREAM, if any; see consume.ts. */
+export function recordStreamPath(): string | undefined {
+	return process.env.CLAUDE_BRIDGE_RECORD_STREAM;
+}
+
 export function diagLogPath(): string {
 	return join(getAgentDir(), "claude-bridge-diag.log");
 }

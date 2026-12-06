@@ -1,7 +1,7 @@
 import { Context as ServiceContext, Effect, Layer } from "effect";
 import type { ProviderPromptsDependencies, ProviderPromptsServices } from "./types.js";
 import { Diagnostics } from "../../diagnostics/service.js";
-import { messageContentToText } from "../session/convert.js";
+import { messageContentToText } from "../../adapters/pi/transcript.js";
 import { sharedPromptCaptures } from "./capture.js";
 import type { Base64ImageSource } from "@anthropic-ai/sdk/resources";
 import type { ContentBlockParam } from "@anthropic-ai/sdk/resources";

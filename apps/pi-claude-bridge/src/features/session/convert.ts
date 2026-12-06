@@ -33,20 +33,6 @@ export function mapPiToolNameToSdk(name: string, customToolNameToSdk?: Map<strin
 	return customToolNameToSdk?.get(name) ?? customToolNameToSdk?.get(normalized) ?? `${MCP_TOOL_PREFIX}${name}`;
 }
 
-export function messageContentToText(
-	content: string | Array<{ type: string; text?: string; data?: string; mimeType?: string }>,
-): string {
-	if (typeof content === "string") return content;
-	if (!Array.isArray(content)) return "";
-	const parts = [];
-	let hasText = false;
-	for (const block of content) {
-		if (block.type === "text" && block.text) { parts.push(block.text); hasText = true; }
-		else if (block.type !== "text" && block.type !== "image") { parts.push(`[${block.type}]`); }
-	}
-	return hasText ? parts.join("\n") : "";
-}
-
 // Rebuild the same content the live MCP bridge sent. CC keeps successful text
 // and image results as blocks, but records failures and empty-result notes as
 // strings. Share MCP filtering instead of inventing blocks the live path drops.

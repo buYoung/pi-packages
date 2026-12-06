@@ -10,10 +10,11 @@ import { ClaudeClient } from "../../adapters/claude/client.js";
 import { PlanDetection } from "../models/plan-detection.js";
 import { ToolBridge } from "../tool-bridge/service.js";
 import { StreamEvents } from "./stream-events.js";
-import { QueryContext } from "./state.js";
+import { Configuration } from "../../configuration/service.js";
+import type { QueryContext } from "./state.js";
 import { deleteSession } from "cc-session-io";
 
-export function createQueryCompletion({ lifetimeScope, consumer, queries, sessions, diagnostics, client, plans, tools, events }: QueryCompletionDependencies): QueryCompletionServices {
+export function createQueryCompletion({ lifetimeScope, consumer, queries, sessions, diagnostics, client, plans, tools, events, configuration }: QueryCompletionDependencies): QueryCompletionServices {
 	/** Queries pi's history moved out from under. Their completion must not touch
 	 *  `sharedSession` or the pi stream: the query that took over the turn has
 	 *  already rebuilt both from the new history, and this one's session id names the
@@ -172,7 +173,7 @@ export function createQueryCompletion({ lifetimeScope, consumer, queries, sessio
 					if (syncResult.preserveSharedSession) {
 						const state = sessions.sessionStateFor(queryCtx.piSessionId);
 						if (capturedSessionId && capturedSessionId !== state?.sessionId) {
-							deleteSession(capturedSessionId, cwd, process.env.CLAUDE_CONFIG_DIR);
+							deleteSession(capturedSessionId, cwd, configuration.claudeConfigDir());
 							diagnostics.debug(`provider: query done, deleted ephemeral session ${capturedSessionId.slice(0, 8)} to preserve shared session`);
 						}
 						diagnostics.debug(`provider: query done, ignoring captured session ${capturedSessionId?.slice(0, 8) ?? "none"} to preserve shared session`);
@@ -289,5 +290,6 @@ export const QueryCompletionLive = Layer.effect(QueryCompletion, Effect.gen(func
 	const plans = yield* PlanDetection;
 	const tools = yield* ToolBridge;
 	const events = yield* StreamEvents;
-	return createQueryCompletion({ lifetimeScope: yield* Scope.Scope, consumer: yield* QueryConsumer, queries, sessions, diagnostics, client, plans, tools, events });
+	const configuration = yield* Configuration;
+	return createQueryCompletion({ lifetimeScope: yield* Scope.Scope, consumer: yield* QueryConsumer, queries, sessions, diagnostics, client, plans, tools, events, configuration });
 }));

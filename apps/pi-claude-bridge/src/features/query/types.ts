@@ -76,11 +76,6 @@ export interface QueryServiceServices {
 	readonly streamClaudeAgentSdk: (model: Model<any>, context: Context, options?: SimpleStreamOptions) => Effect.Effect<AssistantMessageEventStream, unknown>;
 }
 
-export interface PendingToolCall {
-	toolName: string;
-	resolve: (result: McpResult) => void;
-}
-
 export interface QueryCompletionDependencies {
 	lifetimeScope: Scope.Scope;
 	consumer: QueryConsumerServices;
@@ -91,6 +86,7 @@ export interface QueryCompletionDependencies {
 	plans: PlanDetectionServices;
 	tools: ToolBridgeServices;
 	events: StreamEventsServices;
+	configuration: ProviderConfigurationServices;
 }
 
 export interface QueryConsumerDependencies {
