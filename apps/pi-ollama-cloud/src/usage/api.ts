@@ -1,7 +1,7 @@
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { Effect } from "effect";
-import { OLLAMA_BASE } from "../models/base.ts";
 import { fromSync } from "../shared/effects.ts";
+import { OLLAMA_BASE } from "../shared/endpoint.ts";
 import { fetchJsonWithTimeoutEffect, httpError } from "../shared/http.ts";
 
 export interface BalanceWindow {

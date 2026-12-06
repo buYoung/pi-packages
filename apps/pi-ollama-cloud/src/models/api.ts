@@ -1,8 +1,8 @@
 import { Effect } from "effect";
 import { concurrentMapEffect } from "../shared/concurrent.ts";
 import { fromSync } from "../shared/effects.ts";
+import { OLLAMA_BASE } from "../shared/endpoint.ts";
 import { fetchJsonWithTimeoutEffect } from "../shared/http.ts";
-import { OLLAMA_BASE } from "./base.ts";
 import { isOllamaShowResponse, isRecord, type OllamaShowResponse } from "./types.ts";
 
 const FETCH_TIMEOUT_MS = 10000;

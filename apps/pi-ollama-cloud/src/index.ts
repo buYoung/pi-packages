@@ -36,10 +36,10 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { createAccountRouter } from "./accounts/router.ts";
 import { createSessionAccountBinding } from "./accounts/session.ts";
 import { GENERATED_MODELS } from "./generated/catalog.generated.ts";
-import { OLLAMA_BASE } from "./models/base.ts";
 import { refreshOllamaCatalog } from "./models/catalog.ts";
 import { createAccountStreamSimple } from "./pi/account-stream.ts";
 import { registerSessionLifecycle } from "./pi/lifecycle.ts";
+import { OLLAMA_BASE } from "./shared/endpoint.ts";
 
 export default async function (pi: ExtensionAPI) {
   // Nothing here touches files or the network; stores load lazily on first use.

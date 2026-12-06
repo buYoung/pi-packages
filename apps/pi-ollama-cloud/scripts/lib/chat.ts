@@ -4,9 +4,9 @@ import { join } from "node:path";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { Effect } from "effect";
 import { fetchModelDetailsEffect } from "../../src/models/api.ts";
-import { OLLAMA_BASE } from "../../src/models/base.ts";
 import { assembleModels } from "../../src/models/metadata.ts";
 import { fromPromise } from "../../src/shared/effects.ts";
+import { OLLAMA_BASE } from "../../src/shared/endpoint.ts";
 import { type CredentialResolver, resolveCredential } from "./auth/resolver.ts";
 
 export const CHAT_TIMEOUT_MS = 120_000;
