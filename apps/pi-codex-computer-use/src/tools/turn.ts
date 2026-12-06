@@ -1,5 +1,8 @@
 import { randomUUID } from "node:crypto";
-import type { AgentActivityOutcome } from "@earendil-works/pi-coding-agent";
+import type {
+    AgentActivityOutcome,
+    AgentEndEvent,
+} from "@earendil-works/pi-coding-agent";
 import type { BridgeConnection } from "../connection/connection.js";
 import type { BridgeLog } from "../log.js";
 
@@ -21,6 +24,31 @@ export function hookEventNameFor(
     outcome: AgentActivityOutcome | undefined,
 ): HookEventName {
     return outcome === "aborted" ? "Interrupt" : "Stop";
+}
+
+/**
+ * The stop reason and error of the run's last assistant message. pi skips `agent_before_settle` for
+ * aborted runs, but this message still says so; an abort during tool execution is reported as an
+ * error whose message names the abort.
+ */
+export function lastAssistantStop(messages: AgentEndEvent["messages"]): {
+    stopReason: string | undefined;
+    errorMessage: string | undefined;
+    isAborted: boolean;
+} {
+    const last = [...messages]
+        .reverse()
+        .find((message) => message.role === "assistant");
+    const stopReason =
+        last && "stopReason" in last ? last.stopReason : undefined;
+    const errorMessage =
+        last && "errorMessage" in last ? last.errorMessage : undefined;
+    const isAborted =
+        stopReason === "aborted" ||
+        (stopReason === "error" &&
+            typeof errorMessage === "string" &&
+            /aborted/i.test(errorMessage));
+    return { stopReason, errorMessage, isAborted };
 }
 
 /**

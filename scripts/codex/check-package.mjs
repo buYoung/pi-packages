@@ -39,6 +39,7 @@ const requiredFiles = {
     "@buyong/pi-codex-computer-use": [
         "dist/index.js",
         "dist/connection/connection.js",
+        "dist/connection/shared-server.js",
         "dist/runtime/discovery.js",
         "dist/tools/tools.js",
         "dist/tools/turn.js",
