@@ -340,7 +340,7 @@ Effect를 실행하는 곳은 Pi 어댑터, CLI 진입점, 그리고 Node 콜백
 
 | 설계 요소 | 구현 |
 | --- | --- |
-| core 실행 환경 서비스 | `src/core/services/http-transport.ts`(`HttpTransport`, `NodeHttpTransport`, `FetchHttpTransport`), `device-identity.ts`(`DeviceIdentitySource`, `NodeDeviceIdentitySource`), `platform.ts`. `CORE_CONTRACT_VERSION = 3` |
+| core 실행 환경 서비스 | `src/core/services/http-transport.ts`(`HttpTransport`, `NodeHttpTransport`, `FetchHttpTransport`)와 그 `HttpClient` 구현 `http/`, `device-identity.ts`(`DeviceIdentitySource`, `NodeDeviceIdentitySource`, 기기 수집 `collectDeviceIdentity`), `platform.ts`. `CORE_CONTRACT_VERSION = 3` |
 | core 클라이언트·로그인 | `makeConnectClient`, `makeDevinClient`, `exchangeBrowserCode`, `loginAccount`, `login`이 `HttpTransport`(클라이언트는 `DeviceIdentitySource`도)를 요구한다. `makeFingerprintProvider`는 Effect를 반환한다. `makeHttpClient`와 `fetch`·`http` 옵션은 없앴다. |
 | 조립 | `src/pi/app/layer.ts`의 `ProviderLive`·`ExtensionLive`, `runtime.ts`의 `makeProviderRuntime`·`makeExtensionRuntime`, `environment.ts`의 `productionEnvironment`, `config.ts`의 `ExtensionConfig` |
 | 세션 연결·종료 순서 | `src/pi/app/session.ts`의 `attachSession`, `shutdownProvider`. 상태 표시 해제와 사이드킥 정리는 `adapters/pi/registration.ts`의 `session_shutdown`에서 그 앞에 실행한다. |

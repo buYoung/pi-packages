@@ -5,9 +5,9 @@ import { expect, test } from "vitest";
 import { DevinError } from "../src/core/errors.ts";
 import { chatRequest, userMessage } from "../src/core/inference/request.ts";
 import { streamChat } from "../src/core/inference/stream-chat.ts";
-import { collectDeviceIdentity, type DeviceSystem } from "../src/core/protocol/device.ts";
 import { encodeFingerprint, hashDeviceIdentity, makeFingerprintProvider, unixNanoseconds } from "../src/core/protocol/fingerprint.ts";
 import { CHAT_METHOD } from "../src/core/protocol/protobuf.ts";
+import { collectDeviceIdentity, type DeviceSystem } from "../src/core/services/device-identity.ts";
 import type { JsonObject } from "../src/core/types.ts";
 import {
   connectClient, credential, devinClient, finalFrames, identity, MODELS_METHOD, modelResponse, requestBody, run, runSync, STATUS_METHOD, statusResponse, streamResponse, unaryResponse,

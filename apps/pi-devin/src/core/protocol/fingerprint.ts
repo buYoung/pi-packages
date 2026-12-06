@@ -2,8 +2,8 @@ import { createCipheriv, createHash, randomBytes } from "node:crypto";
 import { performance } from "node:perf_hooks";
 import { Effect } from "effect";
 import { toDevinError, type DevinError } from "../errors.ts";
+import type { DeviceIdentity } from "../services/device-identity.ts";
 import { failWith } from "../validation.ts";
-import type { DeviceIdentity } from "./device.ts";
 
 // Matches the CLI's fingerprint construction; verified with fake-token requests only.
 // This is not encryption for credential storage. f contains the API token, so it is never logged.

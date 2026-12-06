@@ -1,7 +1,7 @@
 import { Context, Effect, Layer, type Scope } from "effect";
 import type { HttpClient } from "effect/http";
-import { makeFetchHttpClient } from "../protocol/http/fetch-client.ts";
-import { makeNodeHttpClient, type HTTPTransportOptions } from "../protocol/http/node-client.ts";
+import { makeFetchHttpClient } from "./http/fetch-client.ts";
+import { makeNodeHttpClient, type HTTPTransportOptions } from "./http/node-client.ts";
 
 export interface HttpTransportShape {
   /**
