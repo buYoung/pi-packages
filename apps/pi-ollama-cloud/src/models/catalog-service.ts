@@ -4,18 +4,20 @@ import { Effect } from "effect";
 import { GENERATED_CATALOG_INFO, GENERATED_MODELS } from "../generated/catalog.generated.ts";
 import { fromPromise } from "../shared/effects.ts";
 import { OLLAMA_BASE } from "../shared/endpoint.ts";
-import { envInt } from "../shared/http.ts";
 import { collectModelDetailsEffect, fetchModelDetails, fetchModelIds, modelFailureReason } from "./api.ts";
 import type { CatalogDiagnostics, CatalogDiagnosticsStore } from "./catalog-diagnostics.ts";
 import { assembleModels, resolveModelMetadata } from "./metadata.ts";
 import { restoreModelPolicies } from "./snapshot.ts";
 
 export const MODEL_SUCCESS_TTL_MS = 4 * 60 * 60_000;
-export const MODEL_FAIL_RETRY_MS = envInt("PI_OLLAMA_MODEL_FAIL_RETRY_MINUTES", 15) * 60_000;
+/** Default for `failureRetryMs`; the extension passes PI_OLLAMA_MODEL_FAIL_RETRY_MINUTES from pi/config.ts. */
+export const MODEL_FAIL_RETRY_MS = 15 * 60_000;
 export interface CatalogOptions {
   diagnostics: CatalogDiagnosticsStore;
   now?: () => number;
   failureRetryMs?: number;
+  /** Bearer key for the catalog requests, read before each request; Pi's resolved credential is not sent. */
+  readApiKey?: () => string | undefined;
   fetchIds?: typeof fetchModelIds;
   fetchDetails?: typeof fetchModelDetails;
 }
@@ -105,7 +107,7 @@ export function createCatalogService(options: CatalogOptions) {
             });
         }
       };
-      const listed = yield* fromPromise(() => fetchIds(context.signal)).pipe(
+      const listed = yield* fromPromise(() => fetchIds(context.signal, options.readApiKey?.())).pipe(
         Effect.match({
           onSuccess: (ids) => ({ ok: true as const, ids }),
           onFailure: (error) => ({ ok: false as const, error }),
@@ -117,10 +119,9 @@ export function createCatalogService(options: CatalogOptions) {
         return yield* Effect.fail(listed.error);
       }
       if (!isCurrent()) return fallback;
-      const result = yield* collectModelDetailsEffect(
-        listed.ids,
-        context.signal,
-        options.fetchDetails ?? fetchModelDetails,
+      const fetchDetails = options.fetchDetails ?? fetchModelDetails;
+      const result = yield* collectModelDetailsEffect(listed.ids, context.signal, (id, signal) =>
+        fetchDetails(id, signal, options.readApiKey?.()),
       );
       if (!isCurrent()) return fallback;
       if (result.failures.length > 0) {

@@ -21,7 +21,7 @@ export const coreFeature: VerificationFeature = {
           assert.equal(new Headers(init?.headers).has("Authorization"), false);
           return Response.json({ data: [{ id: "fixture" }] });
         },
-        async () => assert.deepEqual(await fetchModelIds(), ["fixture"]),
+        async () => assert.deepEqual(await fetchModelIds(undefined, process.env.OLLAMA_API_KEY), ["fixture"]),
       );
     });
     await check("Model ID, prompt, and token limit in the real Pi request, and temporary folder cleanup", async () => {

@@ -3,7 +3,6 @@ import { Effect } from "effect";
 import { runAbortable } from "../shared/effects.ts";
 import { EMPTY_CACHE_BYTES, pruneCache } from "./budget.ts";
 import {
-  CACHE_PATH,
   CACHE_TTL_MS,
   FAIL_TTL_MS,
   MAX_CACHE_BYTES,
@@ -16,8 +15,8 @@ import { CACHE_LOCK_TIMEOUT_MS, type CacheLockResult, withCacheLockEffect, withC
 import { type CacheSnapshot, entryFingerprint, mergeCache, replaceCache, snapshotCache } from "./merge.ts";
 import type { CacheData, CacheDiagnostics, CacheOptions, CacheStore } from "./types.ts";
 
-export function createCache(options: Partial<CacheOptions> = {}): CacheStore {
-  const path = options.path ?? CACHE_PATH;
+export function createCache(options: Partial<CacheOptions> & Pick<CacheOptions, "path">): CacheStore {
+  const path = options.path;
   const ttlMs = options.ttlMs ?? CACHE_TTL_MS;
   const failTtlMs = options.failTtlMs ?? FAIL_TTL_MS;
   const now = options.now ?? Date.now;
@@ -133,10 +132,6 @@ export function createCache(options: Partial<CacheOptions> = {}): CacheStore {
     },
   };
 }
-export const defaultCache = createCache();
-export const loadCache = defaultCache.loadCache;
-export const saveCache = defaultCache.saveCache;
-export const isFresh = defaultCache.isFresh;
 export function searchCacheKey(query: string, maxResults: number): string {
   return createHash("sha1").update(`${query}\n${maxResults}`).digest("hex");
 }

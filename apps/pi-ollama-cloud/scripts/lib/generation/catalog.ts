@@ -30,8 +30,8 @@ async function readSource(url: string, signal?: AbortSignal): Promise<string> {
   }
 }
 const sources: GenerationSources = {
-  list: fetchModelIds,
-  detail: fetchModelDetails,
+  list: (signal) => fetchModelIds(signal, process.env.OLLAMA_API_KEY),
+  detail: (id, signal) => fetchModelDetails(id, signal, process.env.OLLAMA_API_KEY),
   pricing: (signal) => readSource(PRICING_URL, signal),
   reasoning: async (signal) => {
     const raw = await readSource(MODELS_DEV_URL, signal);

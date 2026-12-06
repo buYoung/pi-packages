@@ -1,13 +1,12 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { OllamaAccount } from "../accounts/types.ts";
 import { getCloudApiKey } from "../auth/context.ts";
-import { defaultCache } from "../cache/storage.ts";
 import { formatUsageStatusColored } from "../usage/api.ts";
 import { createUsageStatusController, type UsageStatusTarget } from "../usage/status-controller.ts";
 import { createAccountRequestRunner } from "./account-requests.ts";
 import { loadConfig } from "./config.ts";
 import { type AccountServices, registerOllamaCommand } from "./ollama-command.ts";
-import { registerWebFetchTool, registerWebSearchTool } from "./web-tools.ts";
+import { getDefaultWebCache, registerWebFetchTool, registerWebSearchTool } from "./web-tools.ts";
 
 export function registerSessionLifecycle(pi: ExtensionAPI, services: AccountServices) {
   const { router, binding } = services;
@@ -23,11 +22,11 @@ export function registerSessionLifecycle(pi: ExtensionAPI, services: AccountServ
     const allTools = pi.getAllTools();
     let registered = false;
     if (!allTools.some((t) => t.name === "ollama_web_search")) {
-      registerWebSearchTool(pi, defaultCache, runWithAccount);
+      registerWebSearchTool(pi, getDefaultWebCache(), runWithAccount);
       registered = true;
     }
     if (!allTools.some((t) => t.name === "ollama_web_fetch")) {
-      registerWebFetchTool(pi, defaultCache, runWithAccount);
+      registerWebFetchTool(pi, getDefaultWebCache(), runWithAccount);
       registered = true;
     }
     return registered;

@@ -25,7 +25,7 @@ export function completeOllamaChatEffect(
     if (!apiKey) {
       throw new Error("Chat requires an API key. Add an Ollama Cloud key with Pi's /login or set OLLAMA_API_KEY.");
     }
-    const details = yield* fetchModelDetailsEffect(modelId, signal);
+    const details = yield* fetchModelDetailsEffect(modelId, signal, process.env.OLLAMA_API_KEY);
     const [modelConfig] = assembleModels({ [modelId]: details });
     if (!modelConfig) {
       throw new Error(`${modelId} does not support the tool calling this extension requires. Choose another model.`);

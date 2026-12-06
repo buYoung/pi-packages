@@ -6,7 +6,9 @@ import type { ProviderModelConfig } from "@earendil-works/pi-coding-agent";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { assertPartialKeepsTimestamp, assertRestoredCatalogPolicy, catalogFeature } from "../scripts/cli/catalog.ts";
 import { GENERATED_MODELS } from "../src/generated/catalog.generated.ts";
-import { getCatalogDiagnostics, refreshOllamaCatalog } from "../src/models/catalog.ts";
+import { createOllamaCatalog } from "../src/models/catalog.ts";
+
+const { refresh: refreshOllamaCatalog, getDiagnostics: getCatalogDiagnostics } = createOllamaCatalog();
 
 // --- Helpers ---
 

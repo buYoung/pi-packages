@@ -1,12 +1,12 @@
 import { Effect } from "effect";
 import { createScopedEffectCoordinator } from "../cache/coordinator.ts";
 import { publishCacheEffect } from "../cache/publication.ts";
-import { defaultCache, type SearchResult, searchCacheKey } from "../cache/storage.ts";
+import { type SearchResult, searchCacheKey } from "../cache/storage.ts";
 import type { CacheStore, SearchCacheEntry } from "../cache/types.ts";
 import { fromPromise } from "../shared/effects.ts";
 import { OLLAMA_BASE } from "../shared/endpoint.ts";
 import { fetchJsonWithTimeoutEffect, httpError } from "../shared/http.ts";
-import { SNIPPET_LIMIT, WEB_TOOLS_TIMEOUT_MS } from "./constants.ts";
+import { DEFAULT_WEB_TOOL_LIMITS, WEB_TOOLS_TIMEOUT_MS, type WebToolLimits } from "./constants.ts";
 import { noApiKeyError } from "./errors.ts";
 import { boundToolError, clipField, createPagedResult, DEFAULT_MAX_BYTES } from "./paging.ts";
 import { isSearchResponse, type SearchResponse } from "./types.ts";
@@ -22,8 +22,9 @@ export function executeWebSearchEffect(
   params: SearchParams,
   signal: AbortSignal | undefined,
   resolveApiKey: (signal?: AbortSignal) => Promise<string | undefined>,
-  cacheStore: CacheStore = defaultCache,
+  cacheStore: CacheStore,
   authScope: object = cacheStore,
+  limits: WebToolLimits = DEFAULT_WEB_TOOL_LIMITS,
 ) {
   return Effect.gen(function* () {
     signal?.throwIfAborted();
@@ -93,7 +94,7 @@ export function executeWebSearchEffect(
     const preview = (result: SearchResult) => ({
       title: clipField(result.title, 256, 4),
       url: clipField(result.url, 512, 4),
-      content: clipField(result.content.slice(0, SNIPPET_LIMIT), 1024, 8),
+      content: clipField(result.content.slice(0, limits.snippetLimit), 1024, 8),
     });
     const cacheWarning =
       diagnostics && ["oversized", "invalid", "unreadable"].includes(diagnostics.lastRead)

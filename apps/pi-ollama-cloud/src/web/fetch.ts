@@ -1,12 +1,12 @@
 import { Effect } from "effect";
 import { createScopedEffectCoordinator } from "../cache/coordinator.ts";
 import { publishCache, publishCacheEffect } from "../cache/publication.ts";
-import { defaultCache, isSafeKey } from "../cache/storage.ts";
+import { isSafeKey } from "../cache/storage.ts";
 import type { CacheStore, PageCacheEntry } from "../cache/types.ts";
 import { fromPromise } from "../shared/effects.ts";
 import { OLLAMA_BASE } from "../shared/endpoint.ts";
 import { fetchJsonWithTimeoutEffect } from "../shared/http.ts";
-import { READ_CHUNK, WEB_TOOLS_TIMEOUT_MS } from "./constants.ts";
+import { DEFAULT_WEB_TOOL_LIMITS, WEB_TOOLS_TIMEOUT_MS, type WebToolLimits } from "./constants.ts";
 import { fetchFailureMessage, noApiKeyError } from "./errors.ts";
 import { boundToolError, clipField, createPagedResult, DEFAULT_MAX_BYTES } from "./paging.ts";
 import { type FetchResponse, isFetchResponse } from "./types.ts";
@@ -63,8 +63,9 @@ export function executeWebFetchEffect(
   params: FetchParams,
   signal: AbortSignal | undefined,
   resolveApiKey: (signal?: AbortSignal) => Promise<string | undefined>,
-  cacheStore: CacheStore = defaultCache,
+  cacheStore: CacheStore,
   authScope: object = cacheStore,
+  limits: WebToolLimits = DEFAULT_WEB_TOOL_LIMITS,
 ) {
   return Effect.gen(function* () {
     signal?.throwIfAborted();
@@ -127,6 +128,7 @@ export function executeWebFetchEffect(
         params.url,
         entry,
         live ? (liveCacheable && isRetained ? "live-cached" : "live-uncached") : "cached",
+        limits.failTtlMinutes,
       );
       throw new Error(
         message +
@@ -150,7 +152,7 @@ export function executeWebFetchEffect(
       afterBody: linkPreview,
       body: content,
       offset: params.offset,
-      maxChars: params.full ? DEFAULT_MAX_BYTES : READ_CHUNK,
+      maxChars: params.full ? DEFAULT_MAX_BYTES : limits.readChunk,
       live,
       isRetained,
       details: { title, links, linkCount: entry.links?.length ?? 0, cacheWarning },

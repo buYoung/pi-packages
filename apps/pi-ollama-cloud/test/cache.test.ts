@@ -7,7 +7,6 @@ import {
   type CacheData,
   createCache,
   FAIL_TTL_MS,
-  isFresh,
   MAX_CACHE_BYTES,
   searchCacheKey,
 } from "../src/cache/storage.ts";
@@ -334,28 +333,28 @@ describe("loadCache/saveCache", () => {
 
 describe("isFresh", () => {
   it("accepts a fresh success entry", async () => {
-    await freshCache();
-    expect(isFresh({ ts: Date.now() })).toBe(true);
+    const { mod } = await freshCache();
+    expect(mod.isFresh({ ts: Date.now() })).toBe(true);
   });
 
   it("accepts a fresh failure entry", async () => {
-    await freshCache();
-    expect(isFresh({ ts: Date.now(), error: "boom" })).toBe(true);
+    const { mod } = await freshCache();
+    expect(mod.isFresh({ ts: Date.now(), error: "boom" })).toBe(true);
   });
 
   it("rejects an expired success entry after the success TTL", async () => {
-    await freshCache();
-    expect(isFresh({ ts: Date.now() - CACHE_TTL_MS - 1000 })).toBe(false);
+    const { mod } = await freshCache();
+    expect(mod.isFresh({ ts: Date.now() - CACHE_TTL_MS - 1000 })).toBe(false);
   });
 
   it("rejects an expired failure entry after the shorter failure TTL", async () => {
-    await freshCache();
-    expect(isFresh({ ts: Date.now() - FAIL_TTL_MS - 1000, error: "boom" })).toBe(false);
+    const { mod } = await freshCache();
+    expect(mod.isFresh({ ts: Date.now() - FAIL_TTL_MS - 1000, error: "boom" })).toBe(false);
   });
 
   it("rejects a missing entry", async () => {
-    await freshCache();
-    expect(isFresh(undefined)).toBe(false);
+    const { mod } = await freshCache();
+    expect(mod.isFresh(undefined)).toBe(false);
   });
 });
 

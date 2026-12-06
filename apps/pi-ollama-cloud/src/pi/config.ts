@@ -8,6 +8,8 @@
  * Environment variables serve as overrides above both config files:
  *   - PI_OLLAMA_WEB_TOOLS=0  disables web tool registration
  *
+ * Cache, web output, and catalog retry limits come only from the environment (readEnvironmentSettings).
+ *
  * The /ollama settings panel writes its toggles to the global file only.
  *
  * Example ollama-cloud.json:
@@ -22,6 +24,10 @@ import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
+import { CACHE_TTL_MS, FAIL_TTL_MS, MAX_ENTRIES } from "../cache/storage.ts";
+import type { CacheOptions } from "../cache/types.ts";
+import { MODEL_FAIL_RETRY_MS } from "../models/catalog-service.ts";
+import { createWebToolLimits, DEFAULT_WEB_TOOL_LIMITS, type WebToolLimits } from "../web/constants.ts";
 
 // --- Types ---
 
@@ -170,4 +176,44 @@ export function resolveWebToolsEnv(): boolean | undefined {
   if (["0", "false", "no", "off", ""].includes(lowered)) return false;
   // Treat any other non-empty value as "enabled"
   return true;
+}
+
+// --- Environment limits ---
+
+export interface EnvironmentSettings {
+  webCache: Pick<CacheOptions, "path" | "ttlMs" | "failTtlMs" | "maxEntries">;
+  webTools: WebToolLimits;
+  modelFailRetryMs: number;
+}
+
+// Read once per module instance, as the former module-level constants were; Pi re-imports the extension on /reload.
+let environmentSettings: EnvironmentSettings | undefined;
+
+/** Environment overrides for cache, web output, and catalog retry limits; later environment changes do not apply. */
+export function readEnvironmentSettings(): EnvironmentSettings {
+  if (!environmentSettings) {
+    const webCache = {
+      path: process.env.PI_OLLAMA_SEARCH_CACHE_PATH ?? join(getAgentDir(), "cache", "pi-ollama-cloud", "cache.json"),
+      ttlMs: envInt("PI_OLLAMA_SEARCH_TTL_HOURS", CACHE_TTL_MS / 3_600_000) * 60 * 60 * 1000,
+      failTtlMs: envInt("PI_OLLAMA_SEARCH_FAIL_TTL_MINUTES", FAIL_TTL_MS / 60_000) * 60 * 1000,
+      maxEntries: envInt("PI_OLLAMA_SEARCH_MAX_ENTRIES", MAX_ENTRIES),
+    };
+    environmentSettings = {
+      webCache,
+      webTools: createWebToolLimits({
+        snippetLimit: envInt("PI_OLLAMA_SEARCH_SNIPPET_CHARS", DEFAULT_WEB_TOOL_LIMITS.snippetLimit),
+        readChunk: envInt("PI_OLLAMA_SEARCH_CHUNK_CHARS", DEFAULT_WEB_TOOL_LIMITS.readChunk),
+        ttlMs: webCache.ttlMs,
+        failTtlMs: webCache.failTtlMs,
+      }),
+      modelFailRetryMs: envInt("PI_OLLAMA_MODEL_FAIL_RETRY_MINUTES", MODEL_FAIL_RETRY_MS / 60_000) * 60_000,
+    };
+  }
+  return environmentSettings;
+}
+
+/** Parse a positive-integer env var, falling back when unset or invalid (NaN, non-integer, <= 0). */
+function envInt(name: string, fallback: number): number {
+  const value = Number(process.env[name]);
+  return Number.isInteger(value) && value > 0 ? value : fallback;
 }

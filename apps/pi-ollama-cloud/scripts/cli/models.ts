@@ -13,8 +13,8 @@ import { chatResponse, withMockFetch } from "./mock-transport.ts";
 import { runFeature, type VerificationFeature } from "./verification.ts";
 
 export async function showModelMetadata(signal: AbortSignal): Promise<void> {
-  const ids = await fetchModelIds(signal);
-  const { models: raw, failed } = await refreshOllamaCloudModels(ids, signal);
+  const ids = await fetchModelIds(signal, process.env.OLLAMA_API_KEY);
+  const { models: raw, failed } = await refreshOllamaCloudModels(ids, signal, process.env.OLLAMA_API_KEY);
   const metadata = Object.entries(raw).map(([id, data]) => resolveModelMetadata(id, data));
   console.log(
     `Total ${ids.length} / chat candidates ${metadata.filter((m) => m.isChatCandidate).length} / lookup failures ${failed}`,

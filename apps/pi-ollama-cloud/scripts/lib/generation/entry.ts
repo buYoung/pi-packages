@@ -51,7 +51,9 @@ export async function runGeneration(kind: "catalog" | "limits", args = process.a
     } else {
       const { apiKey } = await resolveCredential(controller.signal);
       if (!apiKey) throw new Error("No Ollama Cloud API key found.");
-      const ids = options.targetId ? [options.targetId] : await fetchModelIds(controller.signal);
+      const ids = options.targetId
+        ? [options.targetId]
+        : await fetchModelIds(controller.signal, process.env.OLLAMA_API_KEY);
       const result = await generateLimits({
         ...options,
         ids,
