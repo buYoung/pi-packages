@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.15.9] - 2026-12-06
+
 ### Improved
 
 - Update the Effect runtime dependency to 4.2.0.
