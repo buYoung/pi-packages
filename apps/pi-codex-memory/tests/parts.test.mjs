@@ -13,7 +13,8 @@ import test from "node:test";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { DEFAULT_SETTINGS } from "../dist/config.js";
 import extension from "../dist/index.js";
-import { EMPTY_SUMMARY, runPipeline } from "../dist/pipeline.js";
+import { EMPTY_SUMMARY } from "../dist/pipeline/requests.js";
+import { runPipeline } from "../dist/pipeline/stages.js";
 import { findRepository, observeRepository } from "../dist/repositories.js";
 import { workspaceScope } from "../dist/safety.js";
 import {
@@ -22,7 +23,7 @@ import {
     ORIGIN_ENTRY,
     readSource,
     readSources,
-} from "../dist/sources.js";
+} from "../dist/sources/session-sources.js";
 import { MemoryStore } from "../dist/store/memory-store.js";
 
 const maxBytes = 256 * 1024 - 8192;

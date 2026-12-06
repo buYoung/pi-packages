@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { DEFAULT_SETTINGS } from "../dist/config.js";
 import { workspaceScope } from "../dist/safety.js";
-import { ORIGIN_ENTRY } from "../dist/sources.js";
+import { ORIGIN_ENTRY } from "../dist/sources/session-sources.js";
 import { MemoryStore } from "../dist/store/memory-store.js";
 
 const script = fileURLToPath(

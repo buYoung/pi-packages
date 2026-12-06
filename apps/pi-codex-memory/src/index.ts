@@ -18,9 +18,9 @@ import { settingsCommand } from "./settings-commands.js";
 import {
     branchExposure,
     type MemoryExposure,
-    ORIGIN_ENTRY,
     RECALL_ENTRY,
-} from "./sources.js";
+} from "./sources/exposure.js";
+import { ORIGIN_ENTRY } from "./sources/session-sources.js";
 
 export interface CodexMemoryOptions {
     /** Optional SDK-owned storage directory. Provider authentication remains host-owned. */

@@ -10,17 +10,14 @@ import {
     getAgentDir,
     ModelRegistry,
 } from "@earendil-works/pi-coding-agent";
-import { WORKER_LIMIT } from "../dist/coordinator.js";
 import { MemoryUserError, memoryFailureCode } from "../dist/failure.js";
-import {
-    createStages,
-    needsExtraction,
-    piMemoryModel,
-} from "../dist/pipeline.js";
+import { WORKER_LIMIT } from "../dist/pipeline/coordinator.js";
+import { piMemoryModel } from "../dist/pipeline/model.js";
+import { createStages, needsExtraction } from "../dist/pipeline/stages.js";
 import { findRepository } from "../dist/repositories.js";
 import { safeError } from "../dist/safety.js";
-import { readSessionFile } from "../dist/session-file.js";
-import { readSources } from "../dist/sources.js";
+import { readSessionFile } from "../dist/sources/session-file.js";
+import { readSources } from "../dist/sources/session-sources.js";
 import { MemoryStore } from "../dist/store/memory-store.js";
 
 const USAGE = "Usage: create-memory <session-file>";

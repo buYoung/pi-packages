@@ -16,11 +16,11 @@
     "requiredFiles": [
         "node_modules/@buyong/pi-codex-memory/dist/failure.js",
         "node_modules/@buyong/pi-codex-memory/dist/repositories.js",
-        "node_modules/@buyong/pi-codex-memory/dist/repository-access.js",
+        "node_modules/@buyong/pi-codex-memory/dist/retrieval/repository-access.js",
         "node_modules/@buyong/pi-codex-memory/dist/repository-commands.js",
         "node_modules/@buyong/pi-codex-memory/dist/settings-commands.js",
         "node_modules/@buyong/pi-codex-memory/dist/menus.js",
-        "node_modules/@buyong/pi-codex-memory/dist/coordinator.js",
+        "node_modules/@buyong/pi-codex-memory/dist/pipeline/coordinator.js",
         "node_modules/@buyong/pi-codex-memory/dist/saved-memories.js",
         "node_modules/@buyong/pi-codex-memory/dist/index.js",
         "node_modules/@buyong/pi-codex-memory/assets/prompts/extract.md",

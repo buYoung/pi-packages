@@ -30,28 +30,29 @@ import {
 import { DEFAULT_SETTINGS } from "../dist/config.js";
 import { MemoryUserError } from "../dist/failure.js";
 import extension from "../dist/index.js";
-import { EMPTY_SUMMARY, runPipeline } from "../dist/pipeline.js";
+import { EMPTY_SUMMARY } from "../dist/pipeline/requests.js";
+import { runPipeline } from "../dist/pipeline/stages.js";
 import {
     defaultMemoryScope,
     findRepository,
     observeRepository,
     repositoryPath,
 } from "../dist/repositories.js";
-import { RepositoryAccess } from "../dist/repository-access.js";
 import { ADD_REPOSITORY, editRepository } from "../dist/repository-commands.js";
-import { buildInjection, MemoryReader } from "../dist/retrieval.js";
+import { buildInjection } from "../dist/retrieval/injection.js";
+import { MemoryReader } from "../dist/retrieval/reader.js";
+import { RepositoryAccess } from "../dist/retrieval/repository-access.js";
 import { MemoryRuntime } from "../dist/runtime.js";
 import { digest, safeError, workspaceScope } from "../dist/safety.js";
+import { branchExposure, RECALL_ENTRY } from "../dist/sources/exposure.js";
+import { renderProjection } from "../dist/sources/rendering.js";
+import { scanSources } from "../dist/sources/scan.js";
 import {
-    branchExposure,
     currentSource,
     isSourceUnchanged,
     ORIGIN_ENTRY,
-    RECALL_ENTRY,
     readSource,
-    renderProjection,
-    scanSources,
-} from "../dist/sources.js";
+} from "../dist/sources/session-sources.js";
 import { MemoryStore } from "../dist/store/memory-store.js";
 import { pickRow } from "./ui.mjs";
 

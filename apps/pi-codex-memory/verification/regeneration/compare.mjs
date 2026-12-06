@@ -8,7 +8,7 @@ import { basename, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { createMemoryMasker, workspaceScope } from "../../dist/safety.js";
-import { RECALL_ENTRY } from "../../dist/sources.js";
+import { RECALL_ENTRY } from "../../dist/sources/exposure.js";
 import { auditRecall } from "../compaction/audit.mjs";
 import { sha256 } from "../compaction/fixtures.mjs";
 import { disposeSession, liveSession, privateJSON } from "../live/runtime.mjs";

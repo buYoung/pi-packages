@@ -13,10 +13,10 @@ import {
     type ModelChoice,
     parseSettings,
 } from "./config.js";
-import type { MemoryCreationRange } from "./coordinator.js";
 import { MemoryUserError, memoryFailureCode } from "./failure.js";
 import { type OptionMenu, openSettings, type SettingRow } from "./menus.js";
-import { STAGE_REASONING, stageReasoning } from "./pipeline.js";
+import type { MemoryCreationRange } from "./pipeline/coordinator.js";
+import { STAGE_REASONING, stageReasoning } from "./pipeline/model.js";
 import type { RepositoryCommandContext } from "./repository-commands.js";
 import type { MemoryRuntime } from "./runtime.js";
 import { safeError } from "./safety.js";

@@ -4,7 +4,7 @@ import { createRedactor } from "@buyong/redact";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { DEFAULT_SETTINGS } from "../../dist/config.js";
 import { createMemoryMasker, digest } from "../../dist/safety.js";
-import { readSource } from "../../dist/sources.js";
+import { readSource } from "../../dist/sources/session-sources.js";
 import { privateJSON, REVIEWER, TARGETS } from "./runtime.mjs";
 
 const input = resolve(process.argv[2]);

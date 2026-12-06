@@ -2,7 +2,8 @@ import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { performance } from "node:perf_hooks";
 import { DEFAULT_SETTINGS, parseSettings } from "../../dist/config.js";
-import { piMemoryModel, runPipeline } from "../../dist/pipeline.js";
+import { piMemoryModel } from "../../dist/pipeline/model.js";
+import { runPipeline } from "../../dist/pipeline/stages.js";
 import {
     createMemoryMasker,
     digest,

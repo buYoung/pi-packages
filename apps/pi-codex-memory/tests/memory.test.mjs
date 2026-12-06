@@ -21,16 +21,16 @@ import {
     parseSettings,
 } from "../dist/config.js";
 import { MemoryFailure, memoryFailureCode } from "../dist/failure.js";
+import { piMemoryModel } from "../dist/pipeline/model.js";
 import {
     consolidationInput,
-    createStages,
     EMPTY_SUMMARY,
     parseConsolidation,
     parseExtraction,
-    piMemoryModel,
-    runPipeline,
-} from "../dist/pipeline.js";
-import { buildInjection, MemoryReader } from "../dist/retrieval.js";
+} from "../dist/pipeline/requests.js";
+import { createStages, runPipeline } from "../dist/pipeline/stages.js";
+import { buildInjection } from "../dist/retrieval/injection.js";
+import { MemoryReader } from "../dist/retrieval/reader.js";
 import {
     createMemoryGroundingGuard,
     fitJSONString,
@@ -39,7 +39,9 @@ import {
     truncateMiddleBytes,
     workspaceScope,
 } from "../dist/safety.js";
-import { readSource, renderProjection, scanSources } from "../dist/sources.js";
+import { renderProjection } from "../dist/sources/rendering.js";
+import { scanSources } from "../dist/sources/scan.js";
+import { readSource } from "../dist/sources/session-sources.js";
 import { MemoryStore } from "../dist/store/memory-store.js";
 
 async function fixture(t) {

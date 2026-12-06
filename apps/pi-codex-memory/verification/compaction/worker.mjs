@@ -3,7 +3,7 @@ import { join, resolve } from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { DEFAULT_SETTINGS } from "../../dist/config.js";
 import { createMemoryMasker, workspaceScope } from "../../dist/safety.js";
-import { currentSource } from "../../dist/sources.js";
+import { currentSource } from "../../dist/sources/session-sources.js";
 import { MemoryStore } from "../../dist/store/memory-store.js";
 import { disposeSession, liveSession, privateJSON } from "../live/runtime.mjs";
 import { auditRecall } from "./audit.mjs";

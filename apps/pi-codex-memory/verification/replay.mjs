@@ -1,10 +1,10 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { DEFAULT_SETTINGS } from "../dist/config.js";
-import { parseExtraction } from "../dist/pipeline.js";
-import { MemoryReader } from "../dist/retrieval.js";
+import { parseExtraction } from "../dist/pipeline/requests.js";
+import { MemoryReader } from "../dist/retrieval/reader.js";
 import { workspaceScope } from "../dist/safety.js";
-import { readSource } from "../dist/sources.js";
+import { readSource } from "../dist/sources/session-sources.js";
 import { MemoryStore } from "../dist/store/memory-store.js";
 
 // Offline replay of the operator-approved snapshot and already recorded model output.

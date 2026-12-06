@@ -5,15 +5,17 @@ import { join } from "node:path";
 import test from "node:test";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { DEFAULT_SETTINGS } from "../dist/config.js";
-import { EMPTY_SUMMARY, runPipeline } from "../dist/pipeline.js";
-import { buildInjection, MemoryReader } from "../dist/retrieval.js";
+import { EMPTY_SUMMARY } from "../dist/pipeline/requests.js";
+import { runPipeline } from "../dist/pipeline/stages.js";
+import { buildInjection } from "../dist/retrieval/injection.js";
+import { MemoryReader } from "../dist/retrieval/reader.js";
 import { workspaceScope } from "../dist/safety.js";
+import { RECALL_ENTRY } from "../dist/sources/exposure.js";
 import {
     currentSource,
     isSourceUnchanged,
-    RECALL_ENTRY,
     readSource,
-} from "../dist/sources.js";
+} from "../dist/sources/session-sources.js";
 import { MemoryStore } from "../dist/store/memory-store.js";
 
 const maxBytes = 256 * 1024 - 8192;

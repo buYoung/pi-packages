@@ -3,9 +3,9 @@ import {
     type RegisteredRepository,
     repositoryLabel,
     repositoryPath,
-} from "./repositories.js";
-import { abortable, createMemoryMasker } from "./safety.js";
-import type { MemoryStore } from "./store/memory-store.js";
+} from "../repositories.js";
+import { abortable, createMemoryMasker } from "../safety.js";
+import type { MemoryStore } from "../store/memory-store.js";
 
 /** Owns request-local read consent; persistent, directional grants remain in the store. */
 export class RepositoryAccess {

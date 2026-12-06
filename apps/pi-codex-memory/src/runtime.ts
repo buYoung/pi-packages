@@ -3,27 +3,27 @@ import { basename, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { isMemoryEnabled, type MemorySettings } from "./config.js";
+import { MemoryUserError } from "./failure.js";
 import {
     MemoryCoordinator,
     type MemoryCreationRange,
     type RunTally,
-} from "./coordinator.js";
-import { MemoryUserError } from "./failure.js";
-import { type PipelineResult, piMemoryModel, runPipeline } from "./pipeline.js";
+} from "./pipeline/coordinator.js";
+import { piMemoryModel } from "./pipeline/model.js";
+import { type PipelineResult, runPipeline } from "./pipeline/stages.js";
 import { findRepository, type RepositoryLocation } from "./repositories.js";
-import { RepositoryAccess } from "./repository-access.js";
-import { buildInjection, MemoryReader } from "./retrieval.js";
+import { buildInjection } from "./retrieval/injection.js";
+import { MemoryReader } from "./retrieval/reader.js";
+import { RepositoryAccess } from "./retrieval/repository-access.js";
 import { canonicalCwd, safeError } from "./safety.js";
+import type { MemoryExposure } from "./sources/exposure.js";
+import { type ScannedFile, SourceCache, scanSources } from "./sources/scan.js";
 import {
     currentSources,
     isSameSource,
     isSourceUnchanged,
-    type MemoryExposure,
-    type ScannedFile,
-    SourceCache,
-    scanSources,
     sourceScope,
-} from "./sources.js";
+} from "./sources/session-sources.js";
 import { sourceSessionId } from "./store/memory-record.js";
 import { MemoryStore } from "./store/memory-store.js";
 

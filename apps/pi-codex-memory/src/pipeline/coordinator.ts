@@ -1,17 +1,18 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { isMemoryEnabled, type MemorySettings } from "./config.js";
+import { isMemoryEnabled, type MemorySettings } from "../config.js";
 import {
     MemoryFailure,
     MemoryUserError,
     memoryFailureCode,
-} from "./failure.js";
-import { createStages, needsExtraction, piMemoryModel } from "./pipeline.js";
-import { safeError } from "./safety.js";
-import type { ScannedFile } from "./sources.js";
-import { ACTIVITY_TTL_MS } from "./store/activity.js";
-import type { JobLease } from "./store/jobs.js";
-import { type RolloutSource, sourceSessionId } from "./store/memory-record.js";
-import type { MemoryStore } from "./store/memory-store.js";
+} from "../failure.js";
+import { safeError } from "../safety.js";
+import type { ScannedFile } from "../sources/scan.js";
+import { ACTIVITY_TTL_MS } from "../store/activity.js";
+import type { JobLease } from "../store/jobs.js";
+import { type RolloutSource, sourceSessionId } from "../store/memory-record.js";
+import type { MemoryStore } from "../store/memory-store.js";
+import { piMemoryModel } from "./model.js";
+import { createStages, needsExtraction } from "./stages.js";
 
 /** Sessions that become memory at once in one scope, as in Codex's extraction concurrency. */
 export const WORKER_LIMIT = 8;
