@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { AgentActivityOutcome } from "@earendil-works/pi-coding-agent";
-import type { BridgeConnection } from "./connection.js";
-import type { BridgeLog } from "./log.js";
+import type { BridgeConnection } from "../connection/connection.js";
+import type { BridgeLog } from "../log.js";
 
 /** Codex's plugin hook events the runtime understands (`SubagentStop` is never emitted by pi). */
 export type HookEventName = "Stop" | "Interrupt";

@@ -16,11 +16,11 @@ import {
     type Tool,
     toLlmContent,
 } from "@earendil-works/pi-mcp";
+import type { BridgeConnection } from "../connection/connection.js";
+import type { ToolCatalog } from "../connection/tool-catalog.js";
+import type { BridgeLog } from "../log.js";
+import { BROWSER_BACKENDS_VARIABLE } from "../runtime/discovery.js";
 import type { ActiveCallTracker } from "./active-call.js";
-import type { BridgeConnection } from "./connection.js";
-import type { BridgeLog } from "./log.js";
-import { BROWSER_BACKENDS_VARIABLE } from "./runtime.js";
-import type { ToolCatalog } from "./tool-catalog.js";
 
 type TSchema = ToolDefinition["parameters"];
 

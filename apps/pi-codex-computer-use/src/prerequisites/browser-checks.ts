@@ -3,9 +3,9 @@ import { readdir, readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import type { PrerequisiteCheck } from "./install.js";
-import type { PlatformInfo } from "./platform.js";
-import { compareVersionsDesc, readBundleInfo } from "./runtime.js";
+import { compareVersionsDesc, readBundleInfo } from "../runtime/discovery.js";
+import type { PlatformInfo } from "../runtime/platform.js";
+import type { PrerequisiteCheck } from "./checks.js";
 
 const execFileAsync = promisify(execFile);
 

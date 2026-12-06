@@ -1,15 +1,18 @@
 import { randomUUID } from "node:crypto";
 import type { CallToolResult } from "@earendil-works/pi-mcp";
-import { type ElicitationHandler, openConnection } from "./connection.js";
+import {
+    type ElicitationHandler,
+    openConnection,
+} from "../connection/connection.js";
 import {
     AUTO_APPROVE_RESPONSE,
     classify,
     declineWithMessage,
-} from "./elicitation.js";
-import type { PrerequisiteCheck } from "./install.js";
-import type { BridgeLog } from "./log.js";
-import type { RuntimeDiscovery } from "./runtime.js";
-import { buildCallMeta } from "./tools.js";
+} from "../elicitation/elicitation.js";
+import type { BridgeLog } from "../log.js";
+import type { RuntimeDiscovery } from "../runtime/discovery.js";
+import { buildCallMeta } from "../tools/tools.js";
+import type { PrerequisiteCheck } from "./checks.js";
 
 const RESULT_MARKER = "pi-computer-use-check";
 const CALL_TIMEOUT_MS = 60_000;

@@ -4,20 +4,20 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { VERSION as PI_VERSION } from "@earendil-works/pi-coding-agent";
-import { browserPrerequisiteChecks } from "./browser-checks.js";
-import {
-    describePlatform,
-    detectPlatform,
-    type PlatformInfo,
-    resolveCodexHome,
-} from "./platform.js";
 import {
     discoverRuntime,
     locateServiceApp,
     type RuntimeDiscovery,
     type RuntimePlan,
     readRuntimeManifest,
-} from "./runtime.js";
+} from "../runtime/discovery.js";
+import {
+    describePlatform,
+    detectPlatform,
+    type PlatformInfo,
+    resolveCodexHome,
+} from "../runtime/platform.js";
+import { browserPrerequisiteChecks } from "./browser-checks.js";
 
 const execFileAsync = promisify(execFile);
 

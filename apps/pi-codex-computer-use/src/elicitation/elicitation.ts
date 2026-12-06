@@ -1,11 +1,11 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import type { ActiveCall, ActiveCallTracker } from "./active-call.js";
 import type {
     ElicitationHandler,
     ElicitationParams,
     ElicitationResult,
-} from "./connection.js";
-import type { BridgeLog } from "./log.js";
+} from "../connection/connection.js";
+import type { BridgeLog } from "../log.js";
+import type { ActiveCall, ActiveCallTracker } from "../tools/active-call.js";
 
 /*
  * Replicates Codex's handling of MCP `elicitation/create` requests from the Computer Use runtime:

@@ -5,8 +5,9 @@ import { spawn } from "node:child_process";
  *
  * Desktop's Computer Use service authenticates its IPC peer through the sender's process ancestry.
  * Pi starts this supervisor from `cua_node/bin/node`, which keeps a Desktop-signed process between
- * Pi and the runtime (`runtime.ts` decides when, `connection.ts` builds the command line). The
- * runtime itself would otherwise be the child of Pi's own Node process and be rejected.
+ * Pi and the runtime (`runtime/discovery.ts` decides when, `connection/connection.ts` builds the
+ * command line). The runtime itself would otherwise be the child of Pi's own Node process and be
+ * rejected.
  */
 const [command, ...args] = process.argv.slice(2);
 if (!command) {

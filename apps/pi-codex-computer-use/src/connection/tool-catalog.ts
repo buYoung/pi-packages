@@ -2,9 +2,9 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import type { Tool } from "@earendil-works/pi-mcp";
+import type { RuntimePlan } from "../runtime/discovery.js";
+import type { FeatureState } from "../settings/settings.js";
 import type { ComposedEnvironment } from "./connection.js";
-import type { RuntimePlan } from "./runtime.js";
-import type { FeatureState } from "./settings.js";
 
 const CATALOG_VERSION = 1;
 

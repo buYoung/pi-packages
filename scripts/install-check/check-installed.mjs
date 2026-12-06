@@ -169,7 +169,7 @@ for (const file of files) {
   const record = (spec, clause, isType) => {
     importCount++;
     // Code strings run inside the Codex Desktop runtime, not resolved from npm.
-    if (spec === "@oai/sky" && where.includes("pi-codex-computer-use/dist/install.js")) return;
+    if (spec === "@oai/sky" && where.includes("pi-codex-computer-use/dist/prerequisites/checks.js")) return;
     const r = resolveSpec(file, spec);
     if (r.kind === "missing") {
       // A peer the importing package does not depend on (ws's bufferutil) is loaded inside try/catch when present.

@@ -2,22 +2,22 @@ import type {
     ExtensionAPI,
     ExtensionCommandContext,
 } from "@earendil-works/pi-coding-agent";
-import { checkServiceConnection } from "./connection-check.js";
+import type { BridgeLog } from "./log.js";
 import {
     checkPrerequisites,
     formatPrerequisiteReport,
     formatSetupGuide,
-} from "./install.js";
-import type { BridgeLog } from "./log.js";
-import { describePlatform, detectPlatform } from "./platform.js";
-import { describeRuntime, discoverRuntime } from "./runtime.js";
+} from "./prerequisites/checks.js";
+import { checkServiceConnection } from "./prerequisites/connection-check.js";
+import { describeRuntime, discoverRuntime } from "./runtime/discovery.js";
+import { describePlatform, detectPlatform } from "./runtime/platform.js";
+import { ComputerUseSettingsPanel } from "./settings/panel.js";
 import {
     describeFeatureState,
     type FeatureKey,
     type FeatureState,
     type SettingsLoadResult,
-} from "./settings.js";
-import { ComputerUseSettingsPanel } from "./settings-ui.js";
+} from "./settings/settings.js";
 
 export const COMMAND_NAME = "computer-use";
 export const CHECK_COMMAND_NAME = "computer-use-check";

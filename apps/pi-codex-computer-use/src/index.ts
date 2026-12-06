@@ -4,30 +4,30 @@ import {
     type ExtensionContext,
     getAgentDir,
 } from "@earendil-works/pi-coding-agent";
-import { ActiveCallTracker } from "./active-call.js";
 import { registerCodexComputerUseCommand } from "./commands.js";
 import {
     type BridgeConnection,
     composeEnvironment,
     openConnection,
-} from "./connection.js";
-import { createElicitationHandler } from "./elicitation.js";
-import { BridgeLog } from "./log.js";
-import { discoverRuntime, type RuntimePlan } from "./runtime.js";
-import {
-    DEFAULT_FEATURE_STATE,
-    FeatureSettingsStore,
-    type FeatureState,
-    type SettingsLoadResult,
-} from "./settings.js";
+} from "./connection/connection.js";
 import {
     catalogKey,
     isSameCatalog,
     type ToolCatalog,
     ToolCatalogStore,
-} from "./tool-catalog.js";
-import { registerBridgeTools } from "./tools.js";
-import { notifyTurnEnded, TurnTracker } from "./turn.js";
+} from "./connection/tool-catalog.js";
+import { createElicitationHandler } from "./elicitation/elicitation.js";
+import { BridgeLog } from "./log.js";
+import { discoverRuntime, type RuntimePlan } from "./runtime/discovery.js";
+import {
+    DEFAULT_FEATURE_STATE,
+    FeatureSettingsStore,
+    type FeatureState,
+    type SettingsLoadResult,
+} from "./settings/settings.js";
+import { ActiveCallTracker } from "./tools/active-call.js";
+import { registerBridgeTools } from "./tools/tools.js";
+import { notifyTurnEnded, TurnTracker } from "./tools/turn.js";
 
 export const SETTINGS_DIRECTORY_NAME = "codex-computer-use";
 export const LOG_FILE_NAME = "mcp.log";
@@ -408,14 +408,6 @@ export default function codexComputerUseExtension(pi: ExtensionAPI): void {
     });
 }
 
-export { type ActiveCall, ActiveCallTracker } from "./active-call.js";
-export {
-    BROWSER_FAMILY,
-    type BrowserCheckOptions,
-    browserPrerequisiteChecks,
-    type ChromeDiagnostics,
-    locateChromeDiagnostics,
-} from "./browser-checks.js";
 export { CHECK_COMMAND_NAME, COMMAND_NAME, COMMAND_USAGE } from "./commands.js";
 export {
     type BridgeConnection,
@@ -429,11 +421,14 @@ export {
     type OpenConnectionOptions,
     openConnection,
     PROTOCOL_VERSION,
-} from "./connection.js";
+} from "./connection/connection.js";
 export {
-    type ConnectionCheckOptions,
-    checkServiceConnection,
-} from "./connection-check.js";
+    catalogKey,
+    isSameCatalog,
+    type ServerCatalog,
+    type ToolCatalog,
+    ToolCatalogStore,
+} from "./connection/tool-catalog.js";
 export {
     type ApprovalChoice,
     AUTO_APPROVE_RESPONSE,
@@ -453,7 +448,15 @@ export {
     type PersistMode,
     parseFormFields,
     responseForChoice,
-} from "./elicitation.js";
+} from "./elicitation/elicitation.js";
+export { BridgeLog, redactSecrets } from "./log.js";
+export {
+    BROWSER_FAMILY,
+    type BrowserCheckOptions,
+    browserPrerequisiteChecks,
+    type ChromeDiagnostics,
+    locateChromeDiagnostics,
+} from "./prerequisites/browser-checks.js";
 export {
     type CheckStatus,
     checkPrerequisites,
@@ -463,19 +466,11 @@ export {
     type PrerequisiteOptions,
     type PrerequisiteReport,
     type SetupScriptResult,
-} from "./install.js";
-export { BridgeLog, redactSecrets } from "./log.js";
+} from "./prerequisites/checks.js";
 export {
-    APP_PATH_OVERRIDE_VARIABLE,
-    CODEX_HOME_VARIABLE,
-    describePlatform,
-    detectPlatform,
-    PLATFORM_OVERRIDE_VARIABLE,
-    type PlatformInfo,
-    type PlatformVerification,
-    resolveCodexHome,
-    type SupportedPlatform,
-} from "./platform.js";
+    type ConnectionCheckOptions,
+    checkServiceConnection,
+} from "./prerequisites/connection-check.js";
 export {
     applyBrowserEnvironment,
     BROWSER_BACKENDS_VARIABLE,
@@ -497,7 +492,18 @@ export {
     type ServiceAppLocation,
     SURFACES_VARIABLE,
     TRUSTED_SERVICES_VARIABLE,
-} from "./runtime.js";
+} from "./runtime/discovery.js";
+export {
+    APP_PATH_OVERRIDE_VARIABLE,
+    CODEX_HOME_VARIABLE,
+    describePlatform,
+    detectPlatform,
+    PLATFORM_OVERRIDE_VARIABLE,
+    type PlatformInfo,
+    type PlatformVerification,
+    resolveCodexHome,
+    type SupportedPlatform,
+} from "./runtime/platform.js";
 export {
     DEFAULT_FEATURE_STATE,
     DISABLED_FEATURE_STATE,
@@ -509,14 +515,8 @@ export {
     type SettingsLoadResult,
     type SettingsSource,
     validateFeatureState,
-} from "./settings.js";
-export {
-    catalogKey,
-    isSameCatalog,
-    type ServerCatalog,
-    type ToolCatalog,
-    ToolCatalogStore,
-} from "./tool-catalog.js";
+} from "./settings/settings.js";
+export { type ActiveCall, ActiveCallTracker } from "./tools/active-call.js";
 export {
     type BridgeToolDetails,
     type BridgeToolResult,
@@ -532,7 +532,7 @@ export {
     TOOL_NAMES,
     type ToolBridgeDependencies,
     truncateMiddle,
-} from "./tools.js";
+} from "./tools/tools.js";
 export {
     type HookEventName,
     hookEventNameFor,
@@ -540,4 +540,4 @@ export {
     type SettledTurn,
     type TurnInfo,
     TurnTracker,
-} from "./turn.js";
+} from "./tools/turn.js";

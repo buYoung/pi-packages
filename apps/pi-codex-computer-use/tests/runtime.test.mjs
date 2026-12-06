@@ -8,9 +8,9 @@ import {
     composeEnvironment,
     launchCommand,
     supervisorScriptPath,
-} from "../dist/connection.js";
-import { discoverRuntime, pluginCacheDir } from "../dist/runtime.js";
-import { catalogKey } from "../dist/tool-catalog.js";
+} from "../dist/connection/connection.js";
+import { discoverRuntime, pluginCacheDir } from "../dist/runtime/discovery.js";
+import { catalogKey } from "../dist/connection/tool-catalog.js";
 
 const browserAccessWrapper =
     'export BROWSER_USE_ACCESS_EXECUTOR_ID="${BROWSER_USE_ACCESS_EXECUTOR_ID-}"; exec "$@"';
