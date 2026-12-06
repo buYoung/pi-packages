@@ -52,7 +52,7 @@ import {
     renderProjection,
     scanSources,
 } from "../dist/sources.js";
-import { MemoryStore } from "../dist/store.js";
+import { MemoryStore } from "../dist/store/memory-store.js";
 import { pickRow } from "./ui.mjs";
 
 const signal = () => new AbortController().signal;
@@ -110,9 +110,9 @@ async function fixture(t) {
     await writeFile(join(gitDir, "HEAD"), "ref: refs/heads/feature\n");
     const agentDir = join(root, "agent"),
         store = new MemoryStore(join(agentDir, "pi-codex-memory"));
-    store.registerRepository(a);
-    store.registerRepository(b);
-    store.registerRepository(findRepository(linked));
+    store.repositories.register(a);
+    store.repositories.register(b);
+    store.repositories.register(findRepository(linked));
     // Memory is off by default; these tests read from both repositories.
     enableReading(store, a.scope, b.scope);
     const cleanup = [];
@@ -144,7 +144,7 @@ function saveRollout(
     body = "# Task\nThe fixture fact is alpha.",
 ) {
     const nowMs = Date.now(),
-        lease = store.claim(
+        lease = store.jobs.claim(
             scope,
             `extract:${value.id}`,
             value.fingerprint,
@@ -154,10 +154,16 @@ function saveRollout(
         );
     assert.ok(lease);
     assert.equal(
-        store.completeExtraction(lease, value, body, "fixture", nowMs),
+        store.completion.completeExtraction(
+            lease,
+            value,
+            body,
+            "fixture",
+            nowMs,
+        ),
         true,
     );
-    return store.records(scope).find((record) => record.id === value.id);
+    return store.records.list(scope).find((record) => record.id === value.id);
 }
 function citation(read, id = read.source_id) {
     return `<oai-mem-citation>\n<citation_entries>\n${read.citation}\n</citation_entries>\n<rollout_ids>\n${id ?? ""}\n</rollout_ids>\n</oai-mem-citation>`;
@@ -186,17 +192,20 @@ function managementContext(runtime) {
 /** Memory is off by default; reading tests turn it on for the scopes they read. */
 function enableReading(store, ...scopes) {
     for (const scope of scopes)
-        store.saveSettings(scope, { ...DEFAULT_SETTINGS, useMemories: true });
+        store.scopes.saveSettings(scope, {
+            ...DEFAULT_SETTINGS,
+            useMemories: true,
+        });
 }
 /** Copies every old per-folder memory of `cwd`, as the removed import menu did. */
 function importAllLegacy(store, cwd, scope) {
-    const legacy = store.legacyMemories(cwd, scope);
-    return store.importLegacy(
+    const legacy = store.legacy.memories(cwd, scope);
+    return store.legacy.importRecords(
         cwd,
         scope,
         legacy.records.map((record) => record.id),
         legacy.revision,
-        store.state(scope).revision,
+        store.records.state(scope).revision,
     );
 }
 function access(f, scope = f.a.scope) {
@@ -221,7 +230,7 @@ test("Git common directory shares subfolders, aliases and linked worktrees; non-
     await symlink(f.a.worktreeRoot, alias);
     for (const path of [sub, alias, f.linked])
         assert.equal(defaultMemoryScope(path), f.a.scope);
-    assert.equal(f.store.resolveRepository(`${alias}/`).scope, f.a.scope);
+    assert.equal(f.store.repositories.resolve(`${alias}/`).scope, f.a.scope);
     assert.notEqual(f.a.scope, f.b.scope);
     assert.notEqual(
         defaultMemoryScope(plain),
@@ -250,9 +259,9 @@ test("Git common directory shares subfolders, aliases and linked worktrees; non-
     );
     assert.notEqual(defaultMemoryScope(module), f.a.scope);
     const submodule = findRepository(module);
-    f.store.registerRepository(submodule);
+    f.store.repositories.register(submodule);
     assert.equal(
-        f.store.resolveRepository(submodule.commonDirectory).scope,
+        f.store.repositories.resolve(submodule.commonDirectory).scope,
         submodule.scope,
     );
 });
@@ -282,34 +291,34 @@ test("metadata resolution agrees with Git in the existing checkout without creat
 test("scope selection preserves cwd data and explicit global choice without copying settings or facts", async (t) => {
     const f = await fixture(t),
         legacy = workspaceScope(f.a.worktreeRoot);
-    f.store.addNote(legacy, "Legacy-only fact.");
-    f.store.saveSettings(legacy, settings);
-    f.store.selectScope(f.a.worktreeRoot, "workspace");
-    assert.equal(f.store.scopeFor(f.a.worktreeRoot), f.a.scope);
-    assert.equal(f.store.scopeFor(f.linked), f.a.scope);
-    assert.equal(f.store.records(f.a.scope).length, 0);
-    assert.equal(f.store.records(legacy).length, 1);
-    assert.equal(f.store.getSettings(f.a.scope).generateMemories, false);
-    f.store.selectScope(f.a.worktreeRoot, "global");
-    assert.equal(f.store.scopeFor(f.a.worktreeRoot), "global");
-    assert.equal(f.store.scopeFor(f.linked), f.a.scope);
-    f.store.selectScope(f.a.worktreeRoot, "workspace");
-    assert.equal(f.store.records(legacy).length, 1);
+    f.store.records.addNote(legacy, "Legacy-only fact.");
+    f.store.scopes.saveSettings(legacy, settings);
+    f.store.scopes.selectScope(f.a.worktreeRoot, "workspace");
+    assert.equal(f.store.scopes.scopeFor(f.a.worktreeRoot), f.a.scope);
+    assert.equal(f.store.scopes.scopeFor(f.linked), f.a.scope);
+    assert.equal(f.store.records.list(f.a.scope).length, 0);
+    assert.equal(f.store.records.list(legacy).length, 1);
+    assert.equal(f.store.scopes.getSettings(f.a.scope).generateMemories, false);
+    f.store.scopes.selectScope(f.a.worktreeRoot, "global");
+    assert.equal(f.store.scopes.scopeFor(f.a.worktreeRoot), "global");
+    assert.equal(f.store.scopes.scopeFor(f.linked), f.a.scope);
+    f.store.scopes.selectScope(f.a.worktreeRoot, "workspace");
+    assert.equal(f.store.records.list(legacy).length, 1);
 });
 
 test("repository registration does not silently evict older worktrees or session directories", async (t) => {
     const f = await fixture(t);
     for (let index = 0; index < 257; index++)
-        f.store.registerSessionDirectory(
+        f.store.repositories.registerSessionDirectory(
             f.a.scope,
             join(f.root, `sessions-${index}`),
         );
     for (let index = 0; index < 101; index++)
-        f.store.registerRepository({
+        f.store.repositories.register({
             ...f.a,
             worktreeRoot: join(f.root, `synthetic-root-${index}`),
         });
-    const registered = f.store.repository(f.a.scope);
+    const registered = f.store.repositories.get(f.a.scope);
     assert.equal(registered.sessionDirectories.length, 257);
     assert.ok(
         registered.sessionDirectories.includes(join(f.root, "sessions-0")),
@@ -321,15 +330,15 @@ test("repository registration does not silently evict older worktrees or session
 test("repository selectors reject ambiguous names and cannot shadow an exact scope ID", async (t) => {
     const f = await fixture(t),
         duplicate = await repository(join(f.root, "other", "repo-a"));
-    f.store.registerRepository(duplicate);
-    assert.throws(() => f.store.resolveRepository("repo-a"), /Ambiguous/);
-    assert.equal(f.store.resolveRepository(f.a.scope).scope, f.a.scope);
+    f.store.repositories.register(duplicate);
+    assert.throws(() => f.store.repositories.resolve("repo-a"), /Ambiguous/);
+    assert.equal(f.store.repositories.resolve(f.a.scope).scope, f.a.scope);
     const shadow = await repository(join(f.root, f.a.scope));
-    f.store.registerRepository(shadow);
-    assert.equal(f.store.resolveRepository(f.a.scope).scope, f.a.scope);
+    f.store.repositories.register(shadow);
+    assert.equal(f.store.repositories.resolve(f.a.scope).scope, f.a.scope);
     await writeFile(join(f.linked, ".git"), `gitdir: ${f.b.commonDirectory}\n`);
     assert.equal(
-        f.store.resolveRepository(f.linked).scope,
+        f.store.repositories.resolve(f.linked).scope,
         f.b.scope,
         "a replaced root alias must resolve its current registered repository, not the former one",
     );
@@ -344,8 +353,8 @@ test("internal scope lookups never resolve repository names, while explicit name
     const workspace = workspaceScope(plain),
         namedGlobal = await repository(join(f.root, "first", "global"));
     const namedWorkspace = await repository(join(f.root, workspace));
-    f.store.registerRepository(namedGlobal);
-    f.store.registerRepository(namedWorkspace);
+    f.store.repositories.register(namedGlobal);
+    f.store.repositories.register(namedWorkspace);
     enableReading(
         f.store,
         workspace,
@@ -376,7 +385,12 @@ test("internal scope lookups never resolve repository names, while explicit name
         tools
             .get(`pi_codex_memory_${name}`)
             .execute(name, params, signal(), undefined, ctx);
-    f.store.addNote(workspace, "Plain workspace fact.", Date.now(), "plain.md");
+    f.store.records.addNote(
+        workspace,
+        "Plain workspace fact.",
+        Date.now(),
+        "plain.md",
+    );
     await handlers.get("session_start")({}, ctx);
     await handlers.get("before_agent_start")({}, ctx);
     assert.equal(
@@ -390,7 +404,7 @@ test("internal scope lookups never resolve repository names, while explicit name
         (await tool("search", { queries: ["Plain"] })).details.repository,
         undefined,
     );
-    f.store.addNote(
+    f.store.records.addNote(
         namedGlobal.scope,
         "Named repository fact.",
         Date.now(),
@@ -406,12 +420,12 @@ test("internal scope lookups never resolve repository names, while explicit name
         "an explicit repository name still selects that repository",
     );
     assert.equal(prompts, 1);
-    f.store.registerRepository(
+    f.store.repositories.register(
         await repository(join(f.root, "second", "global")),
     );
     await assert.rejects(tool("list", { repository: "global" }), /Ambiguous/);
-    f.store.selectScope(plain, "global");
-    f.store.addNote(
+    f.store.scopes.selectScope(plain, "global");
+    f.store.records.addNote(
         "global",
         "Personal global fact.",
         Date.now(),
@@ -430,35 +444,41 @@ test("internal scope lookups never resolve repository names, while explicit name
     // An unregistered scope ID that equals another repository's name must not merge registration or links.
     const target = await repository(join(f.root, "target")),
         impostor = await repository(join(f.root, "names", target.scope));
-    f.store.registerRepository(impostor);
-    f.store.registerSessionDirectory(
+    f.store.repositories.register(impostor);
+    f.store.repositories.registerSessionDirectory(
         impostor.scope,
         join(f.root, "impostor-sessions"),
     );
-    assert.equal(f.store.repository(target.scope), undefined);
+    assert.equal(f.store.repositories.get(target.scope), undefined);
     assert.throws(
-        () => f.store.setReadLink(f.a.scope, target.scope, true),
+        () => f.store.repositories.setReadLink(f.a.scope, target.scope, true),
         /registered repository/,
     );
     assert.throws(
         () =>
-            f.store.registerSessionDirectory(
+            f.store.repositories.registerSessionDirectory(
                 target.scope,
                 join(f.root, "target-sessions"),
             ),
         /Unknown repository/,
     );
-    f.store.registerRepository(target);
-    assert.deepEqual(f.store.repository(target.scope).worktreeRoots, [
+    f.store.repositories.register(target);
+    assert.deepEqual(f.store.repositories.get(target.scope).worktreeRoots, [
         target.worktreeRoot,
     ]);
-    assert.deepEqual(f.store.repository(target.scope).sessionDirectories, []);
-    assert.deepEqual(f.store.repository(impostor.scope).worktreeRoots, [
+    assert.deepEqual(
+        f.store.repositories.get(target.scope).sessionDirectories,
+        [],
+    );
+    assert.deepEqual(f.store.repositories.get(impostor.scope).worktreeRoots, [
         impostor.worktreeRoot,
     ]);
-    assert.equal(f.store.readLink(f.a.scope, target.scope).isEnabled, false);
     assert.equal(
-        f.store.resolveRepository(target.scope).scope,
+        f.store.repositories.readLink(f.a.scope, target.scope).isEnabled,
+        false,
+    );
+    assert.equal(
+        f.store.repositories.resolve(target.scope).scope,
         target.scope,
         "a registered exact ID wins over the same-named repository",
     );
@@ -468,58 +488,63 @@ test("legacy import copies only selected active records, preserves originals, an
     const f = await fixture(t),
         cwd = f.linked,
         legacyScope = workspaceScope(cwd);
-    f.store.saveSettings(legacyScope, settings);
-    const selected = f.store.addNote(
+    f.store.scopes.saveSettings(legacyScope, settings);
+    const selected = f.store.records.addNote(
             legacyScope,
             "Selected prior fact.",
             Date.now(),
             "same.md",
         ),
-        unselected = f.store.addNote(legacyScope, "Unselected fact.");
-    f.store.setRetention(
+        unselected = f.store.records.addNote(legacyScope, "Unselected fact.");
+    f.store.records.setRetention(
         legacyScope,
         selected.path,
         true,
         Date.now() + 86_400_000,
     );
-    f.store.addNote(f.a.scope, "Current fact remains.", Date.now(), "same.md");
-    f.store.markUsed(legacyScope, [selected.path]);
-    const before = JSON.stringify(f.store.records(legacyScope));
-    const old = f.store.legacyMemories(cwd);
-    const result = f.store.importLegacy(
+    f.store.records.addNote(
+        f.a.scope,
+        "Current fact remains.",
+        Date.now(),
+        "same.md",
+    );
+    f.store.records.markUsed(legacyScope, [selected.path]);
+    const before = JSON.stringify(f.store.records.list(legacyScope));
+    const old = f.store.legacy.memories(cwd);
+    const result = f.store.legacy.importRecords(
         cwd,
         f.a.scope,
         [selected.id],
         old.revision,
-        f.store.state(f.a.scope).revision,
+        f.store.records.state(f.a.scope).revision,
     );
     assert.equal(result.imported, 1);
-    assert.equal(JSON.stringify(f.store.records(legacyScope)), before);
-    assert.equal(f.store.getSettings(f.a.scope).generateMemories, false);
-    const copy = f.store
-        .records(f.a.scope)
+    assert.equal(JSON.stringify(f.store.records.list(legacyScope)), before);
+    assert.equal(f.store.scopes.getSettings(f.a.scope).generateMemories, false);
+    const copy = f.store.records
+        .list(f.a.scope)
         .find((record) => record.id === selected.id);
     assert.equal(copy.isPinned, true);
     assert.notEqual(copy.path, selected.path);
     assert.equal(copy.usageCount, 0);
     assert.equal(copy.importedFrom.scope, legacyScope);
     assert.equal(copy.importedFrom.path, selected.path);
-    assert.match(f.store.document(copy), /imported_from_cwd:/);
+    assert.match(f.store.artifacts.document(copy), /imported_from_cwd:/);
     assert.ok(
-        !f.store
-            .records(f.a.scope)
+        !f.store.records
+            .list(f.a.scope)
             .some((record) => record.id === unselected.id),
     );
     assert.equal(
         await readFile(
-            join(f.store.artifactRoot(f.a.scope), copy.path),
+            join(f.store.artifacts.root(f.a.scope), copy.path),
             "utf8",
         ),
-        f.store.document(copy),
+        f.store.artifacts.document(copy),
     );
-    const revision = f.store.state(f.a.scope).revision;
+    const revision = f.store.records.state(f.a.scope).revision;
     assert.equal(
-        f.store.importLegacy(
+        f.store.legacy.importRecords(
             cwd,
             f.a.scope,
             [selected.id],
@@ -529,7 +554,7 @@ test("legacy import copies only selected active records, preserves originals, an
         0,
     );
     assert.equal(
-        f.store.state(f.a.scope).revision,
+        f.store.records.state(f.a.scope).revision,
         revision,
         "a no-op import must not invalidate consolidation",
     );
@@ -538,7 +563,7 @@ test("legacy import copies only selected active records, preserves originals, an
 test("legacy import copies more records than the consolidation source limit", async (t) => {
     const f = await fixture(t),
         oldScope = workspaceScope(f.a.worktreeRoot),
-        template = f.store.addNote(oldScope, "A prior note.");
+        template = f.store.records.addNote(oldScope, "A prior note.");
     // Seed a legacy SQLite fixture without repeatedly publishing all intermediate projections.
     const database = new DatabaseSync(join(f.store.root, "state.sqlite"));
     try {
@@ -564,72 +589,81 @@ test("legacy import copies more records than the consolidation source limit", as
         database.close();
     }
     importAllLegacy(f.store, f.a.worktreeRoot, f.a.scope);
-    assert.equal(f.store.records(f.a.scope).length, 257);
-    assert.equal(f.store.records(oldScope).length, 257);
+    assert.equal(f.store.records.list(f.a.scope).length, 257);
+    assert.equal(f.store.records.list(oldScope).length, 257);
 });
 
 test("import preserves forgetting, rejects expired notes and cannot revive a copied note after deletion", async (t) => {
     const f = await fixture(t),
         cwd = f.a.worktreeRoot,
         oldScope = workspaceScope(cwd);
-    const note = f.store.addNote(oldScope, "A selected remembered fact.");
-    const expired = f.store.addNote(oldScope, "An expired fact.");
+    const note = f.store.records.addNote(
+        oldScope,
+        "A selected remembered fact.",
+    );
+    const expired = f.store.records.addNote(oldScope, "An expired fact.");
     const expiresAtMs = Date.now() + 60_000;
-    f.store.setRetention(oldScope, expired.path, false, expiresAtMs);
+    f.store.records.setRetention(oldScope, expired.path, false, expiresAtMs);
     t.mock.method(Date, "now", () => expiresAtMs + 1);
-    let old = f.store.legacyMemories(cwd);
+    let old = f.store.legacy.memories(cwd);
     assert.ok(!old.records.some((record) => record.id === expired.id));
-    const imported = f.store.importLegacy(
+    const imported = f.store.legacy.importRecords(
         cwd,
         f.a.scope,
         [note.id, expired.id],
         old.revision,
-        f.store.state(f.a.scope).revision,
+        f.store.records.state(f.a.scope).revision,
     );
     assert.equal(imported.imported, 1);
     assert.equal(imported.skipped, 1);
-    f.store.revise(
+    f.store.records.revise(
         f.a.scope,
         note.path,
         "A fresh correction in this repository.",
     );
-    const corrected = f.store.records(f.a.scope)[0];
+    const corrected = f.store.records.list(f.a.scope)[0];
     assert.equal(
         corrected.importedFrom,
         undefined,
         "a new explicit correction must not be attributed to the old imported text",
     );
-    f.store.revise(f.a.scope, corrected.path, null);
-    old = f.store.legacyMemories(cwd);
+    f.store.records.revise(f.a.scope, corrected.path, null);
+    old = f.store.legacy.memories(cwd);
     assert.equal(
-        f.store.importLegacy(
+        f.store.legacy.importRecords(
             cwd,
             f.a.scope,
             [note.id],
             old.revision,
-            f.store.state(f.a.scope).revision,
+            f.store.records.state(f.a.scope).revision,
         ).imported,
         0,
     );
     assert.equal(
-        f.store.records(oldScope).some((record) => record.id === note.id),
+        f.store.records.list(oldScope).some((record) => record.id === note.id),
         true,
     );
-    assert.equal(f.store.records(f.a.scope).length, 0);
+    assert.equal(f.store.records.list(f.a.scope).length, 0);
 });
 
 test("legacy import fences revisions, foreign directories and active leases atomically", async (t) => {
     const f = await fixture(t),
         oldScope = workspaceScope(f.a.worktreeRoot),
-        note = f.store.addNote(oldScope, "Prior fact.");
-    const old = f.store.legacyMemories(f.a.worktreeRoot),
-        revision = f.store.state(f.a.scope).revision;
+        note = f.store.records.addNote(oldScope, "Prior fact.");
+    const old = f.store.legacy.memories(f.a.worktreeRoot),
+        revision = f.store.records.state(f.a.scope).revision;
     assert.throws(
         () =>
-            f.store.importLegacy(f.b.worktreeRoot, f.a.scope, [], 0, revision),
+            f.store.legacy.importRecords(
+                f.b.worktreeRoot,
+                f.a.scope,
+                [],
+                0,
+                revision,
+            ),
         /belong/,
     );
-    const lease = f.store.claim(
+    const lease = f.store.jobs.claim(
         oldScope,
         "extract:pending",
         "pending",
@@ -639,7 +673,7 @@ test("legacy import fences revisions, foreign directories and active leases atom
     );
     assert.throws(
         () =>
-            f.store.importLegacy(
+            f.store.legacy.importRecords(
                 f.a.worktreeRoot,
                 f.a.scope,
                 [note.id],
@@ -648,11 +682,14 @@ test("legacy import fences revisions, foreign directories and active leases atom
             ),
         /active/,
     );
-    f.store.fail(lease, Date.now(), 0, true);
-    f.store.addNote(oldScope, "New fact while confirmation is pending.");
+    f.store.jobs.fail(lease, Date.now(), 0, true);
+    f.store.records.addNote(
+        oldScope,
+        "New fact while confirmation is pending.",
+    );
     assert.throws(
         () =>
-            f.store.importLegacy(
+            f.store.legacy.importRecords(
                 f.a.worktreeRoot,
                 f.a.scope,
                 [note.id],
@@ -661,7 +698,7 @@ test("legacy import fences revisions, foreign directories and active leases atom
             ),
         /changed/,
     );
-    assert.equal(f.store.records(f.a.scope).length, 0);
+    assert.equal(f.store.records.list(f.a.scope).length, 0);
 });
 
 test("one confirmation lasts for one request; noninteractive access is denied unless directionally linked", async (t) => {
@@ -688,9 +725,12 @@ test("one confirmation lasts for one request; noninteractive access is denied un
         a.value.authorize("repo-b", undefined, ctx),
         /confirmation/,
     );
-    f.store.setReadLink(f.a.scope, f.b.scope, true);
+    f.store.repositories.setReadLink(f.a.scope, f.b.scope, true);
     assert.equal(await a.value.authorize("repo-b", undefined, ctx), f.b.scope);
-    assert.equal(f.store.readLink(f.b.scope, f.a.scope).isEnabled, false);
+    assert.equal(
+        f.store.repositories.readLink(f.b.scope, f.a.scope).isEnabled,
+        false,
+    );
     const reopened = new MemoryStore(f.store.root);
     f.cleanup.push(() => reopened.close());
     assert.equal(
@@ -704,11 +744,11 @@ test("revocation and disabled scopes invalidate reads, including an older reques
         a = access(f),
         ctx = context(f.a.worktreeRoot);
     await a.value.authorize("repo-b", undefined, ctx);
-    f.store.setReadLink(f.a.scope, f.b.scope, true);
-    f.store.setReadLink(f.a.scope, f.b.scope, false);
+    f.store.repositories.setReadLink(f.a.scope, f.b.scope, true);
+    f.store.repositories.setReadLink(f.a.scope, f.b.scope, false);
     assert.equal(a.value.canRead(f.b.scope), false);
-    f.store.setReadLink(f.a.scope, f.b.scope, true);
-    f.store.saveSettings(f.b.scope, {
+    f.store.repositories.setReadLink(f.a.scope, f.b.scope, true);
+    f.store.scopes.saveSettings(f.b.scope, {
         ...DEFAULT_SETTINGS,
         useMemories: false,
     });
@@ -716,8 +756,8 @@ test("revocation and disabled scopes invalidate reads, including an older reques
         a.value.authorize("repo-b", undefined, ctx),
         /disabled/,
     );
-    f.store.saveSettings(f.b.scope, DEFAULT_SETTINGS);
-    f.store.saveSettings(f.a.scope, {
+    f.store.scopes.saveSettings(f.b.scope, DEFAULT_SETTINGS);
+    f.store.scopes.saveSettings(f.a.scope, {
         ...DEFAULT_SETTINGS,
         useMemories: false,
     });
@@ -749,7 +789,7 @@ test("late confirmations after request switch, caller abort or disposal cannot g
         if (reason === "request") a.value.beginRequest();
         else if (reason === "caller") caller.abort();
         else if (reason === "lifetime") a.lifetime.abort();
-        else f.store.setReadLink(f.a.scope, f.b.scope, false);
+        else f.store.repositories.setReadLink(f.a.scope, f.b.scope, false);
         release(true);
         await assert.rejects(pending);
         assert.equal(a.value.canRead(f.b.scope), false);
@@ -788,13 +828,13 @@ test("parallel reads coalesce consent and an aborted waiter does not start a sec
 test("foreign lookup is explicit, namespaced and credited only to observed source scope", async (t) => {
     const f = await fixture(t),
         a = access(f);
-    const local = f.store.addNote(
+    const local = f.store.records.addNote(
             f.a.scope,
             "Local alpha fact.",
             Date.now(),
             "same.md",
         ),
-        foreign = f.store.addNote(
+        foreign = f.store.records.addNote(
             f.b.scope,
             "Foreign beta fact.",
             Date.now(),
@@ -809,7 +849,7 @@ test("foreign lookup is explicit, namespaced and credited only to observed sourc
         () => a.reader.read({ scope: f.b.scope, path: foreign.path }),
         /authorized/,
     );
-    f.store.setReadLink(f.a.scope, f.b.scope, true);
+    f.store.repositories.setReadLink(f.a.scope, f.b.scope, true);
     const found = a.reader.search({ scope: f.b.scope, queries: ["beta"] })
         .matches[0];
     assert.equal(repositoryPath(found.path).scope, f.b.scope);
@@ -817,12 +857,13 @@ test("foreign lookup is explicit, namespaced and credited only to observed sourc
     a.reader.recordCitations(citation(read));
     assert.equal(a.reader.evidence().citations.valid, 1);
     assert.equal(
-        f.store.records(f.b.scope).find((record) => record.id === foreign.id)
-            .usageCount,
+        f.store.records
+            .list(f.b.scope)
+            .find((record) => record.id === foreign.id).usageCount,
         1,
     );
     assert.equal(
-        f.store.records(f.a.scope).find((record) => record.id === local.id)
+        f.store.records.list(f.a.scope).find((record) => record.id === local.id)
             .usageCount,
         0,
     );
@@ -830,18 +871,20 @@ test("foreign lookup is explicit, namespaced and credited only to observed sourc
     const evidence = a.reader.read({ scope: f.b.scope, path: rollout.path });
     a.reader.recordCitations(citation(evidence, "wrong-source"));
     assert.equal(
-        f.store.records(f.b.scope).find((record) => record.id === rollout.id)
-            .usageCount,
+        f.store.records
+            .list(f.b.scope)
+            .find((record) => record.id === rollout.id).usageCount,
         0,
     );
     a.reader.recordCitations(citation(evidence));
     assert.equal(a.reader.evidence().citations.valid, 1);
-    f.store.setReadLink(f.a.scope, f.b.scope, false);
+    f.store.repositories.setReadLink(f.a.scope, f.b.scope, false);
     a.reader.recordCitations(citation(evidence));
     assert.equal(a.reader.evidence().citations.valid, 0);
     assert.equal(
-        f.store.records(f.b.scope).find((record) => record.id === rollout.id)
-            .usageCount,
+        f.store.records
+            .list(f.b.scope)
+            .find((record) => record.id === rollout.id).usageCount,
         1,
     );
     assert.doesNotMatch(
@@ -853,11 +896,11 @@ test("foreign lookup is explicit, namespaced and credited only to observed sourc
 test("cursors and explicit selectors cannot cross scopes, and an empty foreign root lists no facts", async (t) => {
     const f = await fixture(t),
         a = access(f);
-    f.store.setReadLink(f.a.scope, f.b.scope, true);
+    f.store.repositories.setReadLink(f.a.scope, f.b.scope, true);
     assert.deepEqual(a.reader.list({ scope: f.b.scope }).entries, []);
     for (const scope of [f.a.scope, f.b.scope])
         for (const name of ["one.md", "two.md"])
-            f.store.addNote(scope, "same fact", Date.now(), name);
+            f.store.records.addNote(scope, "same fact", Date.now(), name);
     const first = a.reader.list({
         path: "extensions/ad_hoc/notes",
         max_results: 1,
@@ -902,8 +945,13 @@ test("cursors and explicit selectors cannot cross scopes, and an empty foreign r
 test("changed foreign content and rejected delivery cannot receive citation credit", async (t) => {
     const f = await fixture(t),
         a = access(f);
-    f.store.setReadLink(f.a.scope, f.b.scope, true);
-    const note = f.store.addNote(f.b.scope, "beta fact", Date.now(), "fact.md");
+    f.store.repositories.setReadLink(f.a.scope, f.b.scope, true);
+    const note = f.store.records.addNote(
+        f.b.scope,
+        "beta fact",
+        Date.now(),
+        "fact.md",
+    );
     const reject = () => {
         throw new Error("serialized output budget");
     };
@@ -918,7 +966,7 @@ test("changed foreign content and rejected delivery cannot receive citation cred
     assert.equal(a.reader.evidence().observedFiles, 0);
     assert.equal(a.reader.evidence().readCount, 0);
     const read = a.reader.read({ scope: f.b.scope, path: note.path });
-    f.store.revise(f.b.scope, note.path, null);
+    f.store.records.revise(f.b.scope, note.path, null);
     a.reader.recordCitations(citation(read));
     assert.equal(a.reader.evidence().citations.valid, 0);
 });
@@ -1233,13 +1281,15 @@ test("registered directories scan all worktrees but reject foreign and legacy so
     });
     await persisted(f, f.a.worktreeRoot, dirs[3], { bound: false });
     await persisted(f, f.a.worktreeRoot, dirs[4], { originVersion: 2 });
-    for (const dir of dirs) f.store.registerSessionDirectory(f.a.scope, dir);
+    for (const dir of dirs)
+        f.store.repositories.registerSessionDirectory(f.a.scope, dir);
     const options = {
         cwd: f.a.worktreeRoot,
         agentDir: f.agentDir,
         sessionDir: dirs[0],
         scope: f.a.scope,
-        sessionDirectories: f.store.repository(f.a.scope).sessionDirectories,
+        sessionDirectories: f.store.repositories.get(f.a.scope)
+            .sessionDirectories,
         settings,
         signal: signal(),
         nowMs: Date.now(),
@@ -1268,18 +1318,20 @@ test("repository collection excludes conversations from a cwd that currently sel
         text: "Personal global conversation. ".repeat(20000),
     });
     const shared = await persisted(f, f.linked, dirs[1]);
-    for (const dir of dirs) f.store.registerSessionDirectory(f.a.scope, dir);
-    f.store.selectScope(sub, "global");
+    for (const dir of dirs)
+        f.store.repositories.registerSessionDirectory(f.a.scope, dir);
+    f.store.scopes.selectScope(sub, "global");
     const options = {
         cwd: f.a.worktreeRoot,
         agentDir: f.agentDir,
         sessionDir: dirs[1],
         scope: f.a.scope,
-        sessionDirectories: f.store.repository(f.a.scope).sessionDirectories,
+        sessionDirectories: f.store.repositories.get(f.a.scope)
+            .sessionDirectories,
         settings,
         signal: signal(),
         nowMs: Date.now(),
-        isCwdExcluded: (cwd) => f.store.selectsGlobal(cwd),
+        isCwdExcluded: (cwd) => f.store.scopes.selectsGlobal(cwd),
     };
     assert.deepEqual(
         (await scanSources(options)).map((value) => value.id),
@@ -1326,13 +1378,13 @@ test("repository collection excludes conversations from a cwd that currently sel
             },
         },
     };
-    f.store.saveSettings(f.a.scope, settings);
+    f.store.scopes.saveSettings(f.a.scope, settings);
     const runtime = new MemoryRuntime(ctx, f.agentDir);
     f.cleanup.push(() => runtime.dispose());
     await runtime.run("refresh");
     assert.deepEqual(extracted, [shared.getSessionId()]);
     assert.deepEqual(
-        f.store.records(f.a.scope).map((record) => record.id),
+        f.store.records.list(f.a.scope).map((record) => record.id),
         [shared.getSessionId()],
     );
 });
@@ -1341,7 +1393,7 @@ test("a personal-global selection after the candidate scan stops transmission an
     const f = await fixture(t),
         sub = join(f.a.worktreeRoot, "personal");
     await mkdir(sub);
-    f.store.saveSettings(f.a.scope, settings);
+    f.store.scopes.saveSettings(f.a.scope, settings);
     const reply = {
         text: '{"rollout_summary":"The fixture fact is alpha.","rollout_slug":"alpha"}',
     };
@@ -1358,7 +1410,7 @@ test("a personal-global selection after the candidate scan stops transmission an
         });
     await run(source(sub), {
         validate() {
-            if (++validations === 1) f.store.selectScope(sub, "global");
+            if (++validations === 1) f.store.scopes.selectScope(sub, "global");
         },
         async complete() {
             calls++;
@@ -1371,17 +1423,17 @@ test("a personal-global selection after the candidate scan stops transmission an
         0,
         "the atomic pre-transmission check sees the new selection",
     );
-    f.store.selectScope(sub, "workspace");
+    f.store.scopes.selectScope(sub, "workspace");
     await run(source(sub, "Another fixture fact."), {
         async complete() {
             calls++;
-            f.store.selectScope(sub, "global");
+            f.store.scopes.selectScope(sub, "global");
             return reply;
         },
     });
     assert.equal(calls, 1);
     assert.equal(
-        f.store.records(f.a.scope).length,
+        f.store.records.list(f.a.scope).length,
         0,
         "a late result is not published after the selection changes",
     );
@@ -1391,7 +1443,7 @@ test("generation sends and stores repository provenance and rejects wrong-scope 
     const f = await fixture(t),
         value = source(f.linked),
         calls = [];
-    f.store.saveSettings(f.a.scope, settings);
+    f.store.scopes.saveSettings(f.a.scope, settings);
     const model = {
         async complete(request) {
             calls.push(request);
@@ -1433,14 +1485,17 @@ test("generation sends and stores repository provenance and rejects wrong-scope 
         JSON.parse(calls[0].input).repository_observation.scope,
         f.a.scope,
     );
-    const record = f.store.records(f.a.scope)[0];
-    assert.match(f.store.document(record), /git_branch_at_capture: "feature"/);
+    const record = f.store.records.list(f.a.scope)[0];
+    assert.match(
+        f.store.artifacts.document(record),
+        /git_branch_at_capture: "feature"/,
+    );
     assert.equal(
         await readFile(
-            join(f.store.artifactRoot(f.a.scope), record.path),
+            join(f.store.artifacts.root(f.a.scope), record.path),
             "utf8",
         ),
-        f.store.document(record),
+        f.store.artifacts.document(record),
     );
     const before = calls.length;
     await run([source(f.b.worktreeRoot)]);
@@ -1451,14 +1506,14 @@ test("generation sends and stores repository provenance and rejects wrong-scope 
         workspaceScope(forgotten.cwd),
         forgotten,
     );
-    f.store.revise(workspaceScope(forgotten.cwd), legacy.path, null);
+    f.store.records.revise(workspaceScope(forgotten.cwd), legacy.path, null);
     await run([forgotten]);
     assert.equal(calls.length, before);
 });
 
 test("a legacy forget during extraction rejects the late result, and shared settings stop later stage calls", async (t) => {
     const f = await fixture(t);
-    f.store.saveSettings(f.a.scope, settings);
+    f.store.scopes.saveSettings(f.a.scope, settings);
     const value = source(f.a.worktreeRoot),
         legacy = saveRollout(f.store, workspaceScope(value.cwd), value);
     let release,
@@ -1479,19 +1534,19 @@ test("a legacy forget during extraction rejects the late result, and shared sett
         },
     });
     await tick();
-    f.store.revise(workspaceScope(value.cwd), legacy.path, null);
+    f.store.records.revise(workspaceScope(value.cwd), legacy.path, null);
     release({
         text: '{"rollout_summary":"The fixture fact is alpha.","rollout_slug":"alpha"}',
     });
     await pending;
     assert.equal(calls, 1);
-    assert.equal(f.store.records(f.a.scope).length, 0);
+    assert.equal(f.store.records.list(f.a.scope).length, 0);
     const next = source(f.linked),
         another = source(f.a.worktreeRoot, "Another independent fact.");
     const model = {
         async complete() {
             calls++;
-            f.store.saveSettings(f.a.scope, {
+            f.store.scopes.saveSettings(f.a.scope, {
                 ...settings,
                 generateMemories: false,
             });
@@ -1513,7 +1568,7 @@ test("a legacy forget during extraction rejects the late result, and shared sett
         2,
         "no second extraction or consolidation may use superseded transmission settings",
     );
-    assert.equal(f.store.records(f.a.scope).length, 0);
+    assert.equal(f.store.records.list(f.a.scope).length, 0);
 });
 
 test("public read tools target one repository, preserve qualified citations, and never copy foreign records", async (t) => {
@@ -1575,8 +1630,8 @@ test("public read tools target one repository, preserve qualified citations, and
         },
         ctx,
     );
-    assert.equal(f.store.records(f.b.scope)[0].usageCount, 1);
-    assert.equal(f.store.records(f.a.scope).length, 0);
+    assert.equal(f.store.records.list(f.b.scope)[0].usageCount, 1);
+    assert.equal(f.store.records.list(f.a.scope).length, 0);
     await handlers.get("input")(
         {
             text: "A steering request",
@@ -1647,7 +1702,7 @@ test("queued input keeps the answer's consent and evidence until delivery; compa
         handlers = new Map(),
         notices = [];
     const c = await repository(join(f.root, "repo-c"));
-    f.store.registerRepository(c);
+    f.store.repositories.register(c);
     enableReading(f.store, c.scope);
     const ctx = context(f.a.worktreeRoot, {
         notify: (message, level) => notices.push({ message, level }),
@@ -1701,7 +1756,8 @@ test("queued input keeps the answer's consent and evidence until delivery; compa
             ctx,
         );
     const usage = (scope, id) =>
-        f.store.records(scope).find((record) => record.id === id).usageCount;
+        f.store.records.list(scope).find((record) => record.id === id)
+            .usageCount;
     await handlers.get("session_start")({}, ctx);
     await handlers.get("before_agent_start")({}, ctx);
     await deliver("Consult the histories.");
@@ -1999,9 +2055,9 @@ test("an undelivered oversized repository catalog leaves no exposure marker", as
                 `repo-${index}`,
             ),
         );
-        f.store.registerRepository(value);
+        f.store.repositories.register(value);
         enableReading(f.store, value.scope);
-        f.store.setReadLink(f.a.scope, value.scope, true);
+        f.store.repositories.setReadLink(f.a.scope, value.scope, true);
     }
     await h.handlers.get("session_start")({}, ctx);
     await h.request("List readable repositories.");
@@ -2030,7 +2086,7 @@ test("foreign branch summaries and nested summaries cannot recycle abandoned mem
             sessionManager: SessionManager.create(f.a.worktreeRoot, directory),
         },
         h = harness(f, ctx);
-    const note = f.store.addNote(
+    const note = f.store.records.addNote(
         f.b.scope,
         "FOREIGN_BRANCH_CANARY",
         Date.now(),
@@ -2187,7 +2243,7 @@ test("a busy injection database and a missing context hook cannot reset earlier 
             notify: (text) => notices.push(text),
         }),
         h = harness(f, ctx);
-    const note = f.store.addNote(
+    const note = f.store.records.addNote(
         f.b.scope,
         "FOREIGN_LOCK_CANARY",
         Date.now(),
@@ -2276,7 +2332,7 @@ test("shared settings changed while source scanning awaits IO supersede the capt
                 },
             },
         };
-    f.store.saveSettings(f.a.scope, settings);
+    f.store.scopes.saveSettings(f.a.scope, settings);
     const runtime = new MemoryRuntime(ctx, f.agentDir);
     f.cleanup.push(() => runtime.dispose());
     const pending = runtime.run("refresh");
@@ -2285,10 +2341,10 @@ test("shared settings changed while source scanning awaits IO supersede the capt
         extractModel: { provider: "fixture", id: "new-choice" },
         consolidateModel: { provider: "fixture", id: "new-choice" },
     };
-    f.store.saveSettings(f.a.scope, next); // A separate SQLite connection, like another worktree process.
+    f.store.scopes.saveSettings(f.a.scope, next); // A separate SQLite connection, like another worktree process.
     await assert.rejects(pending, { code: "superseded" });
     assert.deepEqual(calls, []);
-    assert.equal(f.store.records(f.a.scope).length, 0);
+    assert.equal(f.store.records.list(f.a.scope).length, 0);
     const result = await runtime.run("refresh");
     assert.equal(result.extracted, 1);
     assert.equal(result.consolidated, true);
@@ -2341,7 +2397,7 @@ test("manual extraction rejects an unbound current session whose repository chan
             },
         },
     };
-    f.store.saveSettings(f.a.scope, settings);
+    f.store.scopes.saveSettings(f.a.scope, settings);
     const runtime = new MemoryRuntime(ctx, f.agentDir);
     f.cleanup.push(() => runtime.dispose());
     assert.equal(runtime.scope, f.a.scope);
@@ -2349,7 +2405,7 @@ test("manual extraction rejects an unbound current session whose repository chan
     assert.equal(calls, 1);
     assert.equal(result.extracted, 0);
     assert.equal(
-        f.store.records(f.a.scope).length,
+        f.store.records.list(f.a.scope).length,
         0,
         "an unbound source that moved repositories must not be published",
     );
@@ -2368,31 +2424,40 @@ test("management confirms directional access to an added or listed repository wi
     };
     ctx.ui.input = async () => f.b.worktreeRoot;
     await editRepository(managementContext(runtime), ctx, ADD_REPOSITORY);
-    assert.equal(f.store.readLink(f.a.scope, f.b.scope).isEnabled, true);
-    assert.equal(f.store.readLink(f.b.scope, f.a.scope).isEnabled, false);
+    assert.equal(
+        f.store.repositories.readLink(f.a.scope, f.b.scope).isEnabled,
+        true,
+    );
+    assert.equal(
+        f.store.repositories.readLink(f.b.scope, f.a.scope).isEnabled,
+        false,
+    );
     assert.ok(offered[0].some((label) => label.startsWith("✓ Ask each time")));
     rows = ["Ask each time"];
     await editRepository(managementContext(runtime), ctx, f.b.scope);
-    assert.equal(f.store.readLink(f.a.scope, f.b.scope).isEnabled, false);
+    assert.equal(
+        f.store.repositories.readLink(f.a.scope, f.b.scope).isEnabled,
+        false,
+    );
     assert.equal(runtime.settings().generateMemories, false);
 });
 
 test("legacy import conflicts name the conflicting memory path instead of a generic failure", async (t) => {
     const f = await fixture(t),
         oldScope = workspaceScope(f.a.worktreeRoot);
-    const note = f.store.addNote(
+    const note = f.store.records.addNote(
         oldScope,
         "Original legacy wording.",
         Date.now(),
         "decision.md",
     );
-    const old = f.store.legacyMemories(f.a.worktreeRoot);
-    f.store.importLegacy(
+    const old = f.store.legacy.memories(f.a.worktreeRoot);
+    f.store.legacy.importRecords(
         f.a.worktreeRoot,
         f.a.scope,
         [note.id],
         old.revision,
-        f.store.state(f.a.scope).revision,
+        f.store.records.state(f.a.scope).revision,
     );
     // Seed a divergent copy with the same record ID without going through a public writer.
     const database = new DatabaseSync(join(f.store.root, "state.sqlite"));
@@ -2421,7 +2486,8 @@ test("legacy import conflicts name the conflicting memory path instead of a gene
             safeError(error).includes(note.path),
     );
     assert.equal(
-        f.store.records(f.a.scope).find((record) => record.id === note.id).body,
+        f.store.records.list(f.a.scope).find((record) => record.id === note.id)
+            .body,
         "Divergent wording.",
         "the conflict is not overwritten",
     );
@@ -2449,14 +2515,17 @@ test("management cancellation and late confirmation after disposal leave persist
     await runtime.dispose();
     release(true);
     await assert.rejects(pending);
-    assert.equal(f.store.readLink(f.a.scope, f.b.scope).isEnabled, false);
+    assert.equal(
+        f.store.repositories.readLink(f.a.scope, f.b.scope).isEnabled,
+        false,
+    );
 });
 
 test("repository provenance and tool descriptors use the existing secret masker", async (t) => {
     const f = await fixture(t),
         syntheticToken = `ghp_${"A".repeat(24)}`;
     const sensitive = await repository(join(f.root, syntheticToken));
-    f.store.registerRepository(sensitive);
+    f.store.repositories.register(sensitive);
     await writeFile(
         join(sensitive.commonDirectory, "HEAD"),
         `ref: refs/heads/${syntheticToken}\n`,
@@ -2466,7 +2535,7 @@ test("repository provenance and tool descriptors use the existing secret masker"
         sensitive.scope,
         source(sensitive.worktreeRoot),
     );
-    assert.ok(!f.store.document(record).includes(syntheticToken));
+    assert.ok(!f.store.artifacts.document(record).includes(syntheticToken));
     assert.ok(
         !JSON.stringify(access(f).value.describe(sensitive)).includes(
             syntheticToken,
@@ -2571,7 +2640,7 @@ function lastRead(input) {
 test("real SDK receives citation guidance without local injection and routes linked foreign reads to the owning scope", async (t) => {
     const f = await fixture(t);
     const record = saveRollout(f.store, f.b.scope, source(f.b.worktreeRoot));
-    f.store.setReadLink(f.a.scope, f.b.scope, true);
+    f.store.repositories.setReadLink(f.a.scope, f.b.scope, true);
     const { session, model } = await sdkSession(t, f);
     const errors = [];
     await session.bindExtensions({
@@ -2643,8 +2712,8 @@ test("real SDK receives citation guidance without local injection and routes lin
             message.toolName === "pi_codex_memory_read",
     );
     assert.equal(returned.isError, false);
-    assert.equal(f.store.records(f.b.scope)[0].usageCount, 1);
-    assert.equal(f.store.records(f.a.scope).length, 0);
+    assert.equal(f.store.records.list(f.b.scope)[0].usageCount, 1);
+    assert.equal(f.store.records.list(f.a.scope).length, 0);
     await session.prompt(
         "A new local decision: local-only. Continue without another memory lookup.",
     );
@@ -2721,7 +2790,7 @@ test("real SDK keeps a queued follow-up out of the answer's consent and citation
     assert.equal(errors.length, 0, JSON.stringify(errors));
     assert.equal(calls, 4);
     assert.equal(
-        f.store.records(f.b.scope)[0].usageCount,
+        f.store.records.list(f.b.scope)[0].usageCount,
         1,
         "the queued follow-up does not invalidate the answer in progress",
     );
@@ -2740,7 +2809,7 @@ test("real SDK records external catalogs and listings from an empty current scop
     const f = await fixture(t),
         checks = [];
     saveRollout(f.store, f.b.scope, source(f.b.worktreeRoot));
-    f.store.setReadLink(f.a.scope, f.b.scope, true);
+    f.store.repositories.setReadLink(f.a.scope, f.b.scope, true);
     const fixtureCheck = {
         name: "fixture_check",
         label: "Fixture check",
@@ -2845,7 +2914,7 @@ test("real SDK records external catalogs and listings from an empty current scop
         /CATALOG_RESTATEMENT_CANARY|LISTING_RESTATEMENT_CANARY|FINAL_EXTERNAL_CANARY|NEXT_REQUEST_RESTATEMENT_CANARY|NEXT_FINAL_CANARY/,
     );
     assert.equal(
-        f.store.records(f.b.scope)[0].usageCount,
+        f.store.records.list(f.b.scope)[0].usageCount,
         0,
         "listing is not an observed read for citation credit",
     );

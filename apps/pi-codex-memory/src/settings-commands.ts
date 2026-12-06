@@ -165,7 +165,7 @@ async function forgetAll(
     )
         return;
     await runtime.cancel();
-    runtime.store.reset(runtime.scope);
+    runtime.store.records.reset(runtime.scope);
     ctx.ui.notify("All memories in this scope were forgotten.", "info");
 }
 function settingRows(

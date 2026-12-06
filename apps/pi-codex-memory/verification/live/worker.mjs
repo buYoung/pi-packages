@@ -8,7 +8,7 @@ import {
     digest,
     workspaceScope,
 } from "../../dist/safety.js";
-import { MemoryStore } from "../../dist/store.js";
+import { MemoryStore } from "../../dist/store/memory-store.js";
 import {
     disposeSession,
     liveSession,
@@ -94,7 +94,7 @@ const deadline = AbortSignal.timeout(8 * 60_000);
 try {
     await mkdir(cwd, { recursive: true, mode: 0o700 });
     store = new MemoryStore(join(memoryAgentDir, "pi-codex-memory"));
-    const scope = store.scopeFor(cwd);
+    const scope = store.scopes.scopeFor(cwd);
     if (
         !execution.reuseGenerationFrom &&
         scope.startsWith("repository-") &&
@@ -136,7 +136,8 @@ try {
         maxRolloutsPerRun: 1,
         ...(execution.overrides?.[target.key] ?? {}),
     });
-    if (!execution.reuseGenerationFrom) store.saveSettings(scope, settings);
+    if (!execution.reuseGenerationFrom)
+        store.scopes.saveSettings(scope, settings);
     report.settings = settings;
     let currentCall;
     const registry = active.ctx.modelRegistry;
@@ -276,8 +277,8 @@ try {
     report.generationElapsedMs = Math.round(
         performance.now() - generationStarted,
     );
-    report.records = store.records(scope);
-    report.summary = store.state(scope).summary;
+    report.records = store.records.list(scope);
+    report.summary = store.records.state(scope).summary;
     report.storageStatus = store.status(scope);
     await checkpoint();
     await disposeSession(active.session);

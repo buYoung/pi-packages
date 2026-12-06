@@ -96,11 +96,12 @@ try:
     subprocess.run(
         ["node", "--input-type=module", "-e", """
 import { join } from 'node:path';
-import { ACTIVITY_TTL_MS, MemoryStore } from './dist/store.js';
+import { ACTIVITY_TTL_MS } from './dist/store/activity.js';
+import { MemoryStore } from './dist/store/memory-store.js';
 const [agent, work] = process.argv.slice(1);
 const store = new MemoryStore(join(agent, 'pi-codex-memory'));
-const scope = store.scopeFor(work);
-store.saveSettings(scope, { ...store.getSettings(scope), useMemories: true, generateMemories: true }, Date.now() - ACTIVITY_TTL_MS);
+const scope = store.scopes.scopeFor(work);
+store.scopes.saveSettings(scope, { ...store.scopes.getSettings(scope), useMemories: true, generateMemories: true }, Date.now() - ACTIVITY_TTL_MS);
 store.close();
 """, str(agent), str(work)],
         cwd=package, env=env, check=True, capture_output=True,

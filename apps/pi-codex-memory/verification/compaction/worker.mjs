@@ -4,7 +4,7 @@ import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { DEFAULT_SETTINGS } from "../../dist/config.js";
 import { createMemoryMasker, workspaceScope } from "../../dist/safety.js";
 import { currentSource } from "../../dist/sources.js";
-import { MemoryStore } from "../../dist/store.js";
+import { MemoryStore } from "../../dist/store/memory-store.js";
 import { disposeSession, liveSession, privateJSON } from "../live/runtime.mjs";
 import { auditRecall } from "./audit.mjs";
 import { MODELS, QUERY, sha256 } from "./fixtures.mjs";
@@ -92,13 +92,13 @@ for (const signal of ["SIGINT", "SIGTERM"])
     });
 const checkpoint = () => privateJSON(join(directory, "result.json"), report);
 const store = new MemoryStore(join(agentDir, "pi-codex-memory"));
-const scope = store.scopeFor(cwd);
+const scope = store.scopes.scopeFor(cwd);
 report.scope = scope;
-store.saveSettings(scope, settings);
-const records = () => store.records(scope);
+store.scopes.saveSettings(scope, settings);
+const records = () => store.records.list(scope);
 const snapshot = () => ({
     records: records(),
-    state: store.state(scope),
+    state: store.records.state(scope),
     status: store.status(scope),
 });
 const begin = (name, limit = 8) => {
@@ -318,7 +318,7 @@ async function generate(label) {
         const before = report.calls.length,
             eventStart = report.events.length,
             entryStart = active.session.sessionManager.getEntries().length;
-        store.saveSettings(scope, {
+        store.scopes.saveSettings(scope, {
             ...settings,
             useMemories: true,
             generateMemories: true,
@@ -387,7 +387,10 @@ async function generate(label) {
         };
         attempts.push(result);
         report.generation.push(result);
-        store.saveSettings(scope, { ...settings, generateMemories: false });
+        store.scopes.saveSettings(scope, {
+            ...settings,
+            generateMemories: false,
+        });
         await checkpoint();
         if (hasFullMemory) return result;
         // Preserve the default failure, then change only the applicable declared budget.
@@ -413,8 +416,8 @@ async function recall(
         "pi_codex_memory_read",
     ]);
     const observedUsage = () =>
-        active.verificationStore
-            .records(scope)
+        active.verificationStore.records
+            .list(scope)
             .reduce((sum, row) => sum + row.usageCount, 0);
     const eventStart = report.events.length,
         callStart = report.calls.length,

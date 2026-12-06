@@ -8,18 +8,17 @@ import {
     type RepositoryLocation,
 } from "./repositories.js";
 import { abortable } from "./safety.js";
-import type { MemoryStore } from "./store.js";
+import type { RepositoryRegistry } from "./store/repository-registry.js";
+import type { ScopeConfig } from "./store/scope-config.js";
 
 export interface RepositoryCommandContext {
-    readonly store: Pick<
-        MemoryStore,
-        | "scopeFor"
-        | "repositories"
-        | "repository"
-        | "readLink"
-        | "registerRepository"
-        | "setReadLink"
-    >;
+    readonly store: {
+        readonly scopes: Pick<ScopeConfig, "scopeFor">;
+        readonly repositories: Pick<
+            RepositoryRegistry,
+            "list" | "get" | "readLink" | "register" | "setReadLink"
+        >;
+    };
     readonly scope: string;
     readonly cwd: string;
     readonly signal: AbortSignal;
@@ -45,7 +44,7 @@ function management(memory: RepositoryCommandContext, ctx: ExtensionContext) {
     ]);
     const check = () => {
         signal.throwIfAborted();
-        if (memory.store.scopeFor(memory.cwd) !== memory.scope)
+        if (memory.store.scopes.scopeFor(memory.cwd) !== memory.scope)
             throw new MemoryUserError(
                 "The memory scope changed. Open the menu again.",
             );
@@ -76,12 +75,14 @@ function location(repository: RegisteredRepository): string {
     return repository.worktreeRoots[0] ?? repository.commonDirectory;
 }
 function otherRepositories(memory: RepositoryCommandContext) {
-    return memory.store
-        .repositories()
+    return memory.store.repositories
+        .list()
         .filter((repository) => repository.scope !== memory.scope);
 }
 function access(memory: RepositoryCommandContext, scope: string) {
-    return memory.store.readLink(memory.scope, scope).isEnabled ? ALWAYS : ASK;
+    return memory.store.repositories.readLink(memory.scope, scope).isEnabled
+        ? ALWAYS
+        : ASK;
 }
 export function repositorySummary(memory: RepositoryCommandContext): string {
     const count = otherRepositories(memory).length;
@@ -141,7 +142,7 @@ export async function editRepository(
             throw new MemoryUserError(
                 "That is the repository you are working in.",
             );
-        repository = memory.store.repository(found.scope) ?? {
+        repository = memory.store.repositories.get(found.scope) ?? {
             scope: found.scope,
             name: found.name,
             commonDirectory: found.commonDirectory,
@@ -190,10 +191,10 @@ export async function editRepository(
             throw new MemoryUserError(
                 "The repository moved during confirmation. Add it again.",
             );
-        memory.store.registerRepository(found);
+        memory.store.repositories.register(found);
     }
     if (changesLink)
-        memory.store.setReadLink(
+        memory.store.repositories.setReadLink(
             memory.scope,
             repository.scope,
             state === ALWAYS,

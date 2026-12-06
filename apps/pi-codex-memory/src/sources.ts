@@ -25,7 +25,7 @@ import {
     workspaceScope,
 } from "./safety.js";
 import { readSessionFile } from "./session-file.js";
-import type { RolloutSource } from "./store.js";
+import type { RolloutSource } from "./store/memory-record.js";
 
 export const ORIGIN_ENTRY = "pi-codex-memory.origin";
 /** Version 2 records `exposure`; version-1 markers prove only that some memory context was received. */

@@ -40,7 +40,7 @@ import {
     workspaceScope,
 } from "../dist/safety.js";
 import { readSource, renderProjection, scanSources } from "../dist/sources.js";
-import { MemoryStore } from "../dist/store.js";
+import { MemoryStore } from "../dist/store/memory-store.js";
 
 async function fixture(t) {
     const dir = await mkdtemp(join(tmpdir(), "pi-memory-test-"));
@@ -53,7 +53,7 @@ async function fixture(t) {
         extractModel: { provider: "fixture", id: "extract" },
         consolidateModel: { provider: "fixture", id: "consolidate" },
     });
-    store.saveSettings(scope, settings);
+    store.scopes.saveSettings(scope, settings);
     t.after(async () => {
         store.close();
         await rm(dir, { recursive: true, force: true });
@@ -122,7 +122,7 @@ test("v2 extraction -> incremental consolidation -> files, recall, citations and
     assert.equal(f.calls[0].maxOutputTokens, DEFAULT_SETTINGS.maxOutputTokens);
     assert.equal(f.calls[0].model.id, "extract");
     assert.equal(f.calls[1].model.id, "consolidate");
-    const record = f.store.records(f.scope)[0];
+    const record = f.store.records.list(f.scope)[0];
     assert.ok(!record.body.includes("MODEL_SECRET_123456"));
     assert.ok(!("raw_memory" in record));
     assert.equal(
@@ -131,10 +131,10 @@ test("v2 extraction -> incremental consolidation -> files, recall, citations and
     );
     assert.equal(
         await readFile(
-            join(f.store.artifactRoot(f.scope), record.path),
+            join(f.store.artifacts.root(f.scope), record.path),
             "utf8",
         ),
-        f.store.document(record),
+        f.store.artifacts.document(record),
     );
     const reader = new MemoryReader(f.store, f.scope);
     assert.equal(reader.list({}).entries[0].entry_type, "file");
@@ -145,7 +145,7 @@ test("v2 extraction -> incremental consolidation -> files, recall, citations and
     const read = reader.read({ path: record.path, line_offset: 1 });
     assert.equal(
         read.end_line_number,
-        f.store.document(record).split("\n").length,
+        f.store.artifacts.document(record).split("\n").length,
     );
     assert.equal(
         read.citation,
@@ -155,7 +155,7 @@ test("v2 extraction -> incremental consolidation -> files, recall, citations and
     reader.recordCitations(
         `<oai-mem-citation>\n<citation_entries>\n${record.path}:1-3|note=[used]\n</citation_entries>\n<rollout_ids>\nsession-1\n</rollout_ids>\n</oai-mem-citation>`,
     );
-    assert.equal(f.store.records(f.scope)[0].usageCount, 1);
+    assert.equal(f.store.records.list(f.scope)[0].usageCount, 1);
     assert.match(
         buildInjection(f.store, f.scope, f.settings),
         /MEMORY_SUMMARY BEGINS/,
@@ -172,10 +172,10 @@ test("v2 extraction -> incremental consolidation -> files, recall, citations and
         "unchanged input must not call either model again",
     );
     const reopened = new MemoryStore(f.store.root);
-    assert.equal(reopened.records(f.scope)[0].body, record.body);
+    assert.equal(reopened.records.list(f.scope)[0].body, record.body);
     reopened.close();
     const otherScope = workspaceScope(join(f.dir, "other"));
-    f.store.saveSettings(otherScope, {
+    f.store.scopes.saveSettings(otherScope, {
         ...DEFAULT_SETTINGS,
         useMemories: true,
     });
@@ -187,25 +187,37 @@ test("v2 extraction -> incremental consolidation -> files, recall, citations and
 test("notes, corrections, forgetting and reset invalidate summaries and block resurrection", async (t) => {
     const f = await fixture(t);
     await f.run();
-    const path = f.store.records(f.scope)[0].path;
-    f.store.revise(f.scope, path, "사용자의 정정: 검증은 로컬에서만 수행한다.");
-    assert.equal(f.store.state(f.scope).summary, "");
-    assert.equal(f.store.isForgotten(f.scope, f.source.id), true);
-    assert.ok(!f.store.records(f.scope).some((record) => record.path === path));
+    const path = f.store.records.list(f.scope)[0].path;
+    f.store.records.revise(
+        f.scope,
+        path,
+        "사용자의 정정: 검증은 로컬에서만 수행한다.",
+    );
+    assert.equal(f.store.records.state(f.scope).summary, "");
+    assert.equal(f.store.exclusions.isForgotten(f.scope, f.source.id), true);
+    assert.ok(
+        !f.store.records.list(f.scope).some((record) => record.path === path),
+    );
     assert.equal((await f.run({ force: true })).extracted, 0);
-    assert.match(f.store.state(f.scope).summary, /extensions\/ad_hoc\/notes/);
-    const note = f.store.addNote(f.scope, "개인 전역으로 일반화하지 않는다.");
+    assert.match(
+        f.store.records.state(f.scope).summary,
+        /extensions\/ad_hoc\/notes/,
+    );
+    const note = f.store.records.addNote(
+        f.scope,
+        "개인 전역으로 일반화하지 않는다.",
+    );
     assert.match(buildInjection(f.store, f.scope, f.settings), /개인 전역으로/);
-    f.store.revise(f.scope, note.path, null);
+    f.store.records.revise(f.scope, note.path, null);
     assert.throws(
         () => new MemoryReader(f.store, f.scope).read({ path: note.path }),
         /not found/,
     );
-    f.store.reset(f.scope);
-    assert.equal(f.store.records(f.scope).length, 0);
+    f.store.records.reset(f.scope);
+    assert.equal(f.store.records.list(f.scope).length, 0);
     assert.equal(
         await readFile(
-            join(f.store.artifactRoot(f.scope), "memory_summary.md"),
+            join(f.store.artifacts.root(f.scope), "memory_summary.md"),
             "utf8",
         ),
         "",
@@ -213,12 +225,12 @@ test("notes, corrections, forgetting and reset invalidate summaries and block re
     assert.equal(
         (
             await readdir(
-                join(f.store.artifactRoot(f.scope), "rollout_summaries"),
+                join(f.store.artifacts.root(f.scope), "rollout_summaries"),
             )
         ).length,
         0,
     );
-    assert.equal(f.store.isForgotten(f.scope, f.source.id), true);
+    assert.equal(f.store.exclusions.isForgotten(f.scope, f.source.id), true);
 });
 test("a whole-response JSON fence is normalized without accepting prose, extra fields or truncated JSON", () => {
     const object = {
@@ -289,7 +301,7 @@ test("strict v2 schema, empty extraction, malformed outputs and bounded retries"
         },
     };
     assert.equal((await f.run({ model: empty, force: true })).extracted, 1);
-    assert.equal(f.store.records(f.scope).length, 0);
+    assert.equal(f.store.records.list(f.scope).length, 0);
 });
 test("caller abort reaches final model; ignoring cancellation cannot publish late output", async (t) => {
     const f = await fixture(t);
@@ -310,7 +322,7 @@ test("caller abort reaches final model; ignoring cancellation cannot publish lat
     assert.equal(seen.aborted, true);
     resolve({ text: '{"rollout_summary":"late","rollout_slug":"late"}' });
     await new Promise((done) => setImmediate(done));
-    assert.equal(f.store.records(f.scope).length, 0);
+    assert.equal(f.store.records.list(f.scope).length, 0);
     assert.equal(f.store.status(f.scope).jobs[0].status, "cancelled");
 });
 test("changed source, settings, and deletion generation reject stale completions", async (t) => {
@@ -331,15 +343,18 @@ test("changed source, settings, and deletion generation reject stale completions
         force: true,
     });
     await new Promise((resolve) => setImmediate(resolve));
-    f.store.saveSettings(f.scope, { ...f.settings, generateMemories: false });
+    f.store.scopes.saveSettings(f.scope, {
+        ...f.settings,
+        generateMemories: false,
+    });
     release({ text: '{"rollout_summary":"stale","rollout_slug":"stale"}' });
     await pending;
-    assert.equal(f.store.records(f.scope).length, 0);
+    assert.equal(f.store.records.list(f.scope).length, 0);
 });
 test("cross-process lease exclusion, expiry, and ownership checks", async (t) => {
     const f = await fixture(t);
     const now = Date.now();
-    const first = f.store.claim(
+    const first = f.store.jobs.claim(
         f.scope,
         "extract:session-1",
         "first",
@@ -347,9 +362,9 @@ test("cross-process lease exclusion, expiry, and ownership checks", async (t) =>
         f.settings,
     );
     assert.ok(first);
-    const script = `import {MemoryStore} from ${JSON.stringify(new URL("../dist/store.js", import.meta.url).href)};
+    const script = `import {MemoryStore} from ${JSON.stringify(new URL("../dist/store/memory-store.js", import.meta.url).href)};
         const store=new MemoryStore(${JSON.stringify(f.store.root)});
-        console.log(JSON.stringify(store.claim(${JSON.stringify(f.scope)},'extract:session-1','first',${now},${JSON.stringify(f.settings)})));store.close();`;
+        console.log(JSON.stringify(store.jobs.claim(${JSON.stringify(f.scope)},'extract:session-1','first',${now},${JSON.stringify(f.settings)})));store.close();`;
     const child = spawnSync(
         process.execPath,
         ["--input-type=module", "-e", script],
@@ -357,7 +372,7 @@ test("cross-process lease exclusion, expiry, and ownership checks", async (t) =>
     );
     assert.equal(child.status, 0, child.stderr);
     assert.equal(child.stdout.trim(), "null");
-    const second = f.store.claim(
+    const second = f.store.jobs.claim(
         f.scope,
         first.key,
         "first",
@@ -367,7 +382,13 @@ test("cross-process lease exclusion, expiry, and ownership checks", async (t) =>
     assert.ok(second);
     assert.notEqual(second.owner, first.owner);
     assert.equal(
-        f.store.completeExtraction(first, f.source, "old", "old", now),
+        f.store.completion.completeExtraction(
+            first,
+            f.source,
+            "old",
+            "old",
+            now,
+        ),
         false,
     );
 });
@@ -382,7 +403,7 @@ test("consolidation cooldown applies to actual downstream calls", async (t) => {
         firstCalls + 1,
         "one extraction, no early consolidation",
     );
-    const now = f.store.state(f.scope).consolidatedAtMs;
+    const now = f.store.records.state(f.scope).consolidatedAtMs;
     await f.run({
         sources: [],
         now: () => now + DEFAULT_SETTINGS.consolidationCooldownMs - 1,
@@ -414,7 +435,7 @@ test("a timeout that aborts the job uses an attempt; a caller's cancellation doe
             signal: controller.signal,
         });
         const source = { ...f.source, id, fingerprint: id };
-        const lease = f.store.claim(
+        const lease = f.store.jobs.claim(
             f.scope,
             `extract:${id}`,
             id,
@@ -443,7 +464,7 @@ test("a timeout that aborts the job uses an attempt; a caller's cancellation doe
 test("literal/normalized/window search, revision-aware cursors, path traversal and Unicode limits", async (t) => {
     const f = await fixture(t);
     for (let i = 0; i < 12; i++)
-        f.store.addNote(f.scope, `API-key ${i}\n한글 검증\n세 번째 줄`);
+        f.store.records.addNote(f.scope, `API-key ${i}\n한글 검증\n세 번째 줄`);
     const reader = new MemoryReader(f.store, f.scope);
     assert.equal(
         reader.search({ queries: ["apikey"], normalized: true }).matches.length,
@@ -474,7 +495,7 @@ test("literal/normalized/window search, revision-aware cursors, path traversal a
         }).matches.length,
         2,
     );
-    f.store.addNote(f.scope, "새 검증 기록");
+    f.store.records.addNote(f.scope, "새 검증 기록");
     assert.throws(
         () => reader.search({ queries: ["검증"], cursor: first.next_cursor }),
         /changed/,
@@ -482,7 +503,7 @@ test("literal/normalized/window search, revision-aware cursors, path traversal a
     assert.throws(() => reader.read({ path: "../../auth.json" }));
     assert.throws(() => reader.list({ path: "/etc/passwd" }));
     assert.throws(() =>
-        f.store.addNote(f.scope, "x", Date.now(), "../escape.md"),
+        f.store.records.addNote(f.scope, "x", Date.now(), "../escape.md"),
     );
     const text = truncateBytes("🙂한글".repeat(5000), 511);
     assert.ok(Buffer.byteLength(text) <= 511);
@@ -491,15 +512,20 @@ test("literal/normalized/window search, revision-aware cursors, path traversal a
 test("expiry, pinned retention and disabled reads take effect immediately", async (t) => {
     const f = await fixture(t);
     await f.run();
-    const record = f.store.records(f.scope)[0];
-    f.store.setRetention(f.scope, record.path, true, null);
-    f.store.prune(f.scope, f.settings, Date.now() + 90 * 86_400_000);
-    assert.equal(f.store.records(f.scope).length, 1);
-    f.store.setRetention(f.scope, record.path, false, Date.now() + 5000);
-    f.store.prune(f.scope, f.settings, Date.now() + 6000);
-    assert.equal(f.store.records(f.scope).length, 0);
-    assert.equal(f.store.state(f.scope).summary, "");
-    f.store.saveSettings(f.scope, { ...f.settings, useMemories: false });
+    const record = f.store.records.list(f.scope)[0];
+    f.store.records.setRetention(f.scope, record.path, true, null);
+    f.store.records.prune(f.scope, f.settings, Date.now() + 90 * 86_400_000);
+    assert.equal(f.store.records.list(f.scope).length, 1);
+    f.store.records.setRetention(
+        f.scope,
+        record.path,
+        false,
+        Date.now() + 5000,
+    );
+    f.store.records.prune(f.scope, f.settings, Date.now() + 6000);
+    assert.equal(f.store.records.list(f.scope).length, 0);
+    assert.equal(f.store.records.state(f.scope).summary, "");
+    f.store.scopes.saveSettings(f.scope, { ...f.settings, useMemories: false });
     assert.throws(
         () => new MemoryReader(f.store, f.scope).list({}),
         /disabled/,
@@ -520,8 +546,8 @@ async function agedMemories(t, { isSecondInSummary = true } = {}) {
         sources: [{ ...f.source, id: "session-2", fingerprint: "second" }],
     });
     const byId = (id) =>
-        f.store
-            .records(f.scope, start)
+        f.store.records
+            .list(f.scope, start)
             .find((record) => record.source.id === id);
     const consolidate = (model) =>
         createStages({
@@ -539,17 +565,21 @@ async function agedMemories(t, { isSecondInSummary = true } = {}) {
         second: byId("session-2"),
         consolidate,
         paths: (nowMs) =>
-            f.store.records(f.scope, nowMs).map((record) => record.path),
+            f.store.records.list(f.scope, nowMs).map((record) => record.path),
     };
 }
 test("an unused memory the summary draws on leaves it at the next consolidation, then storage; a failed consolidation keeps it", async (t) => {
     const f = await agedMemories(t);
-    const summary = f.store.state(f.scope).summary;
+    const summary = f.store.records.state(f.scope).summary;
     assert.ok(
         summary.includes(f.first.path) && summary.includes(f.second.path),
     );
-    f.store.prune(f.scope, f.settings, f.later);
-    assert.equal(f.store.state(f.scope).summary, summary, "not cleared");
+    f.store.records.prune(f.scope, f.settings, f.later);
+    assert.equal(
+        f.store.records.state(f.scope).summary,
+        summary,
+        "not cleared",
+    );
     assert.deepEqual(
         f.paths(f.later).sort(),
         [f.first.path, f.second.path].sort(),
@@ -570,38 +600,40 @@ test("an unused memory the summary draws on leaves it at the next consolidation,
         },
     });
     assert.equal(failed.failed, true);
-    assert.equal(f.store.state(f.scope).summary, summary);
+    assert.equal(f.store.records.state(f.scope).summary, summary);
     assert.ok(f.paths(f.later).includes(f.first.path), "kept after a failure");
-    assert.equal(f.store.isForgotten(f.scope, "session-1"), false);
+    assert.equal(f.store.exclusions.isForgotten(f.scope, "session-1"), false);
 
     assert.equal((await f.consolidate(f.model)).consolidated, true);
     const request = JSON.parse(f.calls.at(-1).input);
     assert.equal(request.previous_memory_summary, summary);
     assert.deepEqual(request.changes.removed, [f.first.path]);
     assert.deepEqual(f.paths(f.later), [f.second.path]);
-    assert.equal(f.store.isForgotten(f.scope, "session-1"), true);
-    assert.ok(!f.store.state(f.scope).summary.includes(f.first.path));
-    assert.ok(f.store.state(f.scope).summary.includes(f.second.path));
+    assert.equal(f.store.exclusions.isForgotten(f.scope, "session-1"), true);
+    assert.ok(!f.store.records.state(f.scope).summary.includes(f.first.path));
+    assert.ok(f.store.records.state(f.scope).summary.includes(f.second.path));
     assert.deepEqual(
-        await readdir(join(f.store.artifactRoot(f.scope), "rollout_summaries")),
+        await readdir(
+            join(f.store.artifacts.root(f.scope), "rollout_summaries"),
+        ),
         [f.second.path.slice("rollout_summaries/".length)],
     );
 });
 test("an unused memory the summary does not draw on is deleted at once without clearing the summary; forgetting still clears it", async (t) => {
     const f = await agedMemories(t, { isSecondInSummary: false });
-    const summary = f.store.state(f.scope).summary;
+    const summary = f.store.records.state(f.scope).summary;
     assert.ok(!summary.includes(f.second.path));
-    f.store.prune(f.scope, f.settings, f.later);
-    assert.equal(f.store.state(f.scope).summary, summary);
+    f.store.records.prune(f.scope, f.settings, f.later);
+    assert.equal(f.store.records.state(f.scope).summary, summary);
     assert.deepEqual(f.paths(f.later), [f.first.path]);
-    assert.equal(f.store.isForgotten(f.scope, "session-2"), true);
-    f.store.revise(f.scope, f.first.path, null, f.later);
-    assert.equal(f.store.state(f.scope).summary, "");
+    assert.equal(f.store.exclusions.isForgotten(f.scope, "session-2"), true);
+    f.store.records.revise(f.scope, f.first.path, null, f.later);
+    assert.equal(f.store.records.state(f.scope).summary, "");
 });
 test("an unused memory used again before the summary drops it stays", async (t) => {
     const f = await agedMemories(t);
-    f.store.prune(f.scope, f.settings, f.later);
-    f.store.markUsed(f.scope, [f.first.path], f.later);
+    f.store.records.prune(f.scope, f.settings, f.later);
+    f.store.records.markUsed(f.scope, [f.first.path], f.later);
     const input = JSON.parse(
         consolidationInput(f.store, f.scope, f.settings, f.later).text,
     );
@@ -609,12 +641,12 @@ test("an unused memory used again before the summary drops it stays", async (t) 
     const calls = f.calls.length;
     assert.equal((await f.consolidate(f.model)).consolidated, false);
     assert.equal(f.calls.length, calls, "the summary needs no update");
-    f.store.prune(f.scope, f.settings, f.later + DAY);
+    f.store.records.prune(f.scope, f.settings, f.later + DAY);
     assert.ok(f.paths(f.later + DAY).includes(f.first.path));
 });
 test("a summary whose memories do not fit in one request builds on itself, newest conversation first, until it reflects them all", async (t) => {
     const f = await fixture(t);
-    const settings = f.store.saveSettings(f.scope, {
+    const settings = f.store.scopes.saveSettings(f.scope, {
         ...f.settings,
         maxInputBytes: 64 * 1024,
         maxRolloutsPerRun: 32,
@@ -668,8 +700,8 @@ test("a summary whose memories do not fit in one request builds on itself, newes
     assert.equal(result.consolidated, true);
     assert.equal(result.failed, 0);
     assert.ok(calls.length >= 2, `${calls.length} requests`);
-    const byTime = f.store
-        .records(f.scope)
+    const byTime = f.store.records
+        .list(f.scope)
         .sort((a, b) => b.source.updatedAtMs - a.source.updatedAtMs)
         .map((record) => record.path);
     const supplied = calls.map((call) =>
@@ -695,7 +727,7 @@ test("a summary whose memories do not fit in one request builds on itself, newes
         [...supplied[0]].sort(),
         "a later request keeps what the earlier ones reflected",
     );
-    const state = f.store.state(f.scope);
+    const state = f.store.records.state(f.scope);
     assert.deepEqual(Object.keys(state.inputs).sort(), [...byTime].sort());
     for (const path of byTime) assert.ok(state.summary.includes(path), path);
     const stages = (value) =>
@@ -714,22 +746,27 @@ test("a summary whose memories do not fit in one request builds on itself, newes
     assert.equal(calls.length, count, "the summary needs no update");
 
     // Leaving one memory out sends no document; the summary stands for the rest.
-    const fewer = f.store.saveSettings(f.scope, { ...settings, maxSources: 7 });
+    const fewer = f.store.scopes.saveSettings(f.scope, {
+        ...settings,
+        maxSources: 7,
+    });
     assert.equal((await stages(fewer).consolidate(true)).consolidated, true);
     const dropped = calls.at(-1);
     assert.deepEqual(dropped.documents, []);
     assert.equal(dropped.changes.removed.length, 1);
     assert.equal(dropped.changes.retained.length, 7);
     assert.ok(
-        !f.store.state(f.scope).summary.includes(dropped.changes.removed[0]),
+        !f.store.records
+            .state(f.scope)
+            .summary.includes(dropped.changes.removed[0]),
     );
 
     // Forgetting a memory clears the summary, so every other one is sent again.
-    f.store.revise(f.scope, dropped.changes.retained[0], null);
-    assert.equal(f.store.state(f.scope).summary, "");
+    f.store.records.revise(f.scope, dropped.changes.retained[0], null);
+    assert.equal(f.store.records.state(f.scope).summary, "");
     const cleared = calls.length;
     assert.equal((await stages(fewer).consolidate(true)).consolidated, true);
-    const rest = f.store.records(f.scope).map((record) => record.path);
+    const rest = f.store.records.list(f.scope).map((record) => record.path);
     assert.equal(rest.length, 7);
     assert.deepEqual(
         calls
@@ -740,10 +777,10 @@ test("a summary whose memories do not fit in one request builds on itself, newes
     );
     assert.ok(calls.length - cleared >= 2, "still more than one request");
     for (const path of rest)
-        assert.ok(f.store.state(f.scope).summary.includes(path), path);
+        assert.ok(f.store.records.state(f.scope).summary.includes(path), path);
 
     // A settings change during a later request leaves the summary partly updated.
-    f.store.revise(f.scope, rest[0], null);
+    f.store.records.revise(f.scope, rest[0], null);
     let requests = 0;
     const interrupted = await createStages({
         store: f.store,
@@ -751,7 +788,8 @@ test("a summary whose memories do not fit in one request builds on itself, newes
         settings: fewer,
         model: {
             async complete(request) {
-                if (++requests === 2) f.store.saveSettings(f.scope, fewer);
+                if (++requests === 2)
+                    f.store.scopes.saveSettings(f.scope, fewer);
                 return model.complete(request);
             },
         },
@@ -1030,8 +1068,8 @@ test("configured per-model reasoning survives persistence, pipeline selection an
         extractModel: { ...f.settings.extractModel, reasoning: "medium" },
         consolidateModel: { ...f.settings.consolidateModel, reasoning: "high" },
     });
-    f.store.saveSettings(f.scope, settings);
-    await f.run({ settings: f.store.getSettings(f.scope) });
+    f.store.scopes.saveSettings(f.scope, settings);
+    await f.run({ settings: f.store.scopes.getSettings(f.scope) });
     assert.deepEqual(
         f.calls.map((call) => call.model.reasoning),
         ["medium", "high"],
@@ -1153,15 +1191,21 @@ test("exact escaped budgets and storage truncation retain endpoints without corr
     }
     const f = await fixture(t);
     const summary = `INITIAL_SCOPE\n${"old detail ".repeat(1500)}\nLATEST_APPROVAL`;
-    const lease = f.store.claim(
+    const lease = f.store.jobs.claim(
         f.scope,
         "large",
         "large",
         Date.now(),
         f.settings,
     );
-    f.store.completeExtraction(lease, f.source, summary, "large", Date.now());
-    const record = f.store.records(f.scope)[0];
+    f.store.completion.completeExtraction(
+        lease,
+        f.source,
+        summary,
+        "large",
+        Date.now(),
+    );
+    const record = f.store.records.list(f.scope)[0];
     assert.match(record.body, /INITIAL_SCOPE/);
     assert.match(record.body, /LATEST_APPROVAL/);
     assert.ok(record.truncatedBytes > 0);
@@ -1225,7 +1269,7 @@ test("native credential resolution is authoritative and cached sources do not re
 test("timeout is a failed sent request, not a free retry or caller cancellation", async (t) => {
     const f = await fixture(t);
     const settings = { ...f.settings, timeoutMs: 1000 };
-    f.store.saveSettings(f.scope, settings);
+    f.store.scopes.saveSettings(f.scope, settings);
     const controller = new AbortController();
     const keepAlive = setTimeout(() => {}, 2000);
     try {
@@ -1248,7 +1292,7 @@ test("timeout is a failed sent request, not a free retry or caller cancellation"
 test("citations require the actual read ranges and matching source IDs; stale reads are invalid", async (t) => {
     const f = await fixture(t);
     await f.run();
-    const record = f.store.records(f.scope)[0],
+    const record = f.store.records.list(f.scope)[0],
         reader = new MemoryReader(f.store, f.scope);
     const citation = (id, start = 1, end = 3) =>
         "<oai-mem-citation>\n<citation_entries>\n" +
@@ -1263,13 +1307,13 @@ test("citations require the actual read ranges and matching source IDs; stale re
     reader.read({ path: record.path, max_lines: 3 });
     reader.recordCitations(citation("example-id"));
     assert.equal(reader.evidence().citations.invalid, 1);
-    assert.equal(f.store.records(f.scope)[0].usageCount, 0);
+    assert.equal(f.store.records.list(f.scope)[0].usageCount, 0);
     reader.recordCitations(citation(f.source.id, 1, 8));
     assert.equal(reader.evidence().citations.invalid, 1);
     reader.recordCitations(citation(f.source.id));
     assert.equal(reader.evidence().citations.valid, 1);
-    assert.equal(f.store.records(f.scope)[0].usageCount, 1);
-    f.store.revise(f.scope, record.path, null);
+    assert.equal(f.store.records.list(f.scope)[0].usageCount, 1);
+    f.store.records.revise(f.scope, record.path, null);
     reader.recordCitations(citation(f.source.id));
     assert.equal(reader.evidence().citations.invalid, 1);
 });
@@ -1281,7 +1325,7 @@ test("an ID shown in the injected summary counts as use; IDs it did not show, in
         sources: [{ ...f.source, id: "session-2", fingerprint: "second" }],
     });
     const otherScope = workspaceScope(join(f.dir, "other"));
-    f.store.saveSettings(otherScope, f.settings);
+    f.store.scopes.saveSettings(otherScope, f.settings);
     await runPipeline({
         store: f.store,
         scope: otherScope,
@@ -1291,7 +1335,7 @@ test("an ID shown in the injected summary counts as use; IDs it did not show, in
         signal: new AbortController().signal,
     });
     const record = (id) =>
-        f.store.records(f.scope).find((item) => item.source.id === id);
+        f.store.records.list(f.scope).find((item) => item.source.id === id);
     const reader = new MemoryReader(f.store, f.scope);
     const injection = buildInjection(f.store, f.scope, f.settings);
     assert.match(injection, /thread_id=session-1/);
@@ -1383,7 +1427,7 @@ test("consolidation rejects forged thread IDs and generated identifiers not in i
 });
 test("sessions sharing a summary that takes several requests continue each other's work and never repeat a request", async (t) => {
     const f = await fixture(t);
-    const settings = f.store.saveSettings(f.scope, {
+    const settings = f.store.scopes.saveSettings(f.scope, {
         ...f.settings,
         maxInputBytes: 64 * 1024,
         maxRolloutsPerRun: 32,
@@ -1451,10 +1495,14 @@ test("sessions sharing a summary that takes several requests continue each other
             model: value,
             signal: signal ?? new AbortController().signal,
         });
-    const paths = () => f.store.records(f.scope).map((record) => record.path);
+    const paths = () =>
+        f.store.records.list(f.scope).map((record) => record.path);
     const isComplete = () =>
-        Object.keys(f.store.state(f.scope).inputs).length === paths().length &&
-        paths().every((path) => f.store.state(f.scope).summary.includes(path));
+        Object.keys(f.store.records.state(f.scope).inputs).length ===
+            paths().length &&
+        paths().every((path) =>
+            f.store.records.state(f.scope).summary.includes(path),
+        );
 
     // One session closes during its second request; another continues from what it left.
     const closing = new AbortController();
@@ -1488,7 +1536,7 @@ test("sessions sharing a summary that takes several requests continue each other
     assert.ok(isComplete());
 
     // Two sessions at once: each request is made once, and together they reflect every memory.
-    f.store.revise(f.scope, paths()[0], null);
+    f.store.records.revise(f.scope, paths()[0], null);
     const before = requests.length;
     const results = await Promise.all([
         stages(f.store).consolidate(true),
@@ -1551,12 +1599,12 @@ test("the grounding check takes a path joined from a folder and a file name the 
 test("invalidated summaries retain current notes and record discovery without bypassing caller cooldown", async (t) => {
     const f = await fixture(t);
     await f.run();
-    const first = f.store.addNote(
+    const first = f.store.records.addNote(
         f.scope,
         `CURRENT_CORRECTION ${"fact ".repeat(350)}`,
     );
     await f.run({ sources: [], force: true });
-    f.store.addNote(f.scope, "LATEST_NOTE");
+    f.store.records.addNote(f.scope, "LATEST_NOTE");
     const calls = f.calls.length;
     await f.run({ sources: [] });
     assert.equal(f.calls.length, calls, "explicit cooldown remains respected");
@@ -1574,7 +1622,7 @@ test("invalidated summaries retain current notes and record discovery without by
         buildInjection(f.store, f.scope, f.settings),
         /CURRENT_CORRECTION/,
     );
-    f.store.revise(f.scope, first.path, null);
+    f.store.records.revise(f.scope, first.path, null);
     assert.doesNotMatch(
         buildInjection(f.store, f.scope, f.settings),
         /CURRENT_CORRECTION/,

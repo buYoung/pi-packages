@@ -8,13 +8,10 @@ import {
 import { createStages, needsExtraction, piMemoryModel } from "./pipeline.js";
 import { safeError } from "./safety.js";
 import type { ScannedFile } from "./sources.js";
-import {
-    ACTIVITY_TTL_MS,
-    type JobLease,
-    type MemoryStore,
-    type RolloutSource,
-    sourceSessionId,
-} from "./store.js";
+import { ACTIVITY_TTL_MS } from "./store/activity.js";
+import type { JobLease } from "./store/jobs.js";
+import { type RolloutSource, sourceSessionId } from "./store/memory-record.js";
+import type { MemoryStore } from "./store/memory-store.js";
 
 /** Sessions that become memory at once in one scope, as in Codex's extraction concurrency. */
 export const WORKER_LIMIT = 8;
@@ -135,7 +132,7 @@ export class MemoryCoordinator {
         if (this.#host.signal.aborted) return Promise.resolve();
         const nowMs = this.#host.now();
         try {
-            const settings = store.getSettings(scope);
+            const settings = store.scopes.getSettings(scope);
             if (!isMemoryEnabled(settings)) {
                 // Turning memory on again is a settings change, not a sleep.
                 this.#settingsKey = "";
@@ -149,7 +146,7 @@ export class MemoryCoordinator {
                 nowMs,
                 this.#hasSlept(nowMs),
             );
-            if (!store.lead(scope, this.#host.owner, nowMs)) {
+            if (!store.activity.lead(scope, this.#host.owner, nowMs)) {
                 if (this.#isLeader) {
                     this.#isLeader = false;
                     this.#endTerm();
@@ -195,7 +192,7 @@ export class MemoryCoordinator {
         const { store, scope } = this.#host;
         if (this.#isManual)
             throw new MemoryUserError("Memories are already being created.");
-        const settings = store.getSettings(scope);
+        const settings = store.scopes.getSettings(scope);
         if (!isMemoryEnabled(settings))
             throw new MemoryUserError("Turn memory on in /codex-memory first.");
         const nowMs = this.#host.now();
@@ -238,7 +235,7 @@ export class MemoryCoordinator {
     }
     #pollIntervalMs(): number {
         try {
-            return this.#host.store.getSettings(this.#host.scope)
+            return this.#host.store.scopes.getSettings(this.#host.scope)
                 .pollIntervalMs;
         } catch {
             return 0;
@@ -265,7 +262,7 @@ export class MemoryCoordinator {
         hasSlept: boolean,
     ): string {
         const { store, scope } = this.#host;
-        const changedAtMs = store.epochChangedAt(scope);
+        const changedAtMs = store.scopes.epochChangedAt(scope);
         const snapshot = JSON.stringify(settings);
         // Edits and forgetting change the epoch too, but not heartbeats, so they are not in the key.
         const key = `${changedAtMs}:${snapshot}`;
@@ -301,7 +298,7 @@ export class MemoryCoordinator {
             this.#endTerm();
         if (!this.#isLeader) return;
         this.#isLeader = false;
-        this.#host.store.releaseLead(this.#host.owner);
+        this.#host.store.activity.releaseLead(this.#host.owner);
     }
     #setTickError(error: string | undefined): void {
         if (this.#tickError === error) return;
@@ -398,11 +395,11 @@ export class MemoryCoordinator {
         const { store, scope } = this.#host;
         const id = sessionIdOf(path);
         const succeededAt = id
-            ? store.succeededAt(scope, `extract:${id}`)
+            ? store.jobs.succeededAt(scope, `extract:${id}`)
             : undefined;
         if (succeededAt !== undefined && mtimeMs <= succeededAt) return false;
         return !(
-            isScheduled && store.isScanned(scope, path, sizeBytes, mtimeMs)
+            isScheduled && store.jobs.isScanned(scope, path, sizeBytes, mtimeMs)
         );
     }
     async #dispatch(
@@ -442,9 +439,9 @@ export class MemoryCoordinator {
             if (
                 this.#workers.has(source.id) ||
                 manual?.claimed.has(source.id) ||
-                store.isSessionOpen(sourceSessionId(source), now()) ||
+                store.activity.isSessionOpen(sourceSessionId(source), now()) ||
                 !needsExtraction(store, scope, source, now()) ||
-                !store.isClaimable(
+                !store.jobs.isClaimable(
                     scope,
                     key,
                     source.fingerprint,
@@ -470,8 +467,9 @@ export class MemoryCoordinator {
             )
                 return "blocked";
             // The session may have reopened while the model was checked.
-            if (store.isSessionOpen(sourceSessionId(source), now())) continue;
-            const lease = store.claim(
+            if (store.activity.isSessionOpen(sourceSessionId(source), now()))
+                continue;
+            const lease = store.jobs.claim(
                 scope,
                 key,
                 source.fingerprint,
@@ -491,8 +489,8 @@ export class MemoryCoordinator {
                 if (
                     file.sources.every(
                         (source) =>
-                            store.isSourceExcluded(scope, source) ||
-                            store.isSettled(
+                            store.exclusions.isSourceExcluded(scope, source) ||
+                            store.jobs.isSettled(
                                 scope,
                                 `extract:${source.id}`,
                                 source.fingerprint,
@@ -500,7 +498,7 @@ export class MemoryCoordinator {
                             ),
                     )
                 )
-                    store.markScanned(
+                    store.jobs.markScanned(
                         scope,
                         file.path,
                         file.sizeBytes,
@@ -537,7 +535,7 @@ export class MemoryCoordinator {
                     now: () => this.#host.now(),
                 });
             } catch (error) {
-                store.fail(lease, this.#host.now(), 0, true, "superseded");
+                store.jobs.fail(lease, this.#host.now(), 0, true, "superseded");
                 throw error;
             }
             const outcome = await stages.extract(source, lease);
@@ -564,7 +562,7 @@ export class MemoryCoordinator {
         force: boolean,
     ): Promise<{ failed: boolean }> {
         const { store, scope } = this.#host;
-        const state = store.state(scope);
+        const state = store.records.state(scope);
         if (
             !force &&
             state.consolidatedAtMs &&

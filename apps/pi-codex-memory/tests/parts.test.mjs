@@ -23,7 +23,7 @@ import {
     readSource,
     readSources,
 } from "../dist/sources.js";
-import { MemoryStore } from "../dist/store.js";
+import { MemoryStore } from "../dist/store/memory-store.js";
 
 const maxBytes = 256 * 1024 - 8192;
 const signal = () => new AbortController().signal;
@@ -276,7 +276,7 @@ test("closing the latest part replaces its memory; forgetting a part excludes th
         scope = workspaceScope(f.cwd),
         requests = [];
     t.after(() => store.close());
-    store.saveSettings(scope, settings);
+    store.scopes.saveSettings(scope, settings);
     const run = (sources) =>
         runPipeline({
             store,
@@ -291,7 +291,7 @@ test("closing the latest part replaces its memory; forgetting a part excludes th
     s.reply("Noted.");
     assert.equal((await run(currentSources(s.manager, maxBytes))).extracted, 1);
     assert.deepEqual(
-        store.records(scope).map((record) => record.id),
+        store.records.list(scope).map((record) => record.id),
         [s.manager.getSessionId()],
     );
 
@@ -301,7 +301,7 @@ test("closing the latest part replaces its memory; forgetting a part excludes th
     const parts = currentSources(s.manager, maxBytes);
     assert.equal(parts.length, 2);
     assert.equal((await run(parts)).extracted, 2);
-    const records = store.records(scope);
+    const records = store.records.list(scope);
     assert.deepEqual(
         records.map((record) => record.id).sort(),
         parts.map((source) => source.id).sort(),
@@ -311,10 +311,10 @@ test("closing the latest part replaces its memory; forgetting a part excludes th
     assert.match(first.body, /DECISION_FIRST/);
     assert.doesNotMatch(first.body, /DECISION_SECOND/);
     assert.match(
-        store.document(first),
+        store.artifacts.document(first),
         new RegExp(`^thread_id: ${s.manager.getSessionId()}\\n`),
     );
-    assert.match(store.document(first), /\nconversation_part: 1\n/);
+    assert.match(store.artifacts.document(first), /\nconversation_part: 1\n/);
     const envelope = JSON.parse(
         requests.find((request) => request.input.includes("DECISION_SECOND"))
             .input,
@@ -325,22 +325,22 @@ test("closing the latest part replaces its memory; forgetting a part excludes th
         { number: 2, is_latest: true, warning: undefined },
     );
 
-    store.setRetention(scope, first.path, false, Date.now() + 1000);
-    store.prune(scope, settings, Date.now() + 2000);
-    assert.equal(store.isSourceExcluded(scope, parts[1]), true);
+    store.records.setRetention(scope, first.path, false, Date.now() + 1000);
+    store.records.prune(scope, settings, Date.now() + 2000);
+    assert.equal(store.exclusions.isSourceExcluded(scope, parts[1]), true);
     assert.equal(
-        store.isSourceExcluded(scope, parts[0]),
+        store.exclusions.isSourceExcluded(scope, parts[0]),
         false,
         "an expired part does not stop the rest of its session",
     );
-    const latest = store
-        .records(scope)
+    const latest = store.records
+        .list(scope)
         .find((record) => record.id === parts[0].id);
-    store.revise(scope, latest.path, null);
+    store.records.revise(scope, latest.path, null);
     s.user("DECISION_AFTER_FORGET");
     const later = currentSources(s.manager, maxBytes);
     assert.equal(
-        store.isSourceExcluded(scope, later[0]),
+        store.exclusions.isSourceExcluded(scope, later[0]),
         true,
         "forgetting excludes the conversation",
     );

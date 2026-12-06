@@ -8,7 +8,7 @@ import {
 } from "./menus.js";
 import type { MemoryRuntime } from "./runtime.js";
 import { truncateBytes } from "./safety.js";
-import type { MemoryRecord } from "./store.js";
+import type { MemoryRecord } from "./store/memory-record.js";
 
 /** Memory titles get up to 60 columns before the kind and date. */
 const MEMORY_LAYOUT = { minPrimaryColumnWidth: 12, maxPrimaryColumnWidth: 64 };
@@ -18,7 +18,7 @@ export function savedMemoriesRow(runtime: MemoryRuntime): SettingRow {
     return {
         id: "memories",
         label: "Saved memories",
-        value: String(runtime.store.records(runtime.scope).length),
+        value: String(runtime.store.records.list(runtime.scope).length),
         description:
             "Search, view, edit or forget saved memories. Does not call a model.",
         options: () => memoryList(runtime),
@@ -76,7 +76,7 @@ export async function browseMemories(
     }
 }
 function memoryOptions(runtime: MemoryRuntime): Option[] {
-    const records = runtime.store.records(runtime.scope);
+    const records = runtime.store.records.list(runtime.scope);
     if (!records.length)
         return [
             {
@@ -98,8 +98,8 @@ async function editRecord(
     ctx: ExtensionContext,
     path: string,
 ): Promise<string | undefined> {
-    const record = runtime.store
-        .records(runtime.scope)
+    const record = runtime.store.records
+        .list(runtime.scope)
         .find((item) => item.path === path);
     if (!record) return undefined;
     const action = await pickOption(ctx, recordTitle(record), record.path, [
@@ -122,7 +122,7 @@ async function editRecord(
     if (action === "view")
         await ctx.ui.editor(
             `${record.path} (read-only, changes are not saved)`,
-            runtime.store.document(record),
+            runtime.store.artifacts.document(record),
         );
     else if (action === "edit") {
         const body = await ctx.ui.editor(`Edit ${record.path}`, record.body);
@@ -136,7 +136,11 @@ async function editRecord(
             return path;
         await runtime.cancel();
         // An edited memory becomes a note with its own path.
-        const notePath = runtime.store.revise(runtime.scope, record.path, body);
+        const notePath = runtime.store.records.revise(
+            runtime.scope,
+            record.path,
+            body,
+        );
         ctx.ui.notify("Memory updated.", "info");
         return notePath;
     } else if (action === "forget") {
@@ -150,7 +154,7 @@ async function editRecord(
         const order = memoryOptions(runtime).map((option) => option.value);
         const index = order.indexOf(path);
         await runtime.cancel();
-        runtime.store.revise(runtime.scope, record.path, null);
+        runtime.store.records.revise(runtime.scope, record.path, null);
         ctx.ui.notify("Memory forgotten.", "info");
         return order[index + 1] ?? order[index - 1];
     }

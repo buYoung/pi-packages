@@ -24,7 +24,8 @@ import {
     scanSources,
     sourceScope,
 } from "./sources.js";
-import { MemoryStore, sourceSessionId } from "./store.js";
+import { sourceSessionId } from "./store/memory-record.js";
+import { MemoryStore } from "./store/memory-store.js";
 
 const JOBS_FAILED =
     "Some memory jobs failed. Open /codex-memory-settings and choose Show what failed.";
@@ -76,8 +77,8 @@ export class MemoryRuntime {
         this.sessionId = ctx.sessionManager.getSessionId();
         this.store = new MemoryStore(join(agentDir, "pi-codex-memory"));
         this.repository = findRepository(this.cwd);
-        if (this.repository) this.store.registerRepository(this.repository);
-        this.scope = this.store.scopeFor(this.cwd);
+        if (this.repository) this.store.repositories.register(this.repository);
+        this.scope = this.store.scopes.scopeFor(this.cwd);
         this.access = new RepositoryAccess(
             this.store,
             this.scope,
@@ -104,7 +105,7 @@ export class MemoryRuntime {
         this.ctx = ctx;
     }
     settings(): MemorySettings {
-        return this.store.getSettings(this.scope);
+        return this.store.scopes.getSettings(this.scope);
     }
     get signal(): AbortSignal {
         return this.lifetime.signal;
@@ -121,7 +122,7 @@ export class MemoryRuntime {
         if (this.lastError) return this.lastError;
         if (this.coordinator.error) return this.coordinator.error;
         const settings = this.settings();
-        return this.store.hasRecentFailure(
+        return this.store.jobs.hasRecentFailure(
             this.scope,
             this.now() - settings.maxRolloutAgeDays * 86_400_000,
         )
@@ -130,7 +131,7 @@ export class MemoryRuntime {
     }
     /** What memory jobs in this scope are doing now, in any Pi session, for the status bar. */
     activityText(): string | undefined {
-        const { extractions, isConsolidating } = this.store.runningJobs(
+        const { extractions, isConsolidating } = this.store.jobs.runningJobs(
             this.scope,
             this.now(),
         );
@@ -164,11 +165,11 @@ export class MemoryRuntime {
         )
             return;
         if (this.repository)
-            this.store.registerSessionDirectory(
+            this.store.repositories.registerSessionDirectory(
                 this.repository.scope,
                 this.ctx.sessionManager.getSessionDir(),
             );
-        this.store.prune(this.scope, this.settings(), this.now());
+        this.store.records.prune(this.scope, this.settings(), this.now());
         this.heartbeat();
         this.schedule();
     }
@@ -180,18 +181,20 @@ export class MemoryRuntime {
     private heartbeat(): void {
         if (
             isMemoryEnabled(
-                this.store.getSettings(this.store.scopeFor(this.cwd)),
+                this.store.scopes.getSettings(
+                    this.store.scopes.scopeFor(this.cwd),
+                ),
             ) ||
-            isMemoryEnabled(this.store.getSettings("global"))
+            isMemoryEnabled(this.store.scopes.getSettings("global"))
         )
-            this.store.activity(
+            this.store.activity.heartbeat(
                 this.scope,
                 this.sessionId,
                 this.owner,
                 this.isBusy || !this.ctx.isIdle(),
                 this.now(),
             );
-        else this.store.releaseActivity(this.owner);
+        else this.store.activity.releaseHeartbeat(this.owner);
     }
     /**
      * One heartbeat: retention cleanup, the open-session mark and the coordinator. The timer runs
@@ -200,8 +203,8 @@ export class MemoryRuntime {
     tick(): Promise<void> {
         if (this.lifetime.signal.aborted) return Promise.resolve();
         try {
-            this.store.prune(this.scope, this.settings(), this.now());
-            this.store.purgeExpired(this.now());
+            this.store.records.prune(this.scope, this.settings(), this.now());
+            this.store.activity.purgeExpired(this.now());
             this.heartbeat();
             if (this.lastError) this.setFailure(undefined);
         } catch (error) {
@@ -253,13 +256,13 @@ export class MemoryRuntime {
             nowMs: this.now(),
             allowUnmarked,
             sessionDirectories: this.repository
-                ? this.store.repository(this.repository.scope)
+                ? this.store.repositories.get(this.repository.scope)
                       ?.sessionDirectories
                 : undefined,
             isCwdExcluded:
                 this.scope === "global"
                     ? undefined
-                    : (cwd) => this.store.selectsGlobal(cwd),
+                    : (cwd) => this.store.scopes.selectsGlobal(cwd),
             ...options,
             cache: this.sources,
         });
@@ -269,7 +272,10 @@ export class MemoryRuntime {
     }
     /** False once disposed or once this folder resolves to another memory scope; open menus close. */
     hasCurrentScope(): boolean {
-        return this.isActive() && this.store.scopeFor(this.cwd) === this.scope;
+        return (
+            this.isActive() &&
+            this.store.scopes.scopeFor(this.cwd) === this.scope
+        );
     }
     setManaging(value: boolean): void {
         this.isManaging = value;
@@ -294,18 +300,23 @@ export class MemoryRuntime {
         this.injectedBytes = 0;
         this.recallMarker = undefined;
         this.snapshot = buildInjection(this.store, this.scope, this.settings());
-        this.snapshotGeneration = this.store.state(this.scope).generation;
+        this.snapshotGeneration = this.store.records.state(
+            this.scope,
+        ).generation;
     }
     injection(): string {
         const settings = this.settings();
         if (!settings.useMemories || !settings.injectSummary) return "";
-        this.store.prune(this.scope, settings, this.now());
+        this.store.records.prune(this.scope, settings, this.now());
         // Corrections, forgetting, scope/config changes and expiry invalidate even an active turn.
         if (
-            this.snapshotGeneration !== this.store.state(this.scope).generation
+            this.snapshotGeneration !==
+            this.store.records.state(this.scope).generation
         ) {
             this.snapshot = buildInjection(this.store, this.scope, settings);
-            this.snapshotGeneration = this.store.state(this.scope).generation;
+            this.snapshotGeneration = this.store.records.state(
+                this.scope,
+            ).generation;
         }
         return this.snapshot;
     }
@@ -431,13 +442,13 @@ export class MemoryRuntime {
     }
     async saveSettings(settings: MemorySettings): Promise<void> {
         await this.cancel();
-        this.store.saveSettings(this.scope, settings, this.now());
+        this.store.scopes.saveSettings(this.scope, settings, this.now());
         this.heartbeat();
         this.prepareInjection();
         this.changed();
     }
     status(): object {
-        const legacy = this.store.legacyMemories(this.cwd);
+        const legacy = this.store.legacy.memories(this.cwd);
         return {
             ...this.store.status(this.scope),
             repository: this.repository
@@ -471,7 +482,7 @@ export class MemoryRuntime {
         try {
             // Every job settles before storage closes, so none writes to a closed database.
             await Promise.all([this.cancelCurrent(), this.coordinator.close()]);
-            this.store.releaseActivity(this.owner);
+            this.store.activity.releaseHeartbeat(this.owner);
         } finally {
             this.store.close();
         }

@@ -42,7 +42,7 @@ export default function codexMemory(
             runtime &&
             (runtime.sessionId !== ctx.sessionManager.getSessionId() ||
                 runtime.cwd !== canonicalCwd(ctx.cwd) ||
-                runtime.scope !== runtime.store.scopeFor(ctx.cwd))
+                runtime.scope !== runtime.store.scopes.scopeFor(ctx.cwd))
         ) {
             await runtime.dispose();
             runtime = undefined;
@@ -256,7 +256,7 @@ export default function codexMemory(
                     changeScope: async (mode) => {
                         const memory = options.runtime;
                         await memory.cancel();
-                        memory.store.selectScope(options.ctx.cwd, mode);
+                        memory.store.scopes.selectScope(options.ctx.cwd, mode);
                         await memory.dispose();
                         runtime = undefined;
                         const replacement = await get(options.ctx);
@@ -339,7 +339,7 @@ export default function codexMemory(
             signal,
         );
         signal?.throwIfAborted();
-        const registered = memory.store.repository(scope);
+        const registered = memory.store.repositories.get(scope);
         const exposure: MemoryExposure =
             scope === memory.scope ? "local" : "external";
         return {
@@ -594,7 +594,7 @@ export default function codexMemory(
             )
                 throw new Error("Memory note was not confirmed.");
             signal?.throwIfAborted();
-            const note = memory.store.addNote(
+            const note = memory.store.records.addNote(
                 memory.scope,
                 params.note,
                 Date.now(),

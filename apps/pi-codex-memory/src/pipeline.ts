@@ -22,14 +22,14 @@ import {
     fitJSONString,
 } from "./safety.js";
 import { isSourceUnchanged } from "./sources.js";
+import type { JobLease } from "./store/jobs.js";
 import {
     isUnused,
-    type JobLease,
     type MemoryRecord,
-    type MemoryStore,
     type RolloutSource,
     sourceSessionId,
-} from "./store.js";
+} from "./store/memory-record.js";
+import type { MemoryStore } from "./store/memory-store.js";
 
 const extractionPrompt = readFileSync(
     new URL("../assets/prompts/extract.md", import.meta.url),
@@ -262,10 +262,10 @@ export function consolidationInput(
     /** Added or changed memories left for a later request. */
     remaining: number;
 } {
-    const state = store.state(scope);
+    const state = store.records.state(scope);
     // An unused memory goes to `removed`, so the summary drops what only it supported.
-    const current = store
-        .records(scope, nowMs)
+    const current = store.records
+        .list(scope, nowMs)
         .filter((record) => !isUnused(record, settings, nowMs))
         .sort(
             (a, b) =>
@@ -277,7 +277,10 @@ export function consolidationInput(
         )
         .slice(0, settings.maxSources);
     const digests = new Map(
-        current.map((record) => [record.path, digest(store.document(record))]),
+        current.map((record) => [
+            record.path,
+            digest(store.artifacts.document(record)),
+        ]),
     );
     // A cleared summary reflects nothing, whatever it was built from.
     const before: Record<string, string> = state.summary ? state.inputs : {};
@@ -286,7 +289,7 @@ export function consolidationInput(
     const document = (record: MemoryRecord) => ({
         path: record.path,
         thread_id: record.source?.sessionId ?? record.source?.id ?? null,
-        content: store.document(record),
+        content: store.artifacts.document(record),
     });
     const size = (record: MemoryRecord) =>
         Buffer.byteLength(JSON.stringify(document(record))) + 2;
@@ -409,9 +412,13 @@ export function needsExtraction(
     nowMs: number,
 ): boolean {
     return (
-        !store.isSourceExcluded(scope, source) &&
-        !store.isBusy(scope, sourceSessionId(source), nowMs) &&
-        !store.hasCompleted(scope, `extract:${source.id}`, source.fingerprint)
+        !store.exclusions.isSourceExcluded(scope, source) &&
+        !store.activity.isBusy(scope, sourceSessionId(source), nowMs) &&
+        !store.jobs.hasCompleted(
+            scope,
+            `extract:${source.id}`,
+            source.fingerprint,
+        )
     );
 }
 /**
@@ -424,9 +431,10 @@ export function createStages(options: StageOptions) {
     const mask = createMemoryMasker();
     const checkGrounding = createMemoryGroundingGuard();
     const settingsSnapshot =
-        options.settingsSnapshot ?? JSON.stringify(store.getSettings(scope));
+        options.settingsSnapshot ??
+        JSON.stringify(store.scopes.getSettings(scope));
     const hasCurrentSettings = () =>
-        JSON.stringify(store.getSettings(scope)) === settingsSnapshot;
+        JSON.stringify(store.scopes.getSettings(scope)) === settingsSnapshot;
     if (!hasCurrentSettings()) throw new MemoryFailure("superseded");
     const checkSource =
         options.checkSource ??
@@ -454,7 +462,7 @@ export function createStages(options: StageOptions) {
             return true;
         } catch (error) {
             signal.throwIfAborted();
-            store.block(
+            store.jobs.block(
                 scope,
                 key,
                 fingerprint,
@@ -496,7 +504,7 @@ export function createStages(options: StageOptions) {
         );
         requestSignal.throwIfAborted();
         if (!hasCurrentSettings()) throw new MemoryFailure("superseded");
-        store.recordCall(lease, now(), source, options.isExplicit);
+        store.jobs.recordCall(lease, now(), source, options.isExplicit);
         try {
             const reply = await abortable(
                 model.complete({
@@ -510,11 +518,11 @@ export function createStages(options: StageOptions) {
                 requestSignal,
             );
             requestSignal.throwIfAborted();
-            store.recordUsage(scope, reply.usage, now());
+            store.jobs.recordUsage(scope, reply.usage, now());
             return { text: reply.text, input: maskedInput };
         } catch (error) {
             if (error instanceof MemoryFailure && error.usage)
-                store.recordUsage(scope, error.usage, now());
+                store.jobs.recordUsage(scope, error.usage, now());
             if (requestSignal.aborted && !signal.aborted)
                 throw new MemoryFailure("timeout");
             throw error;
@@ -574,9 +582,9 @@ export function createStages(options: StageOptions) {
             );
             signal.throwIfAborted();
             if (
-                store.isBusy(scope, sourceSessionId(source), now()) ||
+                store.activity.isBusy(scope, sourceSessionId(source), now()) ||
                 !(await checkSource(source, signal)) ||
-                !store.completeExtraction(
+                !store.completion.completeExtraction(
                     lease,
                     source,
                     output.rollout_summary,
@@ -585,7 +593,7 @@ export function createStages(options: StageOptions) {
                     reply.text.trim().startsWith("```"),
                 )
             ) {
-                store.fail(lease, now(), 0, true, "superseded");
+                store.jobs.fail(lease, now(), 0, true, "superseded");
                 return "skipped";
             }
             return "extracted";
@@ -593,7 +601,7 @@ export function createStages(options: StageOptions) {
             const code = memoryFailureCode(error),
                 isCancelled = isCancellation(error, signal),
                 isSuperseded = code === "superseded";
-            store.fail(
+            store.jobs.fail(
                 lease,
                 now(),
                 settings.retryDelayMs,
@@ -621,7 +629,7 @@ export function createStages(options: StageOptions) {
         const outcome = { consolidated: false, failed: false, skipped: false };
         for (let isFirst = true; ; isFirst = false) {
             const prepared = consolidationInput(store, scope, settings, now());
-            const state = store.state(scope);
+            const state = store.records.state(scope);
             if (
                 JSON.stringify(prepared.inputs) ===
                     JSON.stringify(state.inputs) &&
@@ -651,7 +659,7 @@ export function createStages(options: StageOptions) {
                 ))
             )
                 return { ...outcome, failed: true };
-            const lease = store.claim(
+            const lease = store.jobs.claim(
                 scope,
                 "consolidation",
                 fingerprint,
@@ -685,7 +693,7 @@ export function createStages(options: StageOptions) {
                     checkGrounding(reply.input, summary);
                 }
                 signal.throwIfAborted();
-                const published = store.completeConsolidation(
+                const published = store.completion.completeConsolidation(
                     lease,
                     prepared.revision,
                     prepared.inputs,
@@ -694,7 +702,7 @@ export function createStages(options: StageOptions) {
                     settings,
                 );
                 if (!published) {
-                    store.fail(lease, now(), 0, true, "superseded");
+                    store.jobs.fail(lease, now(), 0, true, "superseded");
                     // After earlier requests the summary is only partly updated.
                     return isFirst ? outcome : { ...outcome, skipped: true };
                 }
@@ -704,7 +712,7 @@ export function createStages(options: StageOptions) {
                 const code = memoryFailureCode(error),
                     isCancelled = isCancellation(error, signal),
                     isSuperseded = code === "superseded";
-                store.fail(
+                store.jobs.fail(
                     lease,
                     now(),
                     settings.retryDelayMs,
@@ -739,7 +747,7 @@ export async function runPipeline(
     };
     if (!settings.generateMemories) return result;
     const stages = createStages(options);
-    store.prune(scope, settings, now());
+    store.records.prune(scope, settings, now());
     let attempted = 0;
     for (const source of options.sources) {
         signal.throwIfAborted();
@@ -762,7 +770,7 @@ export async function runPipeline(
             result.failed++;
             continue;
         }
-        const lease = store.claim(
+        const lease = store.jobs.claim(
             scope,
             `extract:${source.id}`,
             source.fingerprint,

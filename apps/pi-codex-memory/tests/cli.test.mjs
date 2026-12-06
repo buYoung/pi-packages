@@ -9,7 +9,7 @@ import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { DEFAULT_SETTINGS } from "../dist/config.js";
 import { workspaceScope } from "../dist/safety.js";
 import { ORIGIN_ENTRY } from "../dist/sources.js";
-import { MemoryStore } from "../dist/store.js";
+import { MemoryStore } from "../dist/store/memory-store.js";
 
 const script = fileURLToPath(
     new URL("../scripts/create-memory.mjs", import.meta.url),
@@ -110,7 +110,7 @@ test("create-memory turns one session file into memory with its scope's settings
         });
     const store = new MemoryStore(join(agentDir, "pi-codex-memory"));
     t.after(() => store.close());
-    store.saveSettings(scope, {
+    store.scopes.saveSettings(scope, {
         // Memory stays off: the script runs anyway.
         ...DEFAULT_SETTINGS,
         extractModel: { provider: "memory-cli-fixture", id: "local" },
@@ -124,13 +124,13 @@ test("create-memory turns one session file into memory with its scope's settings
     );
     assert.match(created.stdout, /Part 1: extracted\./);
     assert.match(created.stdout, /Summary updated\./);
-    const records = store.records(scope);
+    const records = store.records.list(scope);
     assert.deepEqual(
         records.map((record) => record.id),
         [manager.getSessionId()],
     );
     assert.match(records[0].body, /release gate amber/);
-    assert.match(store.state(scope).summary, /release gate/);
+    assert.match(store.records.state(scope).summary, /release gate/);
     const again = run();
     assert.equal(again.status, 0, again.stderr);
     assert.match(

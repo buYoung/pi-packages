@@ -80,12 +80,12 @@ def save_settings(**changes):
     script = """
 const [{ MemoryStore }, { DEFAULT_SETTINGS }] = await Promise.all([import(process.argv[1]), import(process.argv[2])]);
 const store = new MemoryStore(process.argv[3]);
-const scope = store.scopeFor(process.argv[4]);
-store.saveSettings(scope, { ...DEFAULT_SETTINGS, ...store.getSettings(scope), ...JSON.parse(process.argv[5]) });
+const scope = store.scopes.scopeFor(process.argv[4]);
+store.scopes.saveSettings(scope, { ...DEFAULT_SETTINGS, ...store.scopes.getSettings(scope), ...JSON.parse(process.argv[5]) });
 store.close();
 """
     subprocess.run(
-        ["node", "--input-type=module", "-e", script, (PACKAGE / "dist/store.js").as_uri(), (PACKAGE / "dist/config.js").as_uri(), str(STORE), str(WORK), json.dumps(changes)],
+        ["node", "--input-type=module", "-e", script, (PACKAGE / "dist/store/memory-store.js").as_uri(), (PACKAGE / "dist/config.js").as_uri(), str(STORE), str(WORK), json.dumps(changes)],
         check=True,
     )
     note("settings", **{key: value for key, value in changes.items() if not key.endswith("Model")})

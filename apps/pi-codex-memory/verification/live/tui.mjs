@@ -15,7 +15,7 @@ import {
 import { DEFAULT_SETTINGS } from "../../dist/config.js";
 import memory from "../../dist/index.js";
 import { createMemoryMasker } from "../../dist/safety.js";
-import { MemoryStore } from "../../dist/store.js";
+import { MemoryStore } from "../../dist/store/memory-store.js";
 import { attachBudget } from "./budget.mjs";
 
 const root = resolve(process.argv[2]),
@@ -66,7 +66,11 @@ if (plan.packagePath) {
                     ? join(packageRoot, "node_modules/@buyong/pi-codex-memory")
                     : packageRoot;
             TargetMemoryStore = (
-                await import(pathToFileURL(join(memoryRoot, "dist/store.js")))
+                await import(
+                    pathToFileURL(
+                        join(memoryRoot, "dist/store/memory-store.js"),
+                    )
+                )
             ).MemoryStore;
             break;
         }
@@ -77,9 +81,9 @@ if (plan.packagePath) {
     }
 }
 const store = new TargetMemoryStore(join(agentDir, "pi-codex-memory"));
-const scope = store.scopeFor(cwd);
+const scope = store.scopes.scopeFor(cwd);
 if (phase === "seed")
-    store.saveSettings(scope, {
+    store.scopes.saveSettings(scope, {
         ...DEFAULT_SETTINGS,
         useMemories: true,
         generateMemories: true,
@@ -93,8 +97,8 @@ if (phase === "seed")
         retryDelayMs: 1000,
     });
 if (phase === "lifecycle")
-    store.saveSettings(scope, {
-        ...store.getSettings(scope),
+    store.scopes.saveSettings(scope, {
+        ...store.scopes.getSettings(scope),
         generateMemories: false,
     });
 store.close();

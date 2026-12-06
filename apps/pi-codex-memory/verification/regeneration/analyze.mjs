@@ -5,7 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { EMPTY_SUMMARY } from "../../dist/pipeline.js";
 import { buildInjection, MemoryReader } from "../../dist/retrieval.js";
 import { workspaceScope } from "../../dist/safety.js";
-import { MemoryStore } from "../../dist/store.js";
+import { MemoryStore } from "../../dist/store/memory-store.js";
 import { auditRecall } from "../compaction/audit.mjs";
 import { sha256 } from "../compaction/fixtures.mjs";
 
@@ -154,8 +154,8 @@ for (const { key } of manifest.models) {
     const scope = workspaceScope(input.cwd),
         reader = new MemoryReader(store, scope);
     try {
-        const records = store.records(scope),
-            state = store.state(scope),
+        const records = store.records.list(scope),
+            state = store.records.state(scope),
             values = [
                 ...Object.values(input.expected).filter(
                     (value) => typeof value === "string",
@@ -165,7 +165,7 @@ for (const { key } of manifest.models) {
             ];
         const read = reader.read({ path: "memory_summary.md", line_offset: 1 });
         const published = await readFile(
-            join(store.artifactRoot(scope), "memory_summary.md"),
+            join(store.artifacts.root(scope), "memory_summary.md"),
             "utf8",
         );
         const searches = reader.search({ queries: values });
@@ -177,9 +177,12 @@ for (const { key } of manifest.models) {
                 state.summary === EMPTY_SUMMARY,
             searchMatchCount: searches.matches.length,
             injectedBytes: Buffer.byteLength(
-                buildInjection(store, scope, store.getSettings(scope)),
+                buildInjection(store, scope, store.scopes.getSettings(scope)),
             ),
-            forgotten: store.isForgotten(scope, input.sourceSessionId),
+            forgotten: store.exclusions.isForgotten(
+                scope,
+                input.sourceSessionId,
+            ),
             containsDeletedValues: values.some(
                 (value) =>
                     read.content.includes(value) || published.includes(value),

@@ -5,7 +5,7 @@ import {
     repositoryPath,
 } from "./repositories.js";
 import { abortable, createMemoryMasker } from "./safety.js";
-import type { MemoryStore } from "./store.js";
+import type { MemoryStore } from "./store/memory-store.js";
 
 /** Owns request-local read consent; persistent, directional grants remain in the store. */
 export class RepositoryAccess {
@@ -30,13 +30,13 @@ export class RepositoryAccess {
     canRead(scope: string): boolean {
         if (
             this.lifetime.aborted ||
-            !this.store.getSettings(this.scope).useMemories ||
-            !this.store.getSettings(scope).useMemories
+            !this.store.scopes.getSettings(this.scope).useMemories ||
+            !this.store.scopes.getSettings(scope).useMemories
         )
             return false;
         if (scope === this.scope) return true;
-        if (!this.store.repository(scope)) return false;
-        const link = this.store.readLink(this.scope, scope);
+        if (!this.store.repositories.get(scope)) return false;
+        const link = this.store.repositories.readLink(this.scope, scope);
         return (
             link.isEnabled ||
             (!this.request.signal.aborted &&
@@ -50,12 +50,12 @@ export class RepositoryAccess {
             maxResults > 100
         )
             throw new Error("max_results must be between 1 and 100.");
-        if (!this.store.getSettings(this.scope).useMemories)
+        if (!this.store.scopes.getSettings(this.scope).useMemories)
             throw new Error(
                 "Memory is disabled. The user can turn it on in /codex-memory.",
             );
-        const values = this.store
-            .repositories()
+        const values = this.store.repositories
+            .list()
             .filter((repository) => this.canRead(repository.scope));
         return {
             current_scope: this.scope,
@@ -91,16 +91,16 @@ export class RepositoryAccess {
             ...(ctx.signal ? [ctx.signal] : []),
         ]);
         signal.throwIfAborted();
-        if (!this.store.getSettings(this.scope).useMemories)
+        if (!this.store.scopes.getSettings(this.scope).useMemories)
             throw new Error(
                 "Memory is disabled. The user can turn it on in /codex-memory.",
             );
         const qualified = path ? repositoryPath(path) : undefined;
         const repository =
             selector !== undefined
-                ? this.store.resolveRepository(selector)
+                ? this.store.repositories.resolve(selector)
                 : qualified
-                  ? this.store.repository(qualified.scope)
+                  ? this.store.repositories.get(qualified.scope)
                   : undefined;
         if ((selector !== undefined || qualified) && !repository)
             throw new Error(
@@ -111,7 +111,7 @@ export class RepositoryAccess {
                 "The path and repository selector refer to different scopes.",
             );
         const target = repository?.scope ?? this.scope;
-        if (!this.store.getSettings(target).useMemories)
+        if (!this.store.scopes.getSettings(target).useMemories)
             throw new Error("Memory use is disabled in the target repository.");
         if (this.canRead(target)) return target;
         if (!repository || !ctx.hasUI)
@@ -122,7 +122,10 @@ export class RepositoryAccess {
         requestSignal.throwIfAborted();
         let pending = this.pending.get(target);
         if (!pending) {
-            const revision = this.store.readLink(this.scope, target).revision;
+            const revision = this.store.repositories.readLink(
+                this.scope,
+                target,
+            ).revision;
             pending = (async () => {
                 const accepted = await abortable(
                     ctx.ui.confirm(
@@ -136,10 +139,10 @@ export class RepositoryAccess {
                 if (!accepted)
                     throw new Error("Cross-repository read was not confirmed.");
                 if (
-                    this.store.readLink(this.scope, target).revision !==
-                        revision ||
-                    !this.store.getSettings(target).useMemories ||
-                    !this.store.getSettings(this.scope).useMemories
+                    this.store.repositories.readLink(this.scope, target)
+                        .revision !== revision ||
+                    !this.store.scopes.getSettings(target).useMemories ||
+                    !this.store.scopes.getSettings(this.scope).useMemories
                 )
                     throw new Error(
                         "Memory access settings changed during confirmation.",

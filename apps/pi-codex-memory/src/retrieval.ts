@@ -8,7 +8,7 @@ import {
     truncateBytes,
     truncateMiddleBytes,
 } from "./safety.js";
-import type { MemoryStore } from "./store.js";
+import type { MemoryStore } from "./store/memory-store.js";
 
 const readInstructions = readFileSync(
     new URL("../assets/prompts/read.md", import.meta.url),
@@ -143,7 +143,7 @@ export class MemoryReader {
     private injectedSources(): Map<string, string[]> {
         const sources = new Map<string, string[]>();
         if (!this.injected) return sources;
-        for (const record of this.store.records(this.scope)) {
+        for (const record of this.store.records.list(this.scope)) {
             const id = record.source?.sessionId ?? record.source?.id;
             if (id && hasIdentifier(this.injected, id))
                 sources.set(id, [...(sources.get(id) ?? []), record.path]);
@@ -214,21 +214,21 @@ export class MemoryReader {
     private documents(scope = this.scope): Map<string, string> {
         if (!this.canReadScope(scope))
             throw new Error("Memory scope read is not authorized.");
-        const settings = this.store.getSettings(scope);
+        const settings = this.store.scopes.getSettings(scope);
         if (!settings.useMemories)
             throw new Error(
                 "Memory is disabled. The user can turn it on in /codex-memory.",
             );
-        this.store.prune(scope, settings, Date.now());
+        this.store.records.prune(scope, settings, Date.now());
         const documents = new Map(
-            this.store
-                .records(scope)
+            this.store.records
+                .list(scope)
                 .map((record) => [
                     this.scopedPath(scope, record.path),
-                    this.store.document(record),
+                    this.store.artifacts.document(record),
                 ]),
         );
-        const summary = this.store.state(scope).summary;
+        const summary = this.store.records.state(scope).summary;
         if (summary)
             documents.set(this.scopedPath(scope, "memory_summary.md"), summary);
         return documents;
@@ -486,7 +486,7 @@ export class MemoryReader {
     }
     recordCitations(text: string): void {
         this.citations = { valid: 0, invalid: 0, errors: [], usedPaths: [] };
-        if (!this.store.getSettings(this.scope).useMemories) return;
+        if (!this.store.scopes.getSettings(this.scope).useMemories) return;
         const documents = new Map<string, string>();
         const scopes = new Set([
             this.scope,
@@ -497,7 +497,7 @@ export class MemoryReader {
         for (const scope of scopes)
             if (
                 this.canReadScope(scope) &&
-                this.store.getSettings(scope).useMemories
+                this.store.scopes.getSettings(scope).useMemories
             )
                 for (const [path, body] of this.documents(scope))
                     documents.set(path, body);
@@ -608,7 +608,7 @@ export class MemoryReader {
                 )
                 .map((path) => repositoryPath(path)?.path ?? path);
             if (paths.length && this.canReadScope(scope))
-                this.store.markUsed(scope, paths);
+                this.store.records.markUsed(scope, paths);
         }
     }
 }
@@ -618,17 +618,17 @@ export function buildInjection(
     settings: MemorySettings,
 ): string {
     if (!settings.useMemories || !settings.injectSummary) return "";
-    store.prune(scope, settings, Date.now());
-    const records = store.records(scope);
+    store.records.prune(scope, settings, Date.now());
+    const records = store.records.list(scope);
     if (!records.length) return "";
-    const state = store.state(scope);
+    const state = store.records.state(scope);
     const notes = records
         .filter(
             (record) =>
                 record.kind === "note" &&
                 (!state.summary ||
                     state.inputs[record.path] !==
-                        digest(store.document(record))),
+                        digest(store.artifacts.document(record))),
         )
         .sort(
             (a, b) =>
@@ -662,7 +662,10 @@ export function buildInjection(
         if (remainingBytes < 96) break;
         body +=
             heading +
-            truncateMiddleBytes(store.document(note), remainingBytes) +
+            truncateMiddleBytes(
+                store.artifacts.document(note),
+                remainingBytes,
+            ) +
             "\n";
     }
     const heading = "\nConsolidated summary:\n";
