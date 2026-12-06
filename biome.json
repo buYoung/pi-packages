@@ -35,6 +35,40 @@
         "indentWidth": 4,
         "lineWidth": 80
       }
+    },
+    {
+      "includes": [
+        "apps/pi-claude-bridge/src/adapters/**",
+        "apps/pi-claude-bridge/src/configuration/**",
+        "apps/pi-claude-bridge/src/diagnostics/**",
+        "apps/pi-claude-bridge/src/features/**",
+        "apps/pi-devin/src/cli/**",
+        "apps/pi-devin/src/core/**",
+        "apps/pi-devin/src/pi/features/**",
+        "apps/pi-mcp-adapter/src/auth/**",
+        "apps/pi-mcp-adapter/src/config/**",
+        "apps/pi-mcp-adapter/src/pi/**",
+        "apps/pi-mcp-adapter/src/servers/**",
+        "apps/pi-mcp-adapter/src/shared/**",
+        "apps/pi-mcp-adapter/src/tools/**"
+      ],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["**/app/**"],
+                    "message": "Only the entry point and app/ may import the composition root in app/."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
     }
   ]
 }
