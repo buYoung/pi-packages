@@ -8,15 +8,15 @@ import type { AccountRouter } from "../accounts/router.ts";
 import type { SessionAccountBinding } from "../accounts/session.ts";
 import { DEFAULT_ACCOUNT_ID } from "../accounts/types.ts";
 import { getCloudApiKey } from "../auth/context.ts";
-import {
-  type AccountAction,
-  OllamaSettingsPanel,
-  type PanelMessage,
-  type PanelUsageEntry,
-  type PanelUsageReport,
-  type PanelView,
-  type SettingsPanelActions,
-} from "../render/settings-panel.ts";
+import { OllamaSettingsPanel } from "../render/settings-panel.ts";
+import type {
+  AccountAction,
+  PanelMessage,
+  PanelUsageEntry,
+  PanelUsageReport,
+  PanelView,
+  SettingsPanelActions,
+} from "../render/types.ts";
 import { OllamaHttpError } from "../shared/http.ts";
 import { fetchUsage, fetchUsageStats, formatUsageSummary, type UsageStats } from "../usage/api.ts";
 import { resolveToggleArgument } from "../usage/status.ts";

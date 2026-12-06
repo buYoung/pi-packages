@@ -63,6 +63,8 @@
     "src/pi/ollama-command.ts",
     "src/pi/usage-command.ts",
     "src/pi/web-tools.ts",
+    "src/render/account-menu.ts",
+    "src/render/add-account-form.ts",
     "src/render/result.ts",
     "src/render/secret-input.ts",
     "src/render/settings-panel.ts",

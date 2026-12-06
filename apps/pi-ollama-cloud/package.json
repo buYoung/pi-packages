@@ -13,6 +13,7 @@
   "files": [
     "src/",
     "!src/cache/types.ts",
+    "!src/render/types.ts",
     "README.md",
     "README.ko.md",
     "CHANGELOG.md",

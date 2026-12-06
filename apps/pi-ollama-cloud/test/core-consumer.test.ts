@@ -88,7 +88,15 @@ describe("shared runtime consumers", () => {
     const manifest: unknown = JSON.parse(readFileSync(join(packageRoot, "package.json"), "utf8"));
     expect(manifest).toMatchObject({
       pi: { extensions: ["./src/index.ts"] },
-      files: ["src/", "!src/cache/types.ts", "README.md", "README.ko.md", "CHANGELOG.md", "LICENSE"],
+      files: [
+        "src/",
+        "!src/cache/types.ts",
+        "!src/render/types.ts",
+        "README.md",
+        "README.ko.md",
+        "CHANGELOG.md",
+        "LICENSE",
+      ],
     });
     expect(readdirSync(packageRoot).filter((name) => name.endsWith(".ts"))).toEqual([]);
   });
