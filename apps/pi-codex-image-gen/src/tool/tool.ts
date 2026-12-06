@@ -8,7 +8,6 @@ import {
 import { resolveOpenAiCredentials } from "../backend/auth.js";
 import {
     ImageRequestError,
-    type ImageResponse,
     ImagesClient,
     type ReferenceImage,
 } from "../backend/client.js";
@@ -17,6 +16,7 @@ import {
     loadReferenceImages,
     ReferenceImageError,
 } from "../backend/reference-images.js";
+import type { ImageResponse } from "../backend/response.js";
 import {
     IMAGE_MODEL,
     type ImageGenSettings,
