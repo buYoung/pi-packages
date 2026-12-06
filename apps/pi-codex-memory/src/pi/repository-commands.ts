@@ -1,15 +1,15 @@
 import { isAbsolute } from "node:path";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { MemoryUserError } from "./failure.js";
-import { type Option, type OptionListSettings, pickOption } from "./menus.js";
+import { MemoryUserError } from "../failure.js";
 import {
     findRepository,
     type RegisteredRepository,
     type RepositoryLocation,
-} from "./repositories.js";
-import { abortable } from "./safety.js";
-import type { RepositoryRegistry } from "./store/repository-registry.js";
-import type { ScopeConfig } from "./store/scope-config.js";
+} from "../repositories.js";
+import { abortable } from "../safety.js";
+import type { RepositoryRegistry } from "../store/repository-registry.js";
+import type { ScopeConfig } from "../store/scope-config.js";
+import { type Option, type OptionListSettings, pickOption } from "./menus.js";
 
 export interface RepositoryCommandContext {
     readonly store: {

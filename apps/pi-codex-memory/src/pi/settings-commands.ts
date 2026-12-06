@@ -2,22 +2,18 @@ import type {
     ExtensionCommandContext,
     ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
-import {
-    type CommandOptions,
-    duration,
-    modelText,
-    resultText,
-} from "./commands.js";
-import { DEFAULT_SETTINGS, isMemoryEnabled } from "./config.js";
-import { memoryFailureCode } from "./failure.js";
+import { DEFAULT_SETTINGS, isMemoryEnabled } from "../config.js";
+import { memoryFailureCode } from "../failure.js";
+import type { MemoryRuntime } from "../runtime.js";
+import { safeError } from "../safety.js";
+import { type CommandOptions, duration, resultText } from "./commands.js";
 import { openSettings, type SettingRow } from "./menus.js";
+import { modelText } from "./model-choice.js";
 import {
     editRepository,
     repositoryOptions,
     repositorySummary,
 } from "./repository-commands.js";
-import type { MemoryRuntime } from "./runtime.js";
-import { safeError } from "./safety.js";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;

@@ -69,7 +69,7 @@ if (action === "prepare") {
         "config",
         "safety",
         "failure",
-        "commands",
+        "pi/commands",
     ])
         fingerprints[`dist/${name}.js`] = sha256(
             await readFile(join(packageRoot, `dist/${name}.js`)),

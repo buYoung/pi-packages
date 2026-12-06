@@ -1,4 +1,7 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { MemoryRuntime } from "../runtime.js";
+import { truncateBytes } from "../safety.js";
+import type { MemoryRecord } from "../store/memory-record.js";
 import {
     type Option,
     type OptionListSettings,
@@ -6,9 +9,6 @@ import {
     pickOptionWithQuery,
     type SettingRow,
 } from "./menus.js";
-import type { MemoryRuntime } from "./runtime.js";
-import { truncateBytes } from "./safety.js";
-import type { MemoryRecord } from "./store/memory-record.js";
 
 /** Memory titles get up to 60 columns before the kind and date. */
 const MEMORY_LAYOUT = { minPrimaryColumnWidth: 12, maxPrimaryColumnWidth: 64 };

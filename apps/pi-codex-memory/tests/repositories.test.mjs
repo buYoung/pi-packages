@@ -30,6 +30,10 @@ import {
 import { DEFAULT_SETTINGS } from "../dist/config.js";
 import { MemoryUserError } from "../dist/failure.js";
 import extension from "../dist/index.js";
+import {
+    ADD_REPOSITORY,
+    editRepository,
+} from "../dist/pi/repository-commands.js";
 import { EMPTY_SUMMARY } from "../dist/pipeline/requests.js";
 import { runPipeline } from "../dist/pipeline/stages.js";
 import {
@@ -38,7 +42,6 @@ import {
     observeRepository,
     repositoryPath,
 } from "../dist/repositories.js";
-import { ADD_REPOSITORY, editRepository } from "../dist/repository-commands.js";
 import { buildInjection } from "../dist/retrieval/injection.js";
 import { MemoryReader } from "../dist/retrieval/reader.js";
 import { RepositoryAccess } from "../dist/retrieval/repository-access.js";

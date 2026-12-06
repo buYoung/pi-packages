@@ -18,14 +18,14 @@ import {
     SettingsManager,
 } from "@earendil-works/pi-coding-agent";
 import { CURSOR_MARKER, stripTerminalSequences } from "@earendil-works/pi-tui";
-import { memoryCommand } from "../dist/commands.js";
 import { DEFAULT_SETTINGS } from "../dist/config.js";
 import extension from "../dist/index.js";
+import { memoryCommand } from "../dist/pi/commands.js";
+import { settingsCommand } from "../dist/pi/settings-commands.js";
 import { EMPTY_SUMMARY } from "../dist/pipeline/requests.js";
 import { runPipeline } from "../dist/pipeline/stages.js";
 import { MemoryRuntime } from "../dist/runtime.js";
 import { workspaceScope } from "../dist/safety.js";
-import { settingsCommand } from "../dist/settings-commands.js";
 import { MemoryStore } from "../dist/store/memory-store.js";
 import { pickRow, terminalPicker } from "./ui.mjs";
 
