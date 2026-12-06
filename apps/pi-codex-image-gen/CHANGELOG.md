@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.3.5] - 2026-12-06
+
+### Fixed
+
+- Other bug fixes
+
 ## [0.3.4] - 2026-11-28
 
 ### New
