@@ -31,7 +31,8 @@ import {
     safeEvidence,
 } from "./review/context.js";
 import type { ReviewProvider } from "./review/reviewer.js";
-import { GuardController, guardedToolParameters } from "./tools/controller.js";
+import { GuardController } from "./tools/controller.js";
+import { guardedToolParameters } from "./tools/execution.js";
 import { PiExecutor, type ToolExecutor } from "./tools/executor.js";
 import { type McpToolPolicies, mcpToolCall } from "./tools/mcp.js";
 export interface GuardOptions {
