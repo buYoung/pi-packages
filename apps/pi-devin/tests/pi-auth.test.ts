@@ -3,9 +3,9 @@ import { createModels, InMemoryCredentialStore, type AuthInteraction, type Crede
 import { Effect } from "effect";
 import { RPCError } from "../src/core/errors.ts";
 import { Accounts } from "../src/pi/features/accounts/service.ts";
-import { credentialFromOAuth, SESSION_CHECK_INTERVAL_MS } from "../src/pi/features/auth/credential.ts";
 import { CredentialGuard } from "../src/pi/features/auth/guard.ts";
-import { AuthState } from "../src/pi/features/auth/state.ts";
+import { credentialFromOAuth, SESSION_CHECK_INTERVAL_MS } from "../src/pi/features/credentials/credential.ts";
+import { AuthState } from "../src/pi/features/credentials/state.ts";
 import { countingTransport, makeTestProvider, type TestOptions, type TestProvider } from "./extension-harness.ts";
 import { requestBody, runSync, STATUS_METHOD, statusResponse, unaryResponse } from "./helpers.ts";
 

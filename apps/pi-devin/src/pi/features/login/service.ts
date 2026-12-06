@@ -7,14 +7,14 @@ import { HttpTransport, type HttpTransportShape } from "../../../core/services/h
 import { failWith } from "../../../core/validation.ts";
 import { ExtensionConfig } from "../../config.ts";
 import { Accounts } from "../accounts/service.ts";
+import { CredentialGuard } from "../auth/guard.ts";
 import { ModelCatalog } from "../catalog/service.ts";
 import { DevinClients } from "../clients/service.ts";
+import { credentialFromOAuth, SESSION_CHECK_INTERVAL_MS } from "../credentials/credential.ts";
+import { AuthState } from "../credentials/state.ts";
 import { ProviderLifetime } from "../lifetime/service.ts";
 import { Runs } from "../runs/service.ts";
 import { UsageChanges } from "../usage/changes.ts";
-import { credentialFromOAuth, SESSION_CHECK_INTERVAL_MS } from "./credential.ts";
-import { CredentialGuard } from "./guard.ts";
-import { AuthState } from "./state.ts";
 import type { AccountLoginShape } from "./types.ts";
 
 /** Upper bound of the account check right after sign-in. Sign-in succeeds even when this check fails. */

@@ -1,9 +1,9 @@
 import { Context, Effect, Layer } from "effect";
 import { isAuthenticationError } from "../../../core/errors.ts";
 import { Accounts } from "../accounts/service.ts";
+import { AuthState } from "../credentials/state.ts";
 import { Runs } from "../runs/service.ts";
 import { UsageChanges } from "../usage/changes.ts";
-import { AuthState } from "./state.ts";
 import type { CredentialGuardShape } from "./types.ts";
 
 /** Turns a confirmed authentication failure into its consequences, in order and within the reporting effect. */

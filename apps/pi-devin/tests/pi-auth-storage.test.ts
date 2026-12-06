@@ -6,7 +6,7 @@ import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import {
   InMemoryCredentialStore, InMemoryModelsStore, type Api, type Credential as HostCredential, type Model, type Provider, type SimpleStreamOptions,
 } from "@earendil-works/pi-ai";
-import { OAUTH_ONLY_MESSAGE } from "../src/pi/features/auth/credential.ts";
+import { OAUTH_ONLY_MESSAGE } from "../src/pi/features/credentials/credential.ts";
 import { CHAT_METHOD } from "../src/core/protocol/protobuf.ts";
 import type { JsonObject } from "../src/core/types.ts";
 import { makeTestProvider, type TestProvider } from "./extension-harness.ts";

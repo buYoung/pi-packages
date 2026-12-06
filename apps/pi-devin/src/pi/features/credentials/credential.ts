@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import type { OAuthCredential } from "@earendil-works/pi-ai";
 import { Effect } from "effect";
 import { toDevinError, type DevinError } from "../../../core/errors.ts";
@@ -19,13 +18,4 @@ export function credentialFromOAuth(credential: OAuthCredential): Effect.Effect<
     if ("credential" in checked) return Effect.succeed(checked.credential);
     return checked.cause === undefined ? failWith(checked.problem) : Effect.fail(toDevinError(checked.cause));
   });
-}
-
-export function credentialKey(credential: Credential): string {
-  return createHash("sha256").update(credential.apiServerURL + "\0" + credential.sessionToken).digest("hex");
-}
-
-/** Endpoint mismatches are rejected separately by the model list scope. This only checks that the session came from OAuth. */
-export function sessionKey(credential: Credential): string {
-  return createHash("sha256").update(credential.sessionToken).digest("hex");
 }

@@ -3,7 +3,8 @@ import { isAuthenticationError, RPCError } from "../../../core/errors.ts";
 import type { Credential } from "../../../core/types.ts";
 import { failWith } from "../../../core/validation.ts";
 import { evictOldest } from "../bounded.ts";
-import { credentialFromOAuth, credentialKey, OAUTH_ONLY_MESSAGE, sessionKey } from "./credential.ts";
+import { credentialFromOAuth, OAUTH_ONLY_MESSAGE } from "./credential.ts";
+import { credentialKey, sessionKey } from "./keys.ts";
 import type { AuthStateShape } from "./types.ts";
 
 /**

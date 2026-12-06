@@ -4,10 +4,10 @@ import {
 } from "@earendil-works/pi-ai";
 import type { Credential } from "../../../core/types.ts";
 import { devinSettingsPath, fusionSettingsPath, fusionSelectionFromFile, preferencesFromFile, readSettingsFile } from "../storage/settings-files.ts";
-import { checkOAuthCredential } from "../../features/auth/oauth-credential.ts";
 import { modelsInScope } from "../../features/catalog/scope.ts";
 import { isFresh, listRestoredAsStored, storedCheckedAtMs } from "../../features/catalog/stored.ts";
 import type { DevinAPI, DevinModel, FusionSelection } from "../../features/catalog/types.ts";
+import { checkOAuthCredential } from "../../features/credentials/oauth-credential.ts";
 import type { DevinInstance, DevinProvider } from "./types.ts";
 
 export interface LazyProviderOptions {
