@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Improved
+
+- Auto Review no longer ships code used only by its tests to validate test evidence (included `@buyong/pi-codex-auto-review`).
+
+### Fixed
+
+- Other bug fixes (included `@buyong/pi-codex-computer-use`, `@buyong/pi-codex-image-gen`, and `@buyong/pi-codex-memory`).
+
 ## [0.7.5] - 2026-12-04
 
 ### Improved

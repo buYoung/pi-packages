@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### 달라진 것
+
+- Auto Review 패키지에 테스트 증거를 검증하는 테스트 전용 코드를 더 이상 넣지 않습니다(포함된 `@buyong/pi-codex-auto-review`).
+
+### 해결된 것
+
+- 기타 버그 수정(포함된 `@buyong/pi-codex-computer-use`, `@buyong/pi-codex-image-gen`, `@buyong/pi-codex-memory`).
+
 ## [0.7.5] - 2026-12-04
 
 ### 달라진 것
