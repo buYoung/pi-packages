@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { mkdtemp, readFile, rm, stat, symlink } from "node:fs/promises";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { VERSION as PI_VERSION } from "@earendil-works/pi-coding-agent";
@@ -17,46 +17,17 @@ import {
     type PlatformInfo,
     resolveCodexHome,
 } from "../runtime/platform.js";
-import { browserPrerequisiteChecks } from "./browser-checks.js";
+import {
+    browserPrerequisiteChecks,
+    chromeFallbackChecks,
+} from "./browser-checks.js";
+import type {
+    PrerequisiteCheck,
+    PrerequisiteReport,
+    SetupScriptResult,
+} from "./report.js";
 
 const execFileAsync = promisify(execFile);
-
-/**
- * `ok`/`missing`: verified on this machine. `unverified`: implemented from documentation, not
- * exercised on this platform. `user-owned`: only the user can satisfy it. `skipped`: not applicable.
- */
-export type CheckStatus =
-    | "ok"
-    | "missing"
-    | "unverified"
-    | "user-owned"
-    | "skipped";
-
-export interface PrerequisiteCheck {
-    id: string;
-    label: string;
-    status: CheckStatus;
-    detail: string;
-    /** What the user should do; the package never performs these steps itself. */
-    action?: string;
-}
-
-export interface SetupScriptResult {
-    command: string;
-    args: string[];
-    exitCode: number | null;
-    signal: string | null;
-    outputTail: string;
-    durationMs: number;
-}
-
-export interface PrerequisiteReport {
-    platform: PlatformInfo;
-    runtime: RuntimeDiscovery;
-    checks: PrerequisiteCheck[];
-    setupScript?: SetupScriptResult;
-    piVersion: string;
-}
 
 export interface PrerequisiteOptions {
     env?: NodeJS.ProcessEnv;
@@ -66,7 +37,6 @@ export interface PrerequisiteOptions {
 }
 
 const MINIMUM_PI_VERSION = "1.0.0";
-const CHROME_NATIVE_HOST_NAME = "com.openai.codexextension";
 const OAI_PACKAGES = ["cua-repl", "cua", "sky", "browser-desktop"];
 const OUTPUT_TAIL_LIMIT = 1_500;
 /** `setup.sh` on the 26.930 macOS build asserts launchers (`bin/npm`, `bin/npx`) the app does not ship. */
@@ -492,121 +462,6 @@ function permissionsCheck(platform: PlatformInfo): PrerequisiteCheck {
     };
 }
 
-async function chromeNativeHostCheck(
-    platform: PlatformInfo,
-): Promise<{ check: PrerequisiteCheck; allowedExtensionIds: string[] }> {
-    const base = {
-        id: "chrome-native-host",
-        label: "Browser Use: native messaging host",
-    };
-    if (!platform.supported)
-        return {
-            check: {
-                ...base,
-                status: "skipped",
-                detail: "Unsupported platform.",
-            },
-            allowedExtensionIds: [],
-        };
-    if (platform.isSimulated)
-        return {
-            check: {
-                ...base,
-                status: "unverified",
-                detail: "Not checked for a simulated platform.",
-            },
-            allowedExtensionIds: [],
-        };
-    const action = "Turn on the Chrome plugin in Codex Desktop.";
-    if (platform.platform === "win32") {
-        try {
-            await execFileAsync(
-                "reg",
-                [
-                    "query",
-                    `HKCU\\Software\\Google\\Chrome\\NativeMessagingHosts\\${CHROME_NATIVE_HOST_NAME}`,
-                    "/ve",
-                ],
-                { timeout: 5_000, windowsHide: true },
-            );
-            return {
-                check: {
-                    ...base,
-                    status: "unverified",
-                    detail: `${CHROME_NATIVE_HOST_NAME} registered in HKCU (untested on Windows)`,
-                },
-                allowedExtensionIds: [],
-            };
-        } catch {
-            return {
-                check: {
-                    ...base,
-                    status: "missing",
-                    detail: `${CHROME_NATIVE_HOST_NAME} is not registered under HKCU\\Software\\Google\\Chrome\\NativeMessagingHosts.`,
-                    action,
-                },
-                allowedExtensionIds: [],
-            };
-        }
-    }
-    const manifestPath = join(
-        homedir(),
-        "Library",
-        "Application Support",
-        "Google",
-        "Chrome",
-        "NativeMessagingHosts",
-        `${CHROME_NATIVE_HOST_NAME}.json`,
-    );
-    try {
-        const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as {
-            path?: unknown;
-            allowed_origins?: unknown;
-        };
-        const allowedExtensionIds = Array.isArray(manifest.allowed_origins)
-            ? manifest.allowed_origins
-                  .filter(
-                      (origin): origin is string => typeof origin === "string",
-                  )
-                  .map((origin) =>
-                      origin
-                          .replace(/^chrome-extension:\/\//, "")
-                          .replace(/\/$/, ""),
-                  )
-            : [];
-        const hostPath =
-            typeof manifest.path === "string" ? manifest.path : undefined;
-        if (!hostPath || !(await isFile(hostPath)))
-            return {
-                check: {
-                    ...base,
-                    status: "missing",
-                    detail: `${manifestPath} points at ${hostPath ?? "no executable"}, which does not exist.`,
-                    action,
-                },
-                allowedExtensionIds,
-            };
-        return {
-            check: {
-                ...base,
-                status: "ok",
-                detail: `${manifestPath} → ${hostPath}`,
-            },
-            allowedExtensionIds,
-        };
-    } catch {
-        return {
-            check: {
-                ...base,
-                status: "missing",
-                detail: `${manifestPath} does not exist.`,
-                action,
-            },
-            allowedExtensionIds: [],
-        };
-    }
-}
-
 function parseVersion(version: string): number[] {
     return version
         .split("-")[0]
@@ -697,62 +552,7 @@ export async function checkPrerequisites(
         nodePath: plan?.command,
     });
     if (browser.checks.length > 0) checks.push(...browser.checks);
-    else {
-        const chrome = await chromeNativeHostCheck(platform);
-        checks.push({
-            id: "browser-installed",
-            label: "Browser Use: Chrome plugin",
-            status: platform.supported ? "missing" : "skipped",
-            detail: `Not found under ${join(codexHome, "plugins", "cache", "openai-bundled", "chrome")}.`,
-            action: "Turn on the Chrome plugin in Codex Desktop.",
-        });
-        checks.push(chrome.check);
-        checks.push({
-            id: "chrome-extension",
-            label: "Browser Use: ChatGPT extension",
-            status: "user-owned",
-            detail:
-                chrome.allowedExtensionIds.length > 0
-                    ? `Install the ChatGPT extension in Chrome (ID ${chrome.allowedExtensionIds.join(" or ")}).`
-                    : "Install the ChatGPT extension in Chrome.",
-        });
-    }
+    else checks.push(...(await chromeFallbackChecks(platform, codexHome)));
     checks.push(piVersionCheck());
     return { platform, runtime, checks, setupScript, piVersion: PI_VERSION };
-}
-
-const STATUS_TAGS: Record<CheckStatus, string> = {
-    ok: "ok        ",
-    missing: "MISSING   ",
-    unverified: "unverified",
-    "user-owned": "user-owned",
-    skipped: "skipped   ",
-};
-
-export function formatPrerequisiteReport(report: PrerequisiteReport): string[] {
-    const lines: string[] = [];
-    for (const check of report.checks) {
-        lines.push(
-            `[${STATUS_TAGS[check.status]}] ${check.label}: ${check.detail}`,
-        );
-        if (check.action) lines.push(`             → ${check.action}`);
-    }
-    return lines;
-}
-
-/** First-time setup steps shown after the prerequisite report. */
-export function formatSetupGuide(report: PrerequisiteReport): string[] {
-    if (!report.platform.supported)
-        return [
-            `${report.platform.label} is not supported. Computer Use requires Codex Desktop on macOS or Windows.`,
-        ];
-    return [
-        "First-time setup",
-        "1. Install Codex Desktop (the Codex CLI alone is not enough) and sign in with a ChatGPT plan that includes Codex.",
-        report.platform.platform === "darwin"
-            ? "2. Computer Use: turn it on once in Codex Desktop, then allow Accessibility and Screen Recording for Codex Computer Use.app."
-            : "2. Computer Use: turn it on once in Codex Desktop and allow any Windows prompt.",
-        "3. Browser Use: install Chrome and the ChatGPT extension, then turn on the Chrome plugin in Codex Desktop.",
-        "4. Run /computer-use-check again, then choose features in /computer-use.",
-    ];
 }

@@ -12,7 +12,7 @@ import {
 import type { BridgeLog } from "../log.js";
 import type { RuntimeDiscovery } from "../runtime/discovery.js";
 import { buildCallMeta } from "../tools/tools.js";
-import type { PrerequisiteCheck } from "./checks.js";
+import type { PrerequisiteCheck } from "./report.js";
 
 const RESULT_MARKER = "pi-computer-use-check";
 const CALL_TIMEOUT_MS = 60_000;

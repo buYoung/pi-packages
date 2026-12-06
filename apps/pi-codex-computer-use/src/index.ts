@@ -458,19 +458,21 @@ export {
     locateChromeDiagnostics,
 } from "./prerequisites/browser-checks.js";
 export {
-    type CheckStatus,
     checkPrerequisites,
-    formatPrerequisiteReport,
-    formatSetupGuide,
-    type PrerequisiteCheck,
     type PrerequisiteOptions,
-    type PrerequisiteReport,
-    type SetupScriptResult,
 } from "./prerequisites/checks.js";
 export {
     type ConnectionCheckOptions,
     checkServiceConnection,
 } from "./prerequisites/connection-check.js";
+export {
+    type CheckStatus,
+    formatPrerequisiteReport,
+    formatSetupGuide,
+    type PrerequisiteCheck,
+    type PrerequisiteReport,
+    type SetupScriptResult,
+} from "./prerequisites/report.js";
 export {
     applyBrowserEnvironment,
     BROWSER_BACKENDS_VARIABLE,

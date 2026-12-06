@@ -3,12 +3,12 @@ import type {
     ExtensionCommandContext,
 } from "@earendil-works/pi-coding-agent";
 import type { BridgeLog } from "./log.js";
+import { checkPrerequisites } from "./prerequisites/checks.js";
+import { checkServiceConnection } from "./prerequisites/connection-check.js";
 import {
-    checkPrerequisites,
     formatPrerequisiteReport,
     formatSetupGuide,
-} from "./prerequisites/checks.js";
-import { checkServiceConnection } from "./prerequisites/connection-check.js";
+} from "./prerequisites/report.js";
 import { describeRuntime, discoverRuntime } from "./runtime/discovery.js";
 import { describePlatform, detectPlatform } from "./runtime/platform.js";
 import { ComputerUseSettingsPanel } from "./settings/panel.js";

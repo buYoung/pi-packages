@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { compareVersionsDesc, readBundleInfo } from "../runtime/discovery.js";
 import type { PlatformInfo } from "../runtime/platform.js";
-import type { PrerequisiteCheck } from "./checks.js";
+import type { PrerequisiteCheck } from "./report.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -13,10 +13,12 @@ const execFileAsync = promisify(execFile);
  * Browser Use (Chrome backend) prerequisites, checked with the diagnostics scripts Codex Desktop
  * installs with its Chrome plugin (`plugins/cache/openai-bundled/chrome/<version>/scripts`). The
  * scripts are read-only and documented in that plugin's docs/chrome-troubleshooting.md; the package
- * never installs or repairs anything they report.
+ * never installs or repairs anything they report. Without those scripts, `chromeFallbackChecks`
+ * inspects files instead.
  */
 
 export const BROWSER_FAMILY = "chrome";
+const CHROME_NATIVE_HOST_NAME = "com.openai.codexextension";
 const SCRIPT_TIMEOUT_MS = 15_000;
 
 export interface ChromeDiagnostics {
@@ -362,4 +364,150 @@ export async function browserPrerequisiteChecks(
             });
     }
     return { checks, diagnostics };
+}
+
+async function chromeNativeHostCheck(
+    platform: PlatformInfo,
+): Promise<{ check: PrerequisiteCheck; allowedExtensionIds: string[] }> {
+    const base = {
+        id: "chrome-native-host",
+        label: "Browser Use: native messaging host",
+    };
+    if (!platform.supported)
+        return {
+            check: {
+                ...base,
+                status: "skipped",
+                detail: "Unsupported platform.",
+            },
+            allowedExtensionIds: [],
+        };
+    if (platform.isSimulated)
+        return {
+            check: {
+                ...base,
+                status: "unverified",
+                detail: "Not checked for a simulated platform.",
+            },
+            allowedExtensionIds: [],
+        };
+    const action = "Turn on the Chrome plugin in Codex Desktop.";
+    if (platform.platform === "win32") {
+        try {
+            await execFileAsync(
+                "reg",
+                [
+                    "query",
+                    `HKCU\\Software\\Google\\Chrome\\NativeMessagingHosts\\${CHROME_NATIVE_HOST_NAME}`,
+                    "/ve",
+                ],
+                { timeout: 5_000, windowsHide: true },
+            );
+            return {
+                check: {
+                    ...base,
+                    status: "unverified",
+                    detail: `${CHROME_NATIVE_HOST_NAME} registered in HKCU (untested on Windows)`,
+                },
+                allowedExtensionIds: [],
+            };
+        } catch {
+            return {
+                check: {
+                    ...base,
+                    status: "missing",
+                    detail: `${CHROME_NATIVE_HOST_NAME} is not registered under HKCU\\Software\\Google\\Chrome\\NativeMessagingHosts.`,
+                    action,
+                },
+                allowedExtensionIds: [],
+            };
+        }
+    }
+    const manifestPath = join(
+        homedir(),
+        "Library",
+        "Application Support",
+        "Google",
+        "Chrome",
+        "NativeMessagingHosts",
+        `${CHROME_NATIVE_HOST_NAME}.json`,
+    );
+    try {
+        const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as {
+            path?: unknown;
+            allowed_origins?: unknown;
+        };
+        const allowedExtensionIds = Array.isArray(manifest.allowed_origins)
+            ? manifest.allowed_origins
+                  .filter(
+                      (origin): origin is string => typeof origin === "string",
+                  )
+                  .map((origin) =>
+                      origin
+                          .replace(/^chrome-extension:\/\//, "")
+                          .replace(/\/$/, ""),
+                  )
+            : [];
+        const hostPath =
+            typeof manifest.path === "string" ? manifest.path : undefined;
+        if (!hostPath || !(await isFile(hostPath)))
+            return {
+                check: {
+                    ...base,
+                    status: "missing",
+                    detail: `${manifestPath} points at ${hostPath ?? "no executable"}, which does not exist.`,
+                    action,
+                },
+                allowedExtensionIds,
+            };
+        return {
+            check: {
+                ...base,
+                status: "ok",
+                detail: `${manifestPath} → ${hostPath}`,
+            },
+            allowedExtensionIds,
+        };
+    } catch {
+        return {
+            check: {
+                ...base,
+                status: "missing",
+                detail: `${manifestPath} does not exist.`,
+                action,
+            },
+            allowedExtensionIds: [],
+        };
+    }
+}
+
+/**
+ * File checks used when Codex Desktop's Chrome plugin and its diagnostics scripts are not installed:
+ * the plugin is reported missing, the native messaging host manifest is inspected, and the extension
+ * is left for the user to confirm.
+ */
+export async function chromeFallbackChecks(
+    platform: PlatformInfo,
+    codexHome: string,
+): Promise<PrerequisiteCheck[]> {
+    const chrome = await chromeNativeHostCheck(platform);
+    return [
+        {
+            id: "browser-installed",
+            label: "Browser Use: Chrome plugin",
+            status: platform.supported ? "missing" : "skipped",
+            detail: `Not found under ${join(codexHome, "plugins", "cache", "openai-bundled", "chrome")}.`,
+            action: "Turn on the Chrome plugin in Codex Desktop.",
+        },
+        chrome.check,
+        {
+            id: "chrome-extension",
+            label: "Browser Use: ChatGPT extension",
+            status: "user-owned",
+            detail:
+                chrome.allowedExtensionIds.length > 0
+                    ? `Install the ChatGPT extension in Chrome (ID ${chrome.allowedExtensionIds.join(" or ")}).`
+                    : "Install the ChatGPT extension in Chrome.",
+        },
+    ];
 }

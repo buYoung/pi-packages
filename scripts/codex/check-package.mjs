@@ -47,6 +47,7 @@ const requiredFiles = {
         "dist/prerequisites/browser-checks.js",
         "dist/commands.js",
         "dist/prerequisites/checks.js",
+        "dist/prerequisites/report.js",
         "dist/log.js",
         "dist/settings/settings.js",
         "dist/settings/panel.js",
