@@ -1,5 +1,5 @@
 import type { PromptStream, SdkQueryClientServices } from "../../adapters/claude/types.js";
-import type { InstanceRegistryServices, ProviderErrorsServices, StreamEventsServices } from "../../adapters/pi/types.js";
+import type { InstanceRegistryServices, ProviderErrorsServices } from "../../adapters/pi/types.js";
 import type { ProviderConfigurationServices } from "../../configuration/types.js";
 import type { LoggingServices } from "../../diagnostics/types.js";
 import type { PlanDetectionServices } from "../models/types.js";
@@ -7,8 +7,8 @@ import type { ProviderPromptsServices } from "../prompt/types.js";
 import type { MirrorStoreServices, SessionSyncServices, SyncResult } from "../session/types.js";
 import type { McpResult, ToolBridgeServices } from "../tool-bridge/types.js";
 import type { QueryContext } from "./state.js";
-import type { query } from "@anthropic-ai/claude-agent-sdk";
-import type { AssistantMessageEventStream, Context, Model, SimpleStreamOptions } from "@earendil-works/pi-ai";
+import type { query, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import type { AssistantMessage, AssistantMessageEventStream, Context, Model, SimpleStreamOptions } from "@earendil-works/pi-ai";
 import type { Effect, Scope } from "effect";
 
 export interface ProviderQueryCompletionInput {
@@ -57,6 +57,21 @@ export interface QueryRegistryServices {
 	readonly withdrawHooksIfIdle: () => void;
 }
 
+export interface StreamEventsServices {
+	readonly claimCurrentPiStream: (stream: AssistantMessageEventStream, label: string, c: QueryContext, options: SimpleStreamOptions | undefined) => void;
+	readonly reportHeldRateLimit: (context: QueryContext, model: Model<any>) => Effect.Effect<void>;
+	readonly processStreamEvent: (message: SDKMessage, toolNames: Map<string, string>, model: Model<any>, context: QueryContext) => void;
+	readonly processAssistantMessage: (message: SDKMessage, model: Model<any>, toolNames: Map<string, string>, context: QueryContext) => void;
+	readonly ensureTurnStarted: (context: QueryContext) => void;
+	readonly finalizeCurrentStream: (c: QueryContext, stopReason?: string) => void;
+	readonly logServedContextWindow: (label: string, message: SDKMessage, model: Model<any>) => void;
+	readonly markStreamComplete: (stream: AssistantMessageEventStream | null) => void;
+	readonly newAssistantOutput: (model: Model<any>, text: string, stopReason: AssistantMessage["stopReason"], errorMessage?: string) => AssistantMessage;
+}
+
+/** The pi-stream lifecycle part of StreamEventsServices: which stream a query's turn writes to and when it ends. */
+export type TurnStreamServices = Pick<StreamEventsServices, "claimCurrentPiStream" | "ensureTurnStarted" | "finalizeCurrentStream" | "markStreamComplete" | "reportHeldRateLimit">;
+
 export interface QueryServiceServices {
 	readonly streamClaudeAgentSdk: (model: Model<any>, context: Context, options?: SimpleStreamOptions) => Effect.Effect<AssistantMessageEventStream, unknown>;
 }
@@ -83,6 +98,15 @@ export interface QueryConsumerDependencies {
 	errors: ProviderErrorsServices;
 	configuration: ProviderConfigurationServices;
 	events: StreamEventsServices;
+}
+
+export interface StreamEventsDependencies {
+	diagnostics: LoggingServices;
+	tools: ToolBridgeServices;
+}
+
+export interface TurnStreamDependencies {
+	diagnostics: LoggingServices;
 }
 
 export interface QueryRegistryDependencies {

@@ -4,7 +4,7 @@
 import type { Message as PiMessage } from "@earendil-works/pi-ai";
 import type { DroppedContent } from "./types.js";
 import type { ContentBlock, Message as SessionMessage, ToolResultBlock } from "cc-session-io";
-import { MCP_TOOL_PREFIX } from "../prompt/skills.js";
+import { MCP_TOOL_PREFIX } from "../tool-bridge/names.js";
 import { toolResultToMcpContent } from "../tool-bridge/results.js";
 
 export const PROVIDER_ID = "claude-bridge";

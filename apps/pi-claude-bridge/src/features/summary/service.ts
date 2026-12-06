@@ -14,7 +14,7 @@ import { Errors } from "../../adapters/pi/error-mapping.js";
 import { Prompts } from "../prompt/service.js";
 import { Configuration } from "../../configuration/service.js";
 import { ClaudeClient } from "../../adapters/claude/client.js";
-import { StreamEvents } from "../../adapters/pi/stream-events.js";
+import { StreamEvents } from "../query/stream-events.js";
 import { createAssistantMessageEventStream, type AssistantMessageEventStream, type Context, type Model, type SimpleStreamOptions } from "@earendil-works/pi-ai";
 import type { query } from "@anthropic-ai/claude-agent-sdk";
 

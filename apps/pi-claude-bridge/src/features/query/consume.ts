@@ -7,7 +7,7 @@ import { acquireQueryMessages } from "../../adapters/claude/messages.js";
 import { Diagnostics } from "../../diagnostics/service.js";
 import { Errors } from "../../adapters/pi/error-mapping.js";
 import { Configuration } from "../../configuration/service.js";
-import { StreamEvents } from "../../adapters/pi/stream-events.js";
+import { StreamEvents } from "./stream-events.js";
 import type { QueryContext } from "./state.js";
 
 export function createQueryConsumer({ diagnostics, errors, configuration, events }: QueryConsumerDependencies): QueryConsumerServices {

@@ -12,13 +12,13 @@ import { SessionSyncLive } from "../features/session/service.js";
 import { SessionEventsLive } from "./session-events.js";
 import { PlanDetectionLive } from "../features/models/plan-detection.js";
 import { ToolBridgeLive } from "../features/tool-bridge/service.js";
-import { StreamEventsLive } from "../adapters/pi/stream-events.js";
+import { StreamEventsLive } from "../features/query/stream-events.js";
 import { QueryConsumerLive } from "../features/query/consume.js";
 import { SummaryLive } from "../features/summary/service.js";
 import { QueryCompletionLive } from "../features/query/completion.js";
 import { QueryServiceLive } from "../features/query/service.js";
 import { RequestsLive } from "./requests.js";
-import { PiBridgeLive } from "../adapters/pi/registration.js";
+import { PiBridgeLive } from "./registration.js";
 
 // Each layer object is shared within this graph; ManagedRuntime's memo map builds
 // every instance-local service exactly once. No partial object or late DI writes.

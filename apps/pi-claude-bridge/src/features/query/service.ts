@@ -7,7 +7,7 @@ import { Configuration } from "../../configuration/service.js";
 import { Diagnostics } from "../../diagnostics/service.js";
 import { ToolBridge } from "../tool-bridge/service.js";
 import { QueryCompletion } from "./completion.js";
-import { StreamEvents } from "../../adapters/pi/stream-events.js";
+import { StreamEvents } from "./stream-events.js";
 import { Prompts } from "../prompt/service.js";
 import { Errors } from "../../adapters/pi/error-mapping.js";
 import { SessionSync } from "../session/service.js";

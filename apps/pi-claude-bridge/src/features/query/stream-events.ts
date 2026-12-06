@@ -1,46 +1,18 @@
 import { Context as ServiceContext, Effect, Layer } from "effect";
-import type { SdkUsage, StreamEventsDependencies, StreamEventsServices } from "./types.js";
-import { fromPromise } from "../effects.js";
+import type { StreamEventsDependencies, StreamEventsServices } from "./types.js";
+import type { SdkUsage } from "../../adapters/pi/types.js";
 import { Diagnostics } from "../../diagnostics/service.js";
-import { ToolBridge } from "../../features/tool-bridge/service.js";
-import { QueryContext } from "../../features/query/state.js";
-import { rateLimitResponse } from "./rate-limit.js";
-import { updateUsage } from "./usage.js";
+import { ToolBridge } from "../tool-bridge/service.js";
+import { createTurnStream } from "./turn-stream.js";
+import type { QueryContext } from "./state.js";
+import { mapStopReason, newAssistantOutput, parsePartialJson } from "../../adapters/pi/assistant-message.js";
+import { updateUsage } from "../../adapters/pi/usage.js";
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
-import type { AssistantMessageEventStream } from "@earendil-works/pi-ai";
 import type { Model } from "@earendil-works/pi-ai";
-import type { SimpleStreamOptions } from "@earendil-works/pi-ai";
 
 export function createStreamEvents({ diagnostics, tools }: StreamEventsDependencies): StreamEventsServices {
-	function newAssistantOutput(model: Model<any>, text: string, stopReason: AssistantMessage["stopReason"], errorMessage?: string): AssistantMessage {
-		return {
-			role: "assistant",
-			content: text ? [{ type: "text", text }] : [],
-			api: model.api,
-			provider: model.provider,
-			model: model.id,
-			usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0,
-				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
-			stopReason,
-			...(errorMessage ? { errorMessage } : {}),
-			timestamp: Date.now(),
-		};
-	}
-
-	/** Reports to the call that owns the open stream, before its next event, as pi's own
-	 *  providers do. A failing consumer must not end the turn it is observing. */
-	function reportHeldRateLimit(c: QueryContext, model: Model<any>): Effect.Effect<void> {
-		return Effect.gen(function* () {
-			const info = c.heldRateLimit;
-			const onResponse = c.currentOnResponse;
-			if (!info || !c.currentPiStream || !onResponse) return;
-			c.heldRateLimit = undefined;
-			yield* fromPromise(async () => onResponse(rateLimitResponse(info), model)).pipe(
-				Effect.catch((error) => Effect.sync(() => diagnostics.debug("rate limit: onResponse failed", error))),
-			);
-		});
-	}
+	const { claimCurrentPiStream, reportHeldRateLimit, ensureTurnStarted, finalizeCurrentStream, markStreamComplete } = createTurnStream({ diagnostics });
 
 	// --- Usage helpers ---
 
@@ -64,73 +36,6 @@ export function createStreamEvents({ diagnostics, tools }: StreamEventsDependenc
 		for (const [k, v] of Object.entries(modelUsage)) {
 			diagnostics.debug(`${label}: served contextWindow=${v.contextWindow ?? "?"} maxOutputTokens=${v.maxOutputTokens ?? "?"} servedModel=${k} registered=${model.contextWindow}`);
 		}
-	}
-
-	// --- Provider helpers: misc ---
-
-	function mapStopReason(reason: string | undefined): "stop" | "length" | "toolUse" {
-		switch (reason) {
-			case "tool_use": return "toolUse";
-			case "max_tokens": return "length";
-			case "end_turn": default: return "stop";
-		}
-	}
-
-	function parsePartialJson(input: string, fallback: Record<string, unknown>): Record<string, unknown> {
-		if (!input) return fallback;
-		try { return JSON.parse(input); } catch { return fallback; }
-	}
-
-	// --- Provider: streaming function ---
-	//
-	// Push-based streaming with MCP tool bridge:
-	// 1. streamSimple starts a query() and kicks off consumeQuery() in background
-	// 2. consumeQuery() iterates the SDK generator, pushing events to currentPiStream
-	// 3. On tool_use: ends the current pi stream, nulls it out. The MCP handler
-	//    blocks the generator naturally — no events arrive until resolved.
-	// 4. Pi executes the tool, calls streamSimple again. We swap in the new stream,
-	//    resolve the MCP handler, and the generator unblocks — events flow to new stream.
-	//
-	// Note: resetTurnState clears turnSawStreamEvent while the generator may still
-	// have queued messages from the previous turn. This is safe because step 3 nulls
-	// currentPiStream, so any leftover messages hit the `!c.currentPiStream` guard
-	// in consumeQuery and are skipped before resetTurnState runs.
-
-	const completedStreams = new WeakSet<object>();
-
-	function markStreamComplete(stream: AssistantMessageEventStream | null): void {
-		if (stream) completedStreams.add(stream as object);
-	}
-
-	function claimCurrentPiStream(stream: AssistantMessageEventStream, label: string, c: QueryContext, options: SimpleStreamOptions | undefined): void {
-		if (c.currentPiStream && !completedStreams.has(c.currentPiStream as object)) {
-			diagnostics.debug(`WARNING: currentPiStream overwritten before terminal event (${label}); activeQuery=${Boolean(c.activeQuery)} pendingHandlers=${c.pendingToolCalls.size}`);
-		}
-		c.currentPiStream = stream;
-		c.currentOnResponse = options?.onResponse;
-	}
-
-	function ensureTurnStarted(c: QueryContext): void {
-		if (!c.turnStarted && c.currentPiStream && c.turnOutput) {
-			c.currentPiStream!.push({ type: "start", partial: c.turnOutput });
-			c.turnStarted = true;
-		}
-	}
-
-	function finalizeCurrentStream(c: QueryContext, stopReason?: string): void {
-		if (!c.currentPiStream || !c.turnOutput) return;
-		diagnostics.debug(`provider: finalizeCurrentStream called, stopReason=${stopReason}, turnOutput=${JSON.stringify({stopReason: c.turnOutput!.stopReason, error: c.turnOutput!.errorMessage})}`);
-		if (!c.turnStarted) ensureTurnStarted(c);
-		const stream = c.currentPiStream;
-		if (c.turnOutput.stopReason === "error") {
-			stream!.push({ type: "error", reason: "error", error: c.turnOutput });
-		} else {
-			const reason = stopReason === "length" ? "length" : "stop";
-			stream!.push({ type: "done", reason, message: c.turnOutput });
-		}
-		markStreamComplete(stream);
-		stream!.end();
-		c.currentPiStream = null;
 	}
 
 	/** Maps Anthropic stream events to pi stream events (text, thinking, toolcall).

@@ -9,7 +9,7 @@ import { Diagnostics } from "../../diagnostics/service.js";
 import { ClaudeClient } from "../../adapters/claude/client.js";
 import { PlanDetection } from "../models/plan-detection.js";
 import { ToolBridge } from "../tool-bridge/service.js";
-import { StreamEvents } from "../../adapters/pi/stream-events.js";
+import { StreamEvents } from "./stream-events.js";
 import { QueryContext } from "./state.js";
 import { deleteSession } from "cc-session-io";
 

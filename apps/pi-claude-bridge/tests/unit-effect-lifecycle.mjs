@@ -5,7 +5,7 @@ import { Configuration } from "../src/configuration/service.js";
 import { QueryRegistry } from "../src/features/query/registry.js";
 import { SessionStore } from "../src/features/session/mirror-store.js";
 import { acquireQueryMessages } from "../src/adapters/claude/messages.js";
-import { MCP_TOOL_PREFIX } from "../src/features/prompt/skills.js";
+import { MCP_TOOL_PREFIX } from "../src/features/tool-bridge/names.js";
 
 const instances = [];
 const servers = [];
