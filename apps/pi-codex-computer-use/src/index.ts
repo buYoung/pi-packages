@@ -16,7 +16,7 @@ import {
     type ToolCatalog,
     ToolCatalogStore,
 } from "./connection/tool-catalog.js";
-import { createElicitationHandler } from "./elicitation/elicitation.js";
+import { createElicitationHandler } from "./elicitation/dialog.js";
 import { BridgeLog } from "./log.js";
 import { discoverRuntime, type RuntimePlan } from "./runtime/discovery.js";
 import {
@@ -430,25 +430,27 @@ export {
     ToolCatalogStore,
 } from "./connection/tool-catalog.js";
 export {
-    type ApprovalChoice,
     AUTO_APPROVE_RESPONSE,
-    buildOptions,
     type Classification,
     classify,
-    createElicitationHandler,
     DECLINE_REASONS,
-    type DialogOption,
     type DisplayParam,
     declineWithMessage,
-    type ElicitationHost,
     type ElicitationKind,
     type FormField,
-    formatDialogTitle,
     isMessageOnlySchema,
     type PersistMode,
     parseFormFields,
+} from "./elicitation/classification.js";
+export {
+    type ApprovalChoice,
+    buildOptions,
+    createElicitationHandler,
+    type DialogOption,
+    type ElicitationHost,
+    formatDialogTitle,
     responseForChoice,
-} from "./elicitation/elicitation.js";
+} from "./elicitation/dialog.js";
 export { BridgeLog, redactSecrets } from "./log.js";
 export {
     BROWSER_FAMILY,

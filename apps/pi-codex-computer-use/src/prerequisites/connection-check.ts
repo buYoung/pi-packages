@@ -8,7 +8,7 @@ import {
     AUTO_APPROVE_RESPONSE,
     classify,
     declineWithMessage,
-} from "../elicitation/elicitation.js";
+} from "../elicitation/classification.js";
 import type { BridgeLog } from "../log.js";
 import type { RuntimeDiscovery } from "../runtime/discovery.js";
 import { buildCallMeta } from "../tools/tools.js";
