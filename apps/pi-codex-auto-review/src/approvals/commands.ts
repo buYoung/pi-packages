@@ -15,13 +15,13 @@ import {
     Spacer,
     Text,
 } from "@earendil-works/pi-tui";
-import type { ApprovalSettingsStore } from "./approval-settings.js";
-import { redact } from "./audit.js";
-import { canonicalJson } from "./canonical-json.js";
-import { GuardError } from "./contracts.js";
-import { type GuardSettings, validateSettings } from "./policy/settings.js";
-import { reviewOnlyModels } from "./review/models.js";
-import type { GuardController } from "./tools/controller.js";
+import { redact } from "../audit.js";
+import { canonicalJson } from "../canonical-json.js";
+import { GuardError } from "../contracts.js";
+import { type GuardSettings, validateSettings } from "../policy/settings.js";
+import { reviewOnlyModels } from "../review/models.js";
+import type { GuardController } from "../tools/controller.js";
+import type { ApprovalSettingsStore } from "./settings-store.js";
 
 type ReviewModel = GuardSettings["reviewModel"];
 type ApprovalMode =

@@ -21,7 +21,7 @@ const requiredFiles = {
         "dist/startup.js",
         "dist/cli.js",
         "dist/tools/executor.js",
-        "dist/approval-commands.js",
+        "dist/approvals/commands.js",
         "dist/policy/rules.js",
         "dist/policy/rule-engine.js",
         "dist/policy/rules-worker.js",

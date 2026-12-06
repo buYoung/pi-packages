@@ -13,7 +13,7 @@ import {
     PiReviewProvider,
     parseAssessment,
     reviewAction,
-} from "../../dist/reviewer.js";
+} from "../../dist/review/reviewer.js";
 import { ControlledClock, fixture } from "../harness/fixtures.mjs";
 import { decision } from "../../dist/policy/engine.js";
 import { digest } from "../../dist/canonical-json.js";

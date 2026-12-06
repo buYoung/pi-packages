@@ -4,8 +4,8 @@ import {
     isRetryableAssistantError,
 } from "@earendil-works/pi-ai";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { ruleDigest } from "./action-identity.js";
-import { canonicalJson, digest, immutable } from "./canonical-json.js";
+import { ruleDigest } from "../action-identity.js";
+import { canonicalJson, digest, immutable } from "../canonical-json.js";
 import {
     type ApprovalPolicy,
     type DecisionKind,
@@ -17,26 +17,23 @@ import {
     type ReviewAssessment,
     type ReviewContext,
     type ReviewResult,
-} from "./contracts.js";
-import { DEFAULT_SETTINGS, type GuardSettings } from "./policy/settings.js";
-import {
-    type ReviewApprovalCache,
-    reviewCacheContext,
-} from "./review/cache.js";
-import { safeEvidence } from "./review/context.js";
+} from "../contracts.js";
+import { DEFAULT_SETTINGS, type GuardSettings } from "../policy/settings.js";
+import { type Clock, deadlineSignal, withSignal } from "../signals.js";
+import { type ReviewApprovalCache, reviewCacheContext } from "./cache.js";
+import { safeEvidence } from "./context.js";
 import {
     INVESTIGATION_TOOLS,
     type ReviewInvestigation,
-} from "./review/investigation.js";
-import { findReviewModel, reviewReasoning } from "./review/models.js";
-import { reviewPolicy } from "./review/policy.js";
-import { isReadOnlyReview } from "./review/read-only.js";
+} from "./investigation.js";
+import { findReviewModel, reviewReasoning } from "./models.js";
+import { reviewPolicy } from "./policy.js";
+import { isReadOnlyReview } from "./read-only.js";
 import {
     isRequestStructure,
     redactReviewData,
     reviewRedactor,
-} from "./review/redaction.js";
-import { type Clock, deadlineSignal, withSignal } from "./signals.js";
+} from "./redaction.js";
 
 export interface ReviewRequest {
     readonly systemPrompt: string;

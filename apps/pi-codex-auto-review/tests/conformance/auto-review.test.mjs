@@ -7,7 +7,7 @@ import {
     CODEX_POLICY_TEMPLATE,
     CODEX_TENANT_POLICY,
 } from "../../dist/review/upstream-policy.js";
-import { parseAssessment } from "../../dist/reviewer.js";
+import { parseAssessment } from "../../dist/review/reviewer.js";
 import {
     liveCaseIds,
     livePolicyCases,

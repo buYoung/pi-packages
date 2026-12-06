@@ -4,7 +4,7 @@ import { expect, test } from "vitest";
 import {
     ApprovalManager,
     FileGrantPersistence,
-} from "../../dist/approvals.js";
+} from "../../dist/approvals/manager.js";
 import {
     AuditLog,
     redact,
@@ -614,8 +614,8 @@ test("[persistence] a second Pi session's persistent rule keeps the first sessio
 });
 test("[persistence] a package approval or settings change from another Pi session is not overwritten", async (t) => {
     const f = await fixture(t);
-    const { PackageApprovalStore } = await import("../../dist/package-approvals.js");
-    const { ApprovalSettingsStore } = await import("../../dist/approval-settings.js");
+    const { PackageApprovalStore } = await import("../../dist/approvals/packages.js");
+    const { ApprovalSettingsStore } = await import("../../dist/approvals/settings-store.js");
     const packagesPath = join(f.control, "package-approvals.json");
     const first = new PackageApprovalStore(packagesPath),
         second = new PackageApprovalStore(packagesPath);

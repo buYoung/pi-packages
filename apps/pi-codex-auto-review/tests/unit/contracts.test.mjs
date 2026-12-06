@@ -25,7 +25,7 @@ import {
 } from "../support/reports.ts";
 import { createRun, writeImmutable } from "../support/evidence-store.mjs";
 import { fixture } from "../harness/fixtures.mjs";
-import { approvalEligible } from "../../dist/approvals.js";
+import { approvalEligible } from "../../dist/approvals/manager.js";
 import { canonicalJson, digest } from "../../dist/canonical-json.js";
 import { createAction, retryIdentity } from "../../dist/action-identity.js";
 import { createProfile } from "../../dist/policy/profile.js";

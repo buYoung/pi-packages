@@ -1,13 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
-import { canonicalJson } from "./canonical-json.js";
-import { GuardError } from "./contracts.js";
+import { canonicalJson } from "../canonical-json.js";
+import { GuardError } from "../contracts.js";
 import {
     type GuardSettings,
     type GuardSettingsInput,
     validateSettings,
-} from "./policy/settings.js";
+} from "../policy/settings.js";
 
 export class ApprovalSettingsStore {
     constructor(

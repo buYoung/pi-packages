@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
-import { ruleDigest } from "./action-identity.js";
-import type { AuditLog } from "./audit.js";
-import { canonicalJson, digest, immutable } from "./canonical-json.js";
+import { ruleDigest } from "../action-identity.js";
+import type { AuditLog } from "../audit.js";
+import { canonicalJson, digest, immutable } from "../canonical-json.js";
 import {
     type ApprovalPolicy,
     EMPTY_DELTA,
@@ -15,22 +15,22 @@ import {
     type PolicyDecision,
     type ReviewContext,
     type ReviewResult,
-} from "./contracts.js";
+} from "../contracts.js";
+import type { GuardSettings } from "../policy/settings.js";
+import { ReviewApprovalCache } from "../review/cache.js";
+import { ReviewLifecycle } from "../review/lifecycle.js";
+import {
+    type ReviewExecutionContext,
+    type ReviewProvider,
+    reviewAction,
+} from "../review/reviewer.js";
+import { type Clock, deadlineSignal, withSignal } from "../signals.js";
 import {
     isPackageCacheEligible,
     type PackageApproval,
     type PackageApprovalScope,
     type PackageApprovalStore,
-} from "./package-approvals.js";
-import type { GuardSettings } from "./policy/settings.js";
-import { ReviewApprovalCache } from "./review/cache.js";
-import { ReviewLifecycle } from "./review/lifecycle.js";
-import {
-    type ReviewExecutionContext,
-    type ReviewProvider,
-    reviewAction,
-} from "./reviewer.js";
-import { type Clock, deadlineSignal, withSignal } from "./signals.js";
+} from "./packages.js";
 
 export type ApprovalChoice = "deny" | "once" | "session" | "persistent";
 export interface ApprovalUI {

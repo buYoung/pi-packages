@@ -14,7 +14,16 @@ import {
     type ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
 import { createAction } from "../action-identity.js";
-import type { Admission, ApprovalManager, ApprovalUI } from "../approvals.js";
+import type {
+    Admission,
+    ApprovalManager,
+    ApprovalUI,
+} from "../approvals/manager.js";
+import {
+    isPackageCacheEligible,
+    type PackageApproval,
+    skillPackageApproval,
+} from "../approvals/packages.js";
 import { type AuditLog, redact } from "../audit.js";
 import { canonicalJson, digest } from "../canonical-json.js";
 import {
@@ -29,11 +38,6 @@ import {
     TOOL_NAMES,
     type WorkerJob,
 } from "../contracts.js";
-import {
-    isPackageCacheEligible,
-    type PackageApproval,
-    skillPackageApproval,
-} from "../package-approvals.js";
 import { powershellIdentity, shellIdentity } from "../pi-host.js";
 import { decision, PolicyEngine } from "../policy/engine.js";
 import { canonicalPath, resolveToolPath } from "../policy/paths.js";
@@ -43,12 +47,12 @@ import { LocalInvestigation } from "../review/investigation.js";
 import { reviewFeedback } from "../review/lifecycle.js";
 import { reviewPolicy } from "../review/policy.js";
 import { reviewRedactor } from "../review/redaction.js";
-import { observeToolUserInput } from "../review/user-input.js";
 import {
     PiReviewProvider,
     type ReviewExecutionContext,
     type ReviewProvider,
-} from "../reviewer.js";
+} from "../review/reviewer.js";
+import { observeToolUserInput } from "../review/user-input.js";
 import { redactedEnvironmentNames, reviewEnvironment } from "./environment.js";
 import type { ToolExecutor } from "./executor.js";
 import {

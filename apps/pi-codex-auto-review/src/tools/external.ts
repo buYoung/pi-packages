@@ -1,7 +1,7 @@
 import type { ToolAnnotations } from "@earendil-works/pi-coding-agent";
+import type { PackageApproval } from "../approvals/packages.js";
 import { immutable } from "../canonical-json.js";
 import type { GuardAction, Json, PolicyDecision } from "../contracts.js";
-import type { PackageApproval } from "../package-approvals.js";
 import { decision } from "../policy/engine.js";
 import type { GuardSettings } from "../policy/settings.js";
 

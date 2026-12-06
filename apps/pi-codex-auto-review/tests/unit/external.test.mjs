@@ -3,7 +3,7 @@ import {
     externalPolicy,
     requiresMcpApproval,
 } from "../../dist/tools/external.js";
-import { approvalEligible } from "../../dist/approvals.js";
+import { approvalEligible } from "../../dist/approvals/manager.js";
 import { createAction } from "../../dist/action-identity.js";
 import { createProfile } from "../../dist/policy/profile.js";
 import { validateSettings } from "../../dist/policy/settings.js";

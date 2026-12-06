@@ -10,16 +10,16 @@ import {
     writeFile,
 } from "node:fs/promises";
 import { basename, dirname, join, relative } from "node:path";
-import { canonicalJson, digest, immutable } from "./canonical-json.js";
-import { GuardError, type PolicyDecision } from "./contracts.js";
+import { canonicalJson, digest, immutable } from "../canonical-json.js";
+import { GuardError, type PolicyDecision } from "../contracts.js";
 import {
     canonicalPath,
     isRemoteWindowsPath,
     resolveToolPath,
-} from "./policy/paths.js";
-import { analyzeShell } from "./shell/bash.js";
-import { executableName } from "./shell/platform-paths.js";
-import { analyzePowerShell } from "./shell/powershell.js";
+} from "../policy/paths.js";
+import { analyzeShell } from "../shell/bash.js";
+import { executableName } from "../shell/platform-paths.js";
+import { analyzePowerShell } from "../shell/powershell.js";
 
 /** An approved MCP tool or skill version; the same content skips a repeated review. */
 export interface PackageApproval {
