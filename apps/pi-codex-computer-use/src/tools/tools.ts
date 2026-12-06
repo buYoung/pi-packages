@@ -17,8 +17,8 @@ import {
     toLlmContent,
 } from "@earendil-works/pi-mcp";
 import type { BridgeConnection } from "../connection/connection.js";
+import type { BridgeLog } from "../connection/log.js";
 import type { ToolCatalog } from "../connection/tool-catalog.js";
-import type { BridgeLog } from "../log.js";
 import { BROWSER_BACKENDS_VARIABLE } from "../runtime/discovery.js";
 import type { ActiveCallTracker } from "./active-call.js";
 

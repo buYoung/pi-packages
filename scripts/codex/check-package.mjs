@@ -50,7 +50,7 @@ const requiredFiles = {
         "dist/commands.js",
         "dist/prerequisites/checks.js",
         "dist/prerequisites/report.js",
-        "dist/log.js",
+        "dist/connection/log.js",
         "dist/settings/settings.js",
         "dist/settings/panel.js",
         "dist/runtime/platform.js",

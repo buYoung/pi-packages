@@ -3,7 +3,7 @@ import type {
     ElicitationHandler,
     ElicitationResult,
 } from "../connection/connection.js";
-import type { BridgeLog } from "../log.js";
+import type { BridgeLog } from "../connection/log.js";
 import type { ActiveCall, ActiveCallTracker } from "../tools/active-call.js";
 import {
     AUTO_APPROVE_RESPONSE,

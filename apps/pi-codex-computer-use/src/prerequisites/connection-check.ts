@@ -4,12 +4,12 @@ import {
     type ElicitationHandler,
     openConnection,
 } from "../connection/connection.js";
+import type { BridgeLog } from "../connection/log.js";
 import {
     AUTO_APPROVE_RESPONSE,
     classify,
     declineWithMessage,
 } from "../elicitation/classification.js";
-import type { BridgeLog } from "../log.js";
 import type { RuntimeDiscovery } from "../runtime/discovery.js";
 import { buildCallMeta } from "../tools/tools.js";
 import type { PrerequisiteCheck } from "./report.js";

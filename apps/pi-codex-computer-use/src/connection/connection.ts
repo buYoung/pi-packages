@@ -9,7 +9,6 @@ import {
     StdioTransport,
     type Tool,
 } from "@earendil-works/pi-mcp";
-import type { BridgeLog } from "../log.js";
 import {
     applyBrowserEnvironment,
     BROWSER_BACKENDS_VARIABLE,
@@ -18,6 +17,7 @@ import {
     TRUSTED_SERVICES_VARIABLE,
 } from "../runtime/discovery.js";
 import type { FeatureState } from "../settings/settings.js";
+import type { BridgeLog } from "./log.js";
 
 /** Codex speaks this version to the runtime (codex-mcp/src/rmcp_client.rs). */
 export const PROTOCOL_VERSION = "2025-06-18";

@@ -2,7 +2,7 @@ import type {
     ExtensionAPI,
     ExtensionCommandContext,
 } from "@earendil-works/pi-coding-agent";
-import type { BridgeLog } from "./log.js";
+import type { BridgeLog } from "./connection/log.js";
 import { checkPrerequisites } from "./prerequisites/checks.js";
 import { checkServiceConnection } from "./prerequisites/connection-check.js";
 import {

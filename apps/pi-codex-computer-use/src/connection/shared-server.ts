@@ -1,5 +1,4 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import type { BridgeLog } from "../log.js";
 import { discoverRuntime, type RuntimePlan } from "../runtime/discovery.js";
 import type { FeatureState } from "../settings/settings.js";
 import {
@@ -8,6 +7,7 @@ import {
     type ElicitationHandler,
     openConnection,
 } from "./connection.js";
+import type { BridgeLog } from "./log.js";
 import {
     catalogKey,
     isSameCatalog,

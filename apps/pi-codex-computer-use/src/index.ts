@@ -5,10 +5,10 @@ import {
     getAgentDir,
 } from "@earendil-works/pi-coding-agent";
 import { registerCodexComputerUseCommand } from "./commands.js";
+import { BridgeLog } from "./connection/log.js";
 import { SharedServer } from "./connection/shared-server.js";
 import { ToolCatalogStore } from "./connection/tool-catalog.js";
 import { createElicitationHandler } from "./elicitation/dialog.js";
-import { BridgeLog } from "./log.js";
 import {
     DEFAULT_FEATURE_STATE,
     FeatureSettingsStore,
@@ -176,6 +176,7 @@ export {
     openConnection,
     PROTOCOL_VERSION,
 } from "./connection/connection.js";
+export { BridgeLog, redactSecrets } from "./connection/log.js";
 export {
     catalogKey,
     isSameCatalog,
@@ -205,7 +206,6 @@ export {
     formatDialogTitle,
     responseForChoice,
 } from "./elicitation/dialog.js";
-export { BridgeLog, redactSecrets } from "./log.js";
 export {
     BROWSER_FAMILY,
     type BrowserCheckOptions,

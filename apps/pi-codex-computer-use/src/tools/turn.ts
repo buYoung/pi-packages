@@ -4,7 +4,7 @@ import type {
     AgentEndEvent,
 } from "@earendil-works/pi-coding-agent";
 import type { BridgeConnection } from "../connection/connection.js";
-import type { BridgeLog } from "../log.js";
+import type { BridgeLog } from "../connection/log.js";
 
 /** Codex's plugin hook events the runtime understands (`SubagentStop` is never emitted by pi). */
 export type HookEventName = "Stop" | "Interrupt";
