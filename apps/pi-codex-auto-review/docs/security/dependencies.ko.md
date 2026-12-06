@@ -30,7 +30,7 @@ pi-packages에서는 루트 `pnpm-lock.yaml`의 Pi 1.4.0으로 개발합니다. 
 
 ### 이전 샌드박스 버전의 조치
 
-이 기록은 샌드박스를 제거하기 전의 것입니다. 당시 높은 심각도 감사 항목 3건을 조치했고, 설치된 `node-forge 1.4.1-0`, `brace-expansion 5.0.12`와 감사 0건을 기록했습니다. 현재 개발 의존성 전체의 감사 결과를 뜻하지는 않습니다. 원래 근거는 [보안 검증 기록](https://github.com/buYoung/pi-packages/blob/main/docs/verification/auto-review/11-dependency-security.json)에 있습니다.
+이 기록은 샌드박스를 제거하기 전의 것입니다. 당시 높은 심각도 감사 항목 3건을 조치했고, 설치된 `node-forge 1.4.1-0`, `brace-expansion 5.0.12`와 감사 0건을 기록했습니다. 현재 개발 의존성 전체의 감사 결과를 뜻하지는 않습니다. 원래 근거는 [보안 검증 기록](https://github.com/buYoung/pi-packages/blob/b556f9cf286ba8bf6cbdf3142d913050b3caa228/docs/verification/auto-review/11-dependency-security.json)에 있습니다.
 
 | 항목 | 적용한 수정 | 배포 상태 |
 | --- | --- | --- |

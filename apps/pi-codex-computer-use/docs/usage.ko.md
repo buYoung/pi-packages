@@ -207,4 +207,4 @@ JSON-RPC 오류 메시지와 데이터를 포함한 긴 텍스트는 탐색한 �
 
 미검증 범위는 Windows 실행, 앱 번들 폴백의 최초 네이티브 서비스 실행, Desktop 종료 상태, 영구 **Always allow**, 다운로드·업로드·전체 CDP·WebMCP와 Guardian 의존 흐름입니다.
 
-근거 문서는 [호스트 지침·설정](https://github.com/buYoung/pi-packages/blob/main/docs/verification/computer-use/09-guidance-and-settings.json), [설정 점검](https://github.com/buYoung/pi-packages/blob/main/docs/verification/computer-use/10-setup-check.json)과 이전 [Computer Use 인계 기록](https://github.com/buYoung/pi-packages/blob/main/docs/verification/computer-use)입니다. OpenAI 런타임은 배포·재허가하지 않습니다. 계정 이용 가능 여부와 적용 약관은 사용자가 확인합니다.
+근거 문서는 [호스트 지침·설정](https://github.com/buYoung/pi-packages/blob/b556f9cf286ba8bf6cbdf3142d913050b3caa228/docs/verification/computer-use/09-guidance-and-settings.json), [설정 점검](https://github.com/buYoung/pi-packages/blob/b556f9cf286ba8bf6cbdf3142d913050b3caa228/docs/verification/computer-use/10-setup-check.json)과 이전 [Computer Use 인계 기록](https://github.com/buYoung/pi-packages/blob/b556f9cf286ba8bf6cbdf3142d913050b3caa228/docs/verification/computer-use)입니다. OpenAI 런타임은 배포·재허가하지 않습니다. 계정 이용 가능 여부와 적용 약관은 사용자가 확인합니다.

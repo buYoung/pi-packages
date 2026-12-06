@@ -30,7 +30,7 @@ The fix proposed by `npm audit fix --force` changes the major version to `releas
 
 ### Remediation for the earlier sandbox version
 
-This record predates the sandbox removal. At that time, three high-severity audit findings were addressed; the installed versions `node-forge 1.4.1-0` and `brace-expansion 5.0.12` and zero audit findings were recorded. It does not describe an audit of all current development dependencies. The original evidence is in the [security verification record](https://github.com/buYoung/pi-packages/blob/main/docs/verification/auto-review/11-dependency-security.json).
+This record predates the sandbox removal. At that time, three high-severity audit findings were addressed; the installed versions `node-forge 1.4.1-0` and `brace-expansion 5.0.12` and zero audit findings were recorded. It does not describe an audit of all current development dependencies. The original evidence is in the [security verification record](https://github.com/buYoung/pi-packages/blob/b556f9cf286ba8bf6cbdf3142d913050b3caa228/docs/verification/auto-review/11-dependency-security.json).
 
 | Item | Applied fix | Release status |
 | --- | --- | --- |

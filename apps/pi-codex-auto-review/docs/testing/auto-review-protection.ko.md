@@ -46,11 +46,11 @@ pnpm --filter @buyong/pi-codex-auto-review test:unit
 
 ## 이전 OS 격리 검증 기록(v0.1.2 이하)
 
-다음 기록은 샌드박스가 있던 `v0.1.2` 이하 소스에 관한 것입니다. GLM5.3 검증은 SDK 경로 4개와 CLI 1개 사례를 구분했습니다. 이전 플랫폼 검증은 [운영체제 검증 기록](https://github.com/buYoung/pi-packages/blob/main/docs/verification/auto-review/17-platform-qualification.json)에, 이전 112개 검증은 [보호 경계 검증 기록](https://github.com/buYoung/pi-packages/blob/main/docs/verification/auto-review/10-protection-matrix.json)에 있습니다. 현재 소스의 실행 결과는 소스 해시가 일치하는 최신 실행 기록으로 확인하세요.
+다음 기록은 샌드박스가 있던 `v0.1.2` 이하 소스에 관한 것입니다. GLM5.3 검증은 SDK 경로 4개와 CLI 1개 사례를 구분했습니다. 이전 플랫폼 검증은 [운영체제 검증 기록](https://github.com/buYoung/pi-packages/blob/b556f9cf286ba8bf6cbdf3142d913050b3caa228/docs/verification/auto-review/17-platform-qualification.json)에, 이전 112개 검증은 [보호 경계 검증 기록](https://github.com/buYoung/pi-packages/blob/b556f9cf286ba8bf6cbdf3142d913050b3caa228/docs/verification/auto-review/10-protection-matrix.json)에 있습니다. 현재 소스의 실행 결과는 소스 해시가 일치하는 최신 실행 기록으로 확인하세요.
 
 개선 전 `85008b0` 시점에는 같은 소스가 macOS, 실제 Linux x64, 네이티브 Docker, 에뮬레이션 Docker에서 각각 142개를 통과했습니다. GLM5.3 네 사례와 Windows의 별도 규칙·사전 거부 검증도 통과했고, 감사 기록 217건과 실제 모델 로그·보고서 7개에 키가 드러나지 않았음을 확인했습니다. 이후 전체 검토에서 기존 검사에 없던 결함이 발견되었습니다. 이 과거 결과는 아래 회귀 사례나 현재 소스의 통과 결과를 대신하지 않습니다.
 
-그 전체 개선의 수정 내역, 최종 실행 근거, 남은 플랫폼 조건은 [Pi 실행 개선 검증 기록](https://github.com/buYoung/pi-packages/blob/main/docs/verification/auto-review/25-pi-runtime-alignment.md)에 정리했습니다.
+그 전체 개선의 수정 내역, 최종 실행 근거, 남은 플랫폼 조건은 [Pi 실행 개선 검증 기록](https://github.com/buYoung/pi-packages/blob/b556f9cf286ba8bf6cbdf3142d913050b3caa228/docs/verification/auto-review/25-pi-runtime-alignment.md)에 정리했습니다.
 
 ### 이전 구조에서 보호되는 경우와 허용되는 경우
 
@@ -107,15 +107,15 @@ pnpm --filter @buyong/pi-codex-auto-review test:unit
 
 확장 검증 중 Docker PID 1 아래에 좀비 프로세스 131개가 쌓이고 `grep`이 스레드를 만들지 못하는 문제를 재현했습니다. 하네스의 `--init`과 고아 프로세스 회수 사전 검사로 해결했으며, PID 한도 256개와 내부 파일·네트워크·seccomp 제한은 그대로 두었습니다.
 
-후속 검사에서는 미리 만든 하드링크가 macOS에서 보호 파일 읽기와 외부 파일 쓰기를 우회하는 것을 재현했습니다. 실행 전에 링크 수와 허용 범위 안의 이름을 대조해 해결했습니다. 또 Pi의 기본 신뢰값으로는 새 프로젝트의 MCP 서버가 승인 도구 호출 전에 시작되는 것을 재현해, 저장된 신뢰나 명시적 선택이 있을 때만 시작하도록 제한했습니다. 재현과 수정 근거는 [하드링크 검증 기록](https://github.com/buYoung/pi-packages/blob/main/docs/verification/auto-review/15-hard-links.json)과 [운영체제 후속 검증 기록](https://github.com/buYoung/pi-packages/blob/main/docs/verification/auto-review/18-platform-followups.json)에 있습니다.
+후속 검사에서는 미리 만든 하드링크가 macOS에서 보호 파일 읽기와 외부 파일 쓰기를 우회하는 것을 재현했습니다. 실행 전에 링크 수와 허용 범위 안의 이름을 대조해 해결했습니다. 또 Pi의 기본 신뢰값으로는 새 프로젝트의 MCP 서버가 승인 도구 호출 전에 시작되는 것을 재현해, 저장된 신뢰나 명시적 선택이 있을 때만 시작하도록 제한했습니다. 재현과 수정 근거는 [하드링크 검증 기록](https://github.com/buYoung/pi-packages/blob/b556f9cf286ba8bf6cbdf3142d913050b3caa228/docs/verification/auto-review/15-hard-links.json)과 [운영체제 후속 검증 기록](https://github.com/buYoung/pi-packages/blob/b556f9cf286ba8bf6cbdf3142d913050b3caa228/docs/verification/auto-review/18-platform-followups.json)에 있습니다.
 
-실제 Ubuntu Docker에서는 외부 AppArmor 정책이 내부 `bwrap`의 마운트를 막았습니다. 하네스는 AppArmor 지원 여부를 확인하고, 소유한 검증 컨테이너에만 `apparmor=unconfined`를 지정합니다. 요청값과 실제 프로필은 실행 보고서에 기록하며, 내부 샌드박스의 파일·네트워크·seccomp 검사는 그대로 실행합니다. 이는 [Docker의 컨테이너별 프로필 선택](https://docs.docker.com/engine/security/apparmor/)을 쓰는 검증 환경 설정입니다. 수정 전후 실행은 [AppArmor 검증 기록](https://github.com/buYoung/pi-packages/blob/main/docs/verification/auto-review/20-docker-apparmor.json)에 있습니다.
+실제 Ubuntu Docker에서는 외부 AppArmor 정책이 내부 `bwrap`의 마운트를 막았습니다. 하네스는 AppArmor 지원 여부를 확인하고, 소유한 검증 컨테이너에만 `apparmor=unconfined`를 지정합니다. 요청값과 실제 프로필은 실행 보고서에 기록하며, 내부 샌드박스의 파일·네트워크·seccomp 검사는 그대로 실행합니다. 이는 [Docker의 컨테이너별 프로필 선택](https://docs.docker.com/engine/security/apparmor/)을 쓰는 검증 환경 설정입니다. 수정 전후 실행은 [AppArmor 검증 기록](https://github.com/buYoung/pi-packages/blob/b556f9cf286ba8bf6cbdf3142d913050b3caa228/docs/verification/auto-review/20-docker-apparmor.json)에 있습니다.
 
-ARM64 커널에서 x64 프로그램을 실행한 추가 검증에서는 142개 중 정상 셸 출력 사례 하나가 3초 제한을 넘겼습니다. 그 기능 검사에서 호출자가 지정한 제한을 15초로 조정했습니다. 별도의 생명주기 검사는 실제 2초 제한, 3.5초 반환 상한, 지연된 파일 변경 차단을 계속 확인합니다. 실행기의 제한 시간 처리는 바꾸지 않았습니다. 처음 실패와 집중 검사 결과는 [에뮬레이션 시간 검증 기록](https://github.com/buYoung/pi-packages/blob/main/docs/verification/auto-review/22-emulated-shell-timing.json)에 있습니다.
+ARM64 커널에서 x64 프로그램을 실행한 추가 검증에서는 142개 중 정상 셸 출력 사례 하나가 3초 제한을 넘겼습니다. 그 기능 검사에서 호출자가 지정한 제한을 15초로 조정했습니다. 별도의 생명주기 검사는 실제 2초 제한, 3.5초 반환 상한, 지연된 파일 변경 차단을 계속 확인합니다. 실행기의 제한 시간 처리는 바꾸지 않았습니다. 처음 실패와 집중 검사 결과는 [에뮬레이션 시간 검증 기록](https://github.com/buYoung/pi-packages/blob/b556f9cf286ba8bf6cbdf3142d913050b3caa228/docs/verification/auto-review/22-emulated-shell-timing.json)에 있습니다.
 
-macOS의 첫 최종 집계는 패키지 검사의 20초 관찰 시간을 넘겼습니다. 관찰 시간을 늘린 진단용 사본은 12.6초에 정상 완료되었고, 원래 검사와 20초 제한을 유지한 재집계도 통과했습니다. 처음 지연된 구체적 원인은 밝히지 못했습니다. [패키지 시간 관찰 검증 기록](https://github.com/buYoung/pi-packages/blob/main/docs/verification/auto-review/24-macos-package-timing.json)에 처음 실패와 이후 성공을 함께 남겼습니다.
+macOS의 첫 최종 집계는 패키지 검사의 20초 관찰 시간을 넘겼습니다. 관찰 시간을 늘린 진단용 사본은 12.6초에 정상 완료되었고, 원래 검사와 20초 제한을 유지한 재집계도 통과했습니다. 처음 지연된 구체적 원인은 밝히지 못했습니다. [패키지 시간 관찰 검증 기록](https://github.com/buYoung/pi-packages/blob/b556f9cf286ba8bf6cbdf3142d913050b3caa228/docs/verification/auto-review/24-macos-package-timing.json)에 처음 실패와 이후 성공을 함께 남겼습니다.
 
-일반 MCP 승인과 엄격 검토는 다릅니다. Codex의 일반 경로는 자동 검토자를 써도 annotation과 승인 모드를 따르지만, 엄격 검토는 그런 생략 조건을 허용하지 않습니다. 바로잡은 동작과 회귀 검사는 [MCP 승인 경로 검증 기록](https://github.com/buYoung/pi-packages/blob/main/docs/verification/auto-review/19-mcp-routing.json)에 있습니다.
+일반 MCP 승인과 엄격 검토는 다릅니다. Codex의 일반 경로는 자동 검토자를 써도 annotation과 승인 모드를 따르지만, 엄격 검토는 그런 생략 조건을 허용하지 않습니다. 바로잡은 동작과 회귀 검사는 [MCP 승인 경로 검증 기록](https://github.com/buYoung/pi-packages/blob/b556f9cf286ba8bf6cbdf3142d913050b3caa228/docs/verification/auto-review/19-mcp-routing.json)에 있습니다.
 
 현재 E2E 검사는 [`tests/e2e/guard.test.mjs`](../../tests/e2e/guard.test.mjs)에 있습니다. 수정 전에 실제 Pi·OS 경로에서 배열 위험 등급이 외부 파일을 바꾸는 현상, 제한된 경로의 `[]`가 형제 파일 쓰기를 허용하는 현상, `node_repl/js`가 승인 없이 MCP 효과를 내는 현상을 재현했습니다. 감사 JSON 실패와 거부 중단 후 직접 명령 실패도 같은 방식으로 재현했습니다. 기본 패키지 검사를 공개 Pi 세션과 실제 MCP 서버까지 실행하도록 넓혔기 때문에, 하위 프로세스 관찰 한도를 20초에서 60초로 바꿨습니다. 실제 실행기의 취소·제한 시간 검사는 따로 유지합니다.
 
