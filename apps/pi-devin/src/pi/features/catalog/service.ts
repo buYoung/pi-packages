@@ -6,7 +6,7 @@ import { modelIDForUID, projectModelVariants, resolveBackendSelection, type Vari
 import { endpoint } from "../../../core/protocol/endpoint.ts";
 import type { Credential } from "../../../core/types.ts";
 import { failWith } from "../../../core/validation.ts";
-import { ExtensionConfig } from "../../app/config.ts";
+import { ExtensionConfig } from "../../config.ts";
 import { Accounts } from "../accounts/service.ts";
 import { CredentialGuard } from "../auth/guard.ts";
 import { AuthState } from "../auth/state.ts";

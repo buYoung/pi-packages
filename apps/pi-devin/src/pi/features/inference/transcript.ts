@@ -5,7 +5,7 @@ import { DevinError } from "../../../core/errors.ts";
 import { imageFromBase64 } from "../../../core/inference/images.ts";
 import type { ChatMessage, ChatTool, ModelInfo } from "../../../core/types.ts";
 import { failWith, object, requiredString } from "../../../core/validation.ts";
-import { DEVIN_API } from "../../features/catalog/constants.ts";
+import { DEVIN_API } from "../catalog/constants.ts";
 
 const REPLAY_PREFIX = "devin:v1:";
 const replayStrings = ["signature", "signatureType", "geminiThoughtSignature", "outputId", "thinkingId", "phase", "modelUid"] as const;

@@ -4,8 +4,8 @@ import type { DevinError } from "../../../core/errors.ts";
 import type { ChatAccumulator } from "../../../core/inference/accumulator.ts";
 import type { ChatMessage, ChatResult, JsonObject } from "../../../core/types.ts";
 import { failWith } from "../../../core/validation.ts";
-import { DEVIN_API } from "../../features/catalog/constants.ts";
-import type { DevinAPI } from "../../features/catalog/types.ts";
+import { DEVIN_API } from "../catalog/constants.ts";
+import type { DevinAPI } from "../catalog/types.ts";
 import { attachReplayMetadata } from "./transcript.ts";
 
 const USAGE_FIELDS = ["inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens"];

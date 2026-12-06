@@ -2,7 +2,7 @@ import { join } from "node:path";
 import { Context, Deferred, Effect, Exit, FiberSet, FileSystem, Layer, Predicate } from "effect";
 import { toDevinFailure, type DevinFailure } from "../../../core/errors.ts";
 import { failWith } from "../../../core/validation.ts";
-import { ExtensionConfig } from "../../app/config.ts";
+import { ExtensionConfig } from "../../config.ts";
 import { fusionOf } from "../catalog/fusion.ts";
 import { ModelCatalog } from "../catalog/service.ts";
 import { onDefaultScheduler } from "../default-scheduler.ts";

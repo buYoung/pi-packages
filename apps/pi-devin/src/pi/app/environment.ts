@@ -9,7 +9,7 @@ import { LoginTransport } from "../features/auth/login.ts";
 import { PiImageCompressor } from "../features/inference/image-compressor.ts";
 import { DisplaySettings, FusionSettings, memoryDisplaySettings, memoryFusionSettings } from "../features/settings/service.ts";
 import { NodeSidekickLauncher } from "../features/sidekick/launcher.ts";
-import { ExtensionConfig } from "./config.ts";
+import { ExtensionConfig } from "../config.ts";
 import type { ExtensionEnvironment } from "./layer.ts";
 
 /**

@@ -342,13 +342,13 @@ Effect를 실행하는 곳은 Pi 어댑터, CLI 진입점, 그리고 Node 콜백
 | --- | --- |
 | core 실행 환경 서비스 | `src/core/services/http-transport.ts`(`HttpTransport`, `NodeHttpTransport`, `FetchHttpTransport`)와 그 `HttpClient` 구현 `http/`, `device-identity.ts`(`DeviceIdentitySource`, `NodeDeviceIdentitySource`, 기기 수집 `collectDeviceIdentity`), `platform.ts`. `CORE_CONTRACT_VERSION = 3` |
 | core 클라이언트·로그인 | `makeConnectClient`, `makeDevinClient`, `exchangeBrowserCode`, `loginAccount`, `login`이 `HttpTransport`(클라이언트는 `DeviceIdentitySource`도)를 요구한다. `makeFingerprintProvider`는 Effect를 반환한다. `makeHttpClient`와 `fetch`·`http` 옵션은 없앴다. |
-| 조립 | `src/pi/app/layer.ts`의 `ProviderLive`·`ExtensionLive`, `runtime.ts`의 `makeProviderRuntime`·`makeExtensionRuntime`, `environment.ts`의 `productionEnvironment`, `config.ts`의 `ExtensionConfig` |
+| 조립 | `src/pi/app/layer.ts`의 `ProviderLive`·`ExtensionLive`, `runtime.ts`의 `makeProviderRuntime`·`makeExtensionRuntime`, `environment.ts`의 `productionEnvironment`, `instance.ts`의 `makeDevinInstance`, `src/pi/config.ts`의 `ExtensionConfig` |
 | 세션 연결·종료 순서 | `src/pi/app/session.ts`의 `attachSession`, `shutdownProvider`. 상태 표시 해제와 사이드킥 정리는 `adapters/pi/registration.ts`의 `session_shutdown`에서 그 앞에 실행한다. |
 | 상태 소유자 | `features/lifetime`(`ProviderLifetime`), `features/auth/state.ts`(`AuthState`), `features/usage/changes.ts`(`UsageChanges`), `features/runs/service.ts`(`Runs`, 내부는 `DevinLifecycle`) |
 | 쿼리 소유자 | 계정 상태: `features/accounts/service.ts`(`Accounts.check`). 카탈로그: `features/catalog/service.ts`(`ModelCatalog`) |
-| 기능 | `CredentialGuard`(`features/auth/guard.ts`), `AccountLogin`(`features/auth/login.ts`), `DevinClients`(`features/clients`), `Inference`(`features/inference`), `Sidekicks`·`SidekickChild`·`SidekickLauncher`(`features/sidekick`) |
+| 기능 | `CredentialGuard`(`features/auth/guard.ts`), `AccountLogin`(`features/auth/login.ts`), `DevinClients`(`features/clients`), `Inference`(`features/inference`, 기록 변환 `transcript.ts`와 응답 스트림 `response-stream.ts` 포함), `Sidekicks`·`SidekickChild`·`SidekickLauncher`(`features/sidekick`) |
 | 기본 스케줄러 | `features/default-scheduler.ts`의 `onDefaultScheduler`: 동기 Pi 호출보다 오래 사는 작업을 Effect 기본 스케줄러에서 실행한다(9.4절). |
-| Pi 어댑터 | `adapters/pi/provider.ts`(`makeDevinProvider`), `oauth.ts`, `registration.ts`(`registerDevinExtension`), `response-stream.ts`, `transcript.ts`, `sidekick-tool.ts`, `usage-status.ts`, `devin-command.ts`, `fusion-command.ts`, `ui/` |
+| Pi 어댑터 | `adapters/pi/provider.ts`(`makeDevinProvider`), `oauth.ts`, `registration.ts`(`registerDevinExtension`), `sidekick-tool.ts`, `usage-status.ts`, `devin-command.ts`, `fusion-command.ts`, `ui/` |
 | 저장소 어댑터 | `adapters/storage/json-file.ts`, `files.ts`(Fusion·표시 설정, 공유 사용량 파일 Layer) |
 | CLI | `src/cli/layer.ts`(`CLILive`), `services/`(`CLIOutput`, `StateFiles`, `SessionStore`, `LoginUI`), `commands/`(`login`, `chat`, `check`, `run`) |
 
@@ -358,6 +358,9 @@ Effect를 실행하는 곳은 Pi 어댑터, CLI 진입점, 그리고 Node 콜백
 - **`LoginTransport` 서비스를 추가했다.** 로그인 코드 교환이 쓰는 전송이다. 운영에서는 Node 전송이고, 테스트는 로그인 교환만 다른 fetch로 바꾼다.
 - **상태 표시줄은 `UsageStatus` 서비스**(`adapters/pi/usage-status.ts`)다. Pi UI 대상을 다루므로 기능이 아니라 어댑터에 두고 `ExtensionLive`에 넣었다.
 - **CLI는 `cli/app/` 디렉터리 대신 `src/cli/layer.ts`와 `main.ts`로 두었다.** 파일 두 개라 디렉터리를 만들 이유가 없었다.
+- **`ExtensionConfig`는 `src/pi/config.ts`에 두었다.** 기능과 어댑터가 읽는 값의 계약이라, 기능이 조립부 `app/`을 가져오지 않도록 조립부 밖에 둔다.
+- **인스턴스 조립 `instance.ts`는 `app/`에 두었다.** 런타임을 만들고 세션을 붙이는 조립 코드다.
+- **기록 변환과 응답 스트림은 `features/inference/`에 두었다.** 추론 요청만 쓰므로, 기능이 어댑터를 가져오지 않도록 어댑터에서 옮겼다.
 - **`R = never` 규칙의 예외는 두 개다.** `DevinClients.open`과 `UsageChanges.subscribe`는 호출자의 `Scope`를 요구한다. 클라이언트와 구독을 호출자의 Scope와 함께 정리하기 위한 의도된 예외다.
 - **`types.ts`는 기능 디렉터리마다와 `adapters/pi`에 둔다.** `app/`, `adapters/storage/`, `core/services/`는 계약이 서비스 태그 옆에 하나뿐이라 따로 두지 않았다.
 

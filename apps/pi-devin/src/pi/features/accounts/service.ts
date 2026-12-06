@@ -1,7 +1,7 @@
 import { Context, Effect, Layer } from "effect";
 import type { Credential, JsonObject } from "../../../core/types.ts";
 import { requiredString } from "../../../core/validation.ts";
-import { ExtensionConfig } from "../../app/config.ts";
+import { ExtensionConfig } from "../../config.ts";
 import { AuthState } from "../auth/state.ts";
 import { evictOldest } from "../bounded.ts";
 import { catalogScope } from "../catalog/scope.ts";

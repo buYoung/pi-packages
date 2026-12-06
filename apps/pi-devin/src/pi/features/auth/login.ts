@@ -5,7 +5,7 @@ import { abortWith } from "../../../core/cancellation.ts";
 import { Cancelled, isTransientConnectionFailure, toDevinFailure } from "../../../core/errors.ts";
 import { HttpTransport, type HttpTransportShape } from "../../../core/services/http-transport.ts";
 import { failWith } from "../../../core/validation.ts";
-import { ExtensionConfig } from "../../app/config.ts";
+import { ExtensionConfig } from "../../config.ts";
 import { Accounts } from "../accounts/service.ts";
 import { ModelCatalog } from "../catalog/service.ts";
 import { DevinClients } from "../clients/service.ts";

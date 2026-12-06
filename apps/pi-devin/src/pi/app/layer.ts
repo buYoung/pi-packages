@@ -17,7 +17,7 @@ import type { DisplaySettings, FusionSettings, UsageStore } from "../features/se
 import type { SidekickLauncher } from "../features/sidekick/launcher.ts";
 import { SidekicksLive } from "../features/sidekick/service.ts";
 import { UsageChangesLive } from "../features/usage/changes.ts";
-import type { ExtensionConfig } from "./config.ts";
+import type { ExtensionConfig } from "../config.ts";
 
 /** What the entry point provides for the provider: its values and external I/O. */
 export type ProviderEnvironment = ExtensionConfig | HttpTransport | LoginTransport | DeviceIdentitySource | ImageCompressor | FusionSettings | DisplaySettings | UsageStore;

@@ -1,22 +1,22 @@
 import type { Model } from "@earendil-works/pi-ai";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Effect, type Layer } from "effect";
-import { ExtensionConfig } from "../../app/config.ts";
-import type { ExtensionEnvironment } from "../../app/layer.ts";
-import { makeExtensionRuntime, type ExtensionServices } from "../../app/runtime.ts";
-import { attachSession, shutdownProvider } from "../../app/session.ts";
-import { fusionOf } from "../../features/catalog/fusion.ts";
-import { ModelCatalog } from "../../features/catalog/service.ts";
-import { DEVIN_STATE_ENTRY } from "../../features/runs/entry.ts";
-import { Runs } from "../../features/runs/service.ts";
-import { SIDEKICK_TOOL_NAME } from "../../features/sidekick/prompts.ts";
-import { Sidekicks } from "../../features/sidekick/service.ts";
-import { runDevinCommand } from "./devin-command.ts";
-import { runFusionCommand } from "./fusion-command.ts";
-import { makeDevinProvider } from "./provider.ts";
-import { PiSidekickHost, sidekickTool } from "./sidekick-tool.ts";
-import type { DevinInstance, RunEvent } from "./types.ts";
-import { UsageStatus } from "./usage-status.ts";
+import { runDevinCommand } from "../adapters/pi/devin-command.ts";
+import { runFusionCommand } from "../adapters/pi/fusion-command.ts";
+import { makeDevinProvider } from "../adapters/pi/provider.ts";
+import { PiSidekickHost, sidekickTool } from "../adapters/pi/sidekick-tool.ts";
+import type { DevinInstance, RunEvent } from "../adapters/pi/types.ts";
+import { UsageStatus } from "../adapters/pi/usage-status.ts";
+import { ExtensionConfig } from "../config.ts";
+import { fusionOf } from "../features/catalog/fusion.ts";
+import { ModelCatalog } from "../features/catalog/service.ts";
+import { DEVIN_STATE_ENTRY } from "../features/runs/entry.ts";
+import { Runs } from "../features/runs/service.ts";
+import { SIDEKICK_TOOL_NAME } from "../features/sidekick/prompts.ts";
+import { Sidekicks } from "../features/sidekick/service.ts";
+import type { ExtensionEnvironment } from "./layer.ts";
+import { makeExtensionRuntime, type ExtensionServices } from "./runtime.ts";
+import { attachSession, shutdownProvider } from "./session.ts";
 
 /**
  * Builds one extension instance: its runtime and services and the behavior the registration calls. It registers nothing with Pi.
