@@ -9,13 +9,13 @@ import {
     AuditLog,
     redact,
 } from "../../dist/audit.js";
-import { decision } from "../../dist/contracts.js";
 import { ReviewContextStore } from "../../dist/review/context.js";
 import {
     ReviewLifecycle,
     reviewFeedback,
 } from "../../dist/review/lifecycle.js";
 import { ControlledClock, fixture } from "../harness/fixtures.mjs";
+import { decision } from "../../dist/policy/engine.js";
 
 const provider = {
     complete: async () => '{"decision":"ask","reason":"confirm"}',

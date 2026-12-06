@@ -1,12 +1,13 @@
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
-import { GuardError, immutable } from "../contracts.js";
-import { commandName } from "./platform-paths.js";
-import { analyzePowerShell } from "./powershell.js";
+import { immutable } from "../canonical-json.js";
+import { GuardError } from "../contracts.js";
+import { analyzeShell } from "../shell/bash.js";
+import { commandName } from "../shell/platform-paths.js";
+import { analyzePowerShell } from "../shell/powershell.js";
 import { evaluateRuleSources } from "./rule-engine.js";
 import type { CompiledRules, PrefixRule, RuleSource } from "./rule-types.js";
-import { analyzeShell } from "./shell.js";
 
 export { matchesRule } from "./rule-engine.js";
 export type {

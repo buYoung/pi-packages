@@ -3,7 +3,8 @@ import type {
     ExtensionFactory,
     InlineExtension,
 } from "@earendil-works/pi-coding-agent";
-import { digest, type Json } from "../contracts.js";
+import { digest } from "../canonical-json.js";
+import type { Json } from "../contracts.js";
 import { mcpPackageApproval } from "../package-approvals.js";
 import type { GuardController } from "./controller.js";
 import type { ExternalToolCall, ExternalToolIdentity } from "./external.js";

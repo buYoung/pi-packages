@@ -11,10 +11,8 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import {
-    createAction,
-    createProfile,
-} from "../../dist/contracts.js";
+import { createAction } from "../../dist/action-identity.js";
+import { createProfile } from "../../dist/policy/profile.js";
 
 export const auditDirectory =
     process.env.PI_GUARD_RUN_DIR ??

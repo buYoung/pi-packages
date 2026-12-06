@@ -17,8 +17,9 @@ import {
 } from "@earendil-works/pi-tui";
 import type { ApprovalSettingsStore } from "./approval-settings.js";
 import { redact } from "./audit.js";
-import { canonicalJson, GuardError } from "./contracts.js";
-import { type GuardSettings, validateSettings } from "./policy/index.js";
+import { canonicalJson } from "./canonical-json.js";
+import { GuardError } from "./contracts.js";
+import { type GuardSettings, validateSettings } from "./policy/settings.js";
 import { reviewOnlyModels } from "./review/models.js";
 import type { GuardController } from "./tools/controller.js";
 

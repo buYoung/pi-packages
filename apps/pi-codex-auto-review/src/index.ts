@@ -20,9 +20,10 @@ import { ApprovalSettingsStore } from "./approval-settings.js";
 import { ApprovalManager, FileGrantPersistence } from "./approvals.js";
 import { AuditLog } from "./audit.js";
 import type { PermissionProfile } from "./contracts.js";
-import { createProfile, GuardError } from "./contracts.js";
+import { GuardError } from "./contracts.js";
 import { PackageApprovalStore } from "./package-approvals.js";
-import { defaultProfile, type GuardSettingsInput } from "./policy/index.js";
+import { createProfile, defaultProfile } from "./policy/profile.js";
+import type { GuardSettingsInput } from "./policy/settings.js";
 import { ReviewApprovalCache } from "./review/cache.js";
 import {
     AUTHORIZATION_ENTRY,

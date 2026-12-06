@@ -1,5 +1,5 @@
+import type { ParsedCommand } from "./bash.js";
 import { commandName } from "./platform-paths.js";
-import type { ParsedCommand } from "./shell.js";
 
 /** A path operand; inexact targets come from wildcards or ambiguous mappings. */
 export interface ShellTarget {

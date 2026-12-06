@@ -4,12 +4,10 @@ import type {
     BeforeAgentStartEvent,
     ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
+import { canonicalJson, digest, immutable } from "../canonical-json.js";
 import {
-    canonicalJson,
-    digest,
     type GuardAction,
     GuardError,
-    immutable,
     type Json,
     type ReviewContext,
     type ReviewContextItem,

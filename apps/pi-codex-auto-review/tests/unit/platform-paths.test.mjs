@@ -1,14 +1,6 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "vitest";
-import { createAction } from "../../dist/contracts.js";
-import {
-    canonicalPath,
-    defaultProfile,
-    defaultTemporaryRoots,
-    PolicyEngine,
-    validateSettings,
-} from "../../dist/policy/index.js";
 import {
     normalizeToolPathInput,
     resolveToolPath,
@@ -22,12 +14,17 @@ import {
     windowsBashOperandPath,
     windowsMissingTailIssue,
     windowsPathIssue,
-} from "../../dist/policy/platform-paths.js";
+} from "../../dist/shell/platform-paths.js";
 import {
     defaultShellIdentity,
     ruleCommands,
 } from "../../dist/policy/rules.js";
 import { fixture } from "../harness/fixtures.mjs";
+import { createAction } from "../../dist/action-identity.js";
+import { canonicalPath } from "../../dist/policy/paths.js";
+import { defaultProfile, defaultTemporaryRoots } from "../../dist/policy/profile.js";
+import { PolicyEngine } from "../../dist/policy/engine.js";
+import { validateSettings } from "../../dist/policy/settings.js";
 
 test("[windows-paths] device namespaces, streams, reserved names and local shares are rejected", () => {
     for (const path of [

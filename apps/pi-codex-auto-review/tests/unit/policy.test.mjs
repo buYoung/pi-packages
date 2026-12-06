@@ -4,26 +4,18 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { expect, test } from "vitest";
 import {
-    createAction,
-    createProfile,
-} from "../../dist/contracts.js";
-import {
-    analyzeShell,
-    canonicalPath,
-    defaultProfile,
-    isWithin,
-    loadSettings,
-    PolicyEngine,
-    resolveToolPath,
-    validateSettings,
-} from "../../dist/policy/index.js";
-import {
     matchesRule,
     parseRules,
     ruleCommands,
 } from "../../dist/policy/rules.js";
 import { shellIdentity } from "../../dist/pi-host.js";
 import { fixture } from "../harness/fixtures.mjs";
+import { createAction } from "../../dist/action-identity.js";
+import { createProfile, defaultProfile } from "../../dist/policy/profile.js";
+import { analyzeShell } from "../../dist/shell/bash.js";
+import { canonicalPath, isWithin, resolveToolPath } from "../../dist/policy/paths.js";
+import { loadSettings, validateSettings } from "../../dist/policy/settings.js";
+import { PolicyEngine } from "../../dist/policy/engine.js";
 
 async function setup(t, settings = {}, profileOverrides = {}) {
     const f = await fixture(t),

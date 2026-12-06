@@ -1,23 +1,20 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
+import { ruleDigest } from "./action-identity.js";
 import type { AuditLog } from "./audit.js";
+import { canonicalJson, digest, immutable } from "./canonical-json.js";
 import {
     type ApprovalPolicy,
-    approvalEligible,
-    canonicalJson,
-    digest,
     EMPTY_DELTA,
     type ExecutionAuthority,
     type Grant,
     type GuardAction,
     GuardError,
-    immutable,
     type PermissionDelta,
     type PolicyDecision,
     type ReviewContext,
     type ReviewResult,
-    ruleDigest,
 } from "./contracts.js";
 import {
     isPackageCacheEligible,
@@ -25,7 +22,7 @@ import {
     type PackageApprovalScope,
     type PackageApprovalStore,
 } from "./package-approvals.js";
-import type { GuardSettings } from "./policy/index.js";
+import type { GuardSettings } from "./policy/settings.js";
 import { ReviewApprovalCache } from "./review/cache.js";
 import { ReviewLifecycle } from "./review/lifecycle.js";
 import {
@@ -103,6 +100,15 @@ export interface Admission {
     readonly review?: ReviewResult;
     readonly authority?: ExecutionAuthority;
     readonly denialId?: string;
+}
+export function approvalEligible(
+    policy: ApprovalPolicy,
+    category: "sandbox" | "rules" | "mcp_elicitations",
+): boolean {
+    return (
+        policy === "on-request" ||
+        (typeof policy === "object" && policy[category] === true)
+    );
 }
 export class ApprovalManager {
     readonly lifecycle = new ReviewLifecycle();

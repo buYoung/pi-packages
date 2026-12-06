@@ -1,11 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect, test } from "vitest";
 import {
-    decision,
-    digest,
-} from "../../dist/contracts.js";
-import { validateSettings } from "../../dist/policy/index.js";
-import {
     AUTHORIZATION_ENTRY,
     REVIEW_CONTEXT_ENTRY,
     ReviewContextStore,
@@ -20,6 +15,9 @@ import {
     reviewAction,
 } from "../../dist/reviewer.js";
 import { ControlledClock, fixture } from "../harness/fixtures.mjs";
+import { decision } from "../../dist/policy/engine.js";
+import { digest } from "../../dist/canonical-json.js";
+import { validateSettings } from "../../dist/policy/settings.js";
 
 test("[review] only ambiguous actions call a separate tool-free current-model request", async (t) => {
     const f = await fixture(t),

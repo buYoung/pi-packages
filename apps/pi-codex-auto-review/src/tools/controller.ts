@@ -13,14 +13,12 @@ import {
     type ToolCallEvent,
     type ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
+import { createAction } from "../action-identity.js";
 import type { Admission, ApprovalManager, ApprovalUI } from "../approvals.js";
 import { type AuditLog, redact } from "../audit.js";
+import { canonicalJson, digest } from "../canonical-json.js";
 import {
     type ActionSource,
-    canonicalJson,
-    createAction,
-    decision,
-    digest,
     type ExecutionOptions,
     type GuardAction,
     GuardError,
@@ -37,15 +35,13 @@ import {
     skillPackageApproval,
 } from "../package-approvals.js";
 import { powershellIdentity, shellIdentity } from "../pi-host.js";
-import {
-    canonicalPath,
-    type GuardSettings,
-    PolicyEngine,
-    resolveToolPath,
-} from "../policy/index.js";
+import { decision, PolicyEngine } from "../policy/engine.js";
+import { canonicalPath, resolveToolPath } from "../policy/paths.js";
+import type { GuardSettings } from "../policy/settings.js";
 import { ReviewContextStore, safeEvidence } from "../review/context.js";
 import { LocalInvestigation } from "../review/investigation.js";
 import { reviewFeedback } from "../review/lifecycle.js";
+import { reviewPolicy } from "../review/policy.js";
 import { reviewRedactor } from "../review/redaction.js";
 import { observeToolUserInput } from "../review/user-input.js";
 import {
@@ -149,6 +145,7 @@ export class GuardController {
         this.currentPolicy = new PolicyEngine(
             options.settings,
             options.profile,
+            reviewPolicy(options.settings.reviewPolicy).digest,
         );
         this.approvals = options.approvals;
     }
@@ -173,7 +170,11 @@ export class GuardController {
                 canonicalJson(settings) === canonicalJson(this.options.settings)
             )
                 return;
-            const policy = new PolicyEngine(settings, this.options.profile);
+            const policy = new PolicyEngine(
+                settings,
+                this.options.profile,
+                reviewPolicy(settings.reviewPolicy).digest,
+            );
             await policy.initialize(cwd);
             this.assertReady();
             await persist(settings);

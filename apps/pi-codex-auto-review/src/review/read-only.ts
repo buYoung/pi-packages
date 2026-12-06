@@ -1,13 +1,13 @@
 import { basename, dirname, resolve } from "node:path";
 import type { GuardAction, PolicyDecision } from "../contracts.js";
-import { commandName } from "../policy/platform-paths.js";
-import { analyzePowerShell } from "../policy/powershell.js";
+import { analyzeShell } from "../shell/bash.js";
+import { commandName } from "../shell/platform-paths.js";
+import { analyzePowerShell } from "../shell/powershell.js";
 import {
     bindPowerShellParameters,
     isProviderPath,
     resolvePowerShellCommand,
-} from "../policy/powershell-commands.js";
-import { analyzeShell } from "../policy/shell.js";
+} from "../shell/powershell-commands.js";
 
 const READ_TOOLS = new Set(["read", "grep", "find", "ls"]);
 const READ_COMMANDS = new Set([

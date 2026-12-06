@@ -4,23 +4,21 @@ import {
     isRetryableAssistantError,
 } from "@earendil-works/pi-ai";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { ruleDigest } from "./action-identity.js";
+import { canonicalJson, digest, immutable } from "./canonical-json.js";
 import {
     type ApprovalPolicy,
-    canonicalJson,
     type DecisionKind,
-    digest,
     type GuardAction,
     GuardError,
-    immutable,
     type Json,
     type PermissionProfile,
     type PolicyDecision,
     type ReviewAssessment,
     type ReviewContext,
     type ReviewResult,
-    ruleDigest,
 } from "./contracts.js";
-import { DEFAULT_SETTINGS, type GuardSettings } from "./policy/index.js";
+import { DEFAULT_SETTINGS, type GuardSettings } from "./policy/settings.js";
 import {
     type ReviewApprovalCache,
     reviewCacheContext,

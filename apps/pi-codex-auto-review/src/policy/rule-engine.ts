@@ -1,8 +1,8 @@
 // Port of the Apache-2.0 Codex execpolicy contracts at CODEX_EXECPOLICY_REVISION.
 // Attribution and upstream revision are recorded in the repository NOTICE.
 import { basename, isAbsolute, normalize, resolve } from "node:path";
+import { executableName } from "../shell/platform-paths.js";
 import { caseFold } from "./case-folding.js";
-import { executableName } from "./platform-paths.js";
 import {
     CODEX_EXECPOLICY_REVISION,
     type CompiledRules,

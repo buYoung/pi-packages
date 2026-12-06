@@ -3,7 +3,7 @@
 // 80b88a700e4300022fe1893ecca9b8376d0c85d9, without tree-sitter: anything outside the
 // subset fails closed. Attribution is recorded in the repository NOTICE.
 import { GuardError } from "../contracts.js";
-import type { ParsedCommand, ShellAnalysis } from "./shell.js";
+import type { ParsedCommand, ShellAnalysis } from "./bash.js";
 
 export interface PowerShellCommand extends ParsedCommand {
     /** Receives the previous command's output, which can bind path parameters. */

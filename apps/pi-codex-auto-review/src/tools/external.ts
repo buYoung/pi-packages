@@ -1,13 +1,9 @@
 import type { ToolAnnotations } from "@earendil-works/pi-coding-agent";
-import {
-    decision,
-    type GuardAction,
-    immutable,
-    type Json,
-    type PolicyDecision,
-} from "../contracts.js";
+import { immutable } from "../canonical-json.js";
+import type { GuardAction, Json, PolicyDecision } from "../contracts.js";
 import type { PackageApproval } from "../package-approvals.js";
-import type { GuardSettings } from "../policy/index.js";
+import { decision } from "../policy/engine.js";
+import type { GuardSettings } from "../policy/settings.js";
 
 export interface ExternalToolIdentity {
     readonly kind: "mcp" | "extension";

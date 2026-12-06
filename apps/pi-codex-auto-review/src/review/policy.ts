@@ -1,4 +1,4 @@
-import { digest } from "../contracts.js";
+import { digest } from "../canonical-json.js";
 import {
     CODEX_POLICY_TEMPLATE,
     CODEX_TENANT_POLICY,
