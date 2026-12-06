@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CHAT_TIMEOUT_MS, completeOllamaChat, MAX_RESPONSE_TOKENS } from "../../src/pi/chat.ts";
+import { CHAT_TIMEOUT_MS, completeOllamaChat, MAX_RESPONSE_TOKENS } from "../lib/chat.ts";
 import { assertRuntimeBoundary, packArtifact, packageRoot, runtimeFiles } from "../lib/verification/artifact.ts";
 import { verifyPackageConsumer } from "../lib/verification/consumer.ts";
 import { withMockFetch } from "./mock-transport.ts";

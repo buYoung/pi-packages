@@ -2,17 +2,17 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { resolvePiCredential } from "../../src/auth/pi-resolver.ts";
-import { readStoredOllamaCloudKey } from "../../src/auth/resolver.ts";
-import { completeOllamaChat } from "../../src/pi/chat.ts";
+import { resolvePiCredential } from "../lib/auth/pi-resolver.ts";
+import { readStoredOllamaCloudKey } from "../lib/auth/resolver.ts";
+import { completeOllamaChat } from "../lib/chat.ts";
 import { chatResponse, withMockFetch } from "./mock-transport.ts";
 import { runFeature, type VerificationFeature } from "./verification.ts";
 
 export const authFeature: VerificationFeature = {
   id: "02-auth",
   cli: "scripts/cli/auth.ts",
-  shared: ["src/auth/pi-resolver.ts"],
-  consumers: ["src/pi/chat.ts", "scripts/generate-limits.ts", "scripts/smoke-web-tools.ts", "src/auth/context.ts"],
+  shared: ["scripts/lib/auth/pi-resolver.ts"],
+  consumers: ["scripts/lib/chat.ts", "scripts/generate-limits.ts", "scripts/smoke-web-tools.ts", "src/auth/context.ts"],
   async verify({ check }) {
     const temp = mkdtempSync(join(tmpdir(), "ollama-auth-fixtures-"));
     const previous = process.env.TEST_OLLAMA_KEY;

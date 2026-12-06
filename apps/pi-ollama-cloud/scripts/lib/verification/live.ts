@@ -8,9 +8,9 @@ import {
   SessionManager,
   SettingsManager,
 } from "@earendil-works/pi-coding-agent";
-import { resolveCredential } from "../../../src/auth/resolver.ts";
-import { CHAT_PROMPT, CHAT_TIMEOUT_MS, completeOllamaChat } from "../../../src/pi/chat.ts";
 import { isWithinOutputBudget } from "../../../src/web/paging.ts";
+import { resolveCredential } from "../auth/resolver.ts";
+import { CHAT_PROMPT, CHAT_TIMEOUT_MS, completeOllamaChat } from "../chat.ts";
 
 export interface LiveReport {
   schemaVersion: 1;

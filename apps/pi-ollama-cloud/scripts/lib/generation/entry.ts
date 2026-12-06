@@ -1,8 +1,8 @@
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { resolveCredential } from "../../../src/auth/resolver.ts";
 import { MODEL_MAX_OUTPUT_TOKENS } from "../../../src/generated/limits.generated.ts";
 import { fetchModelIds } from "../../../src/models/api.ts";
+import { resolveCredential } from "../auth/resolver.ts";
 import { probeMaxTokens } from "./limits.ts";
 import { generateCatalog, generateLimits } from "./pipeline.ts";
 

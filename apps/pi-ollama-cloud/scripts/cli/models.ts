@@ -40,7 +40,7 @@ export const modelsFeature: VerificationFeature = {
   id: "03-model-metadata",
   cli: "scripts/cli/models.ts",
   shared: ["src/models/metadata.ts", "src/models/thinking-levels.ts", "src/models/types.ts"],
-  consumers: ["models.ts", "src/models/catalog.ts", "src/pi/chat.ts"],
+  consumers: ["models.ts", "src/models/catalog.ts", "scripts/lib/chat.ts"],
   async verify({ check }) {
     const fixture: unknown = JSON.parse(
       readFileSync(new URL("../../test/fixtures/models/live-2026-10-18.json", import.meta.url), "utf8"),

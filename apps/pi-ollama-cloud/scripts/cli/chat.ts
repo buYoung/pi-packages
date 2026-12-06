@@ -1,4 +1,4 @@
-import { CHAT_PROMPT, completeOllamaChat } from "../../src/pi/chat.ts";
+import { CHAT_PROMPT, completeOllamaChat } from "../lib/chat.ts";
 
 export async function runChat(modelId: string, signal: AbortSignal): Promise<void> {
   console.log(`\nModel: ${modelId}\nPrompt: ${CHAT_PROMPT}\nWaiting for a response...`);

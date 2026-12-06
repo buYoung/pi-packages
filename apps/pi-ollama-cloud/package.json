@@ -13,9 +13,6 @@
   "files": [
     "src/",
     "!src/cache/types.ts",
-    "!src/auth/resolver.ts",
-    "!src/auth/pi-resolver.ts",
-    "!src/pi/chat.ts",
     "README.md",
     "README.ko.md",
     "CHANGELOG.md",

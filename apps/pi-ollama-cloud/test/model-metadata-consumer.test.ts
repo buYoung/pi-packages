@@ -6,10 +6,10 @@ import type { ExtensionAPI, ProviderConfig } from "@earendil-works/pi-coding-age
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { chatResponse, withMockFetch } from "../scripts/cli/mock-transport.ts";
 import { modelsFeature } from "../scripts/cli/models.ts";
+import { completeOllamaChat } from "../scripts/lib/chat.ts";
 import { MODEL_MAX_OUTPUT_TOKENS } from "../src/generated/limits.generated.ts";
 import extension from "../src/index.ts";
 import { isRecord } from "../src/models/types.ts";
-import { completeOllamaChat } from "../src/pi/chat.ts";
 
 const fixture: unknown = JSON.parse(
   readFileSync(new URL("./fixtures/models/live-2026-10-18.json", import.meta.url), "utf8"),

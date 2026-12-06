@@ -1,8 +1,8 @@
 import { join } from "node:path";
 import { getAgentDir, ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { Effect } from "effect";
-import { OLLAMA_BASE } from "../models/base.ts";
-import { fromPromise, fromSync } from "../shared/effects.ts";
+import { OLLAMA_BASE } from "../../../src/models/base.ts";
+import { fromPromise, fromSync } from "../../../src/shared/effects.ts";
 import type { ResolvedCredential } from "./resolver.ts";
 
 export interface CredentialOptions {
