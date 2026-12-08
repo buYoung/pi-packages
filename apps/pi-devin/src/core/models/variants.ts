@@ -154,11 +154,12 @@ export function projectModelVariants(catalog: ModelCatalog): Effect.Effect<Varia
           group.mappings[level] = uids[0]!;
           continue;
         }
-        // Server catalogs can carry a bare family UID (modelUid === modelFamilyUid) duplicating the
-        // metadata of an explicit level variant, as swe-2-1 does for swe-2-1-low. The explicit variant
-        // wins the level; the bare UID stays selectable as an exact UID. Collisions without a bare
-        // family UID have no principled resolution, so they keep hiding the group.
-        const explicit = uids.filter((uid) => uid !== group.family);
+        // Server catalogs can carry a bare handle duplicating the metadata of an explicit level
+        // variant: swe-2-1 for swe-2-1-low, swe-2-1-lightning for swe-2-1-low-lightning. The uid
+        // naming the level is the explicit variant and wins; the bare handle stays selectable as
+        // an exact UID. Collisions with zero or several level-bearing uids have no principled
+        // resolution, so they keep hiding the group.
+        const explicit = uids.filter((uid) => uid.includes(`-${level}-`) || uid.endsWith(`-${level}`));
         if (explicit.length === 1 && explicit.length < uids.length) group.mappings[level] = explicit[0]!;
         else { group.canPublish = false; group.reason = "ambiguous UID for thinking level"; }
       }

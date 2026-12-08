@@ -184,14 +184,14 @@ test("GPT-5.4 and Claude toggles expose only declared levels, and unverified mod
 
 test("same-level collisions and per-variant limit differences hide the group but keep the exact UIDs", () => {
   const duplicate = configsFor("swe-2-medium")[0];
-  duplicate.modelUid = "synthetic-other-uid";
+  duplicate.modelUid = "synthetic-medium-copy-uid";
   (duplicate.modelInfo as JsonObject).modelUid = duplicate.modelUid;
   (duplicate.modelInfo as JsonObject).aliases = ["swe-2-medium"];
   const colliding = runSync(projectModelVariants(runSync(parseModelCatalog({ clientModelConfigs: [...configsFor("swe-2-medium"), duplicate] }))));
   expect(colliding.groups[0].canPublish).toBe(false);
   expect(() => runSync(resolveBackendSelection(colliding, colliding.groups[0].id, "medium"))).toThrow();
   expect(runSync(resolveBackendSelection(colliding, modelIDForUID("swe-2-medium"), "medium")).uid).toBe("swe-2-medium");
-  expect(runSync(resolveBackendSelection(colliding, modelIDForUID("synthetic-other-uid"), "medium")).uid).toBe("synthetic-other-uid");
+  expect(runSync(resolveBackendSelection(colliding, modelIDForUID("synthetic-medium-copy-uid"), "medium")).uid).toBe("synthetic-medium-copy-uid");
   expect(runSync(getModelByUID(colliding.variants.map((variant) => variant.model), "swe-2-medium")).id).toBe("swe-2-medium");
   const changed = configsFor("swe-2-medium", "swe-2-high");
   (changed[1].modelInfo as JsonObject).maxOutputTokens = 64;
