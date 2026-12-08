@@ -127,6 +127,7 @@ export function projectModelVariants(catalog: ModelCatalog): Effect.Effect<Varia
       });
     }
     const groupMap = new Map<string, VariantGroup>();
+    const levelCandidates = new Map<string, Map<EffectiveThinkingLevel, string[]>>();
     for (const variant of variants) {
       const id = groupModelID(variant.family, variant.dimensions);
       let group = groupMap.get(id);
@@ -136,8 +137,31 @@ export function projectModelVariants(catalog: ModelCatalog): Effect.Effect<Varia
       }
       group.variants.push(variant);
       if (variant.level === undefined || variant.unsupported) continue;
-      if (group.mappings[variant.level]) { group.canPublish = false; group.reason = "ambiguous UID for thinking level"; }
-      else group.mappings[variant.level] = variant.model.id;
+      let byLevel = levelCandidates.get(id);
+      if (!byLevel) {
+        byLevel = new Map();
+        levelCandidates.set(id, byLevel);
+      }
+      const uids = byLevel.get(variant.level) ?? [];
+      uids.push(variant.model.id);
+      byLevel.set(variant.level, uids);
+    }
+    for (const group of groupMap.values()) {
+      const byLevel = levelCandidates.get(group.id);
+      if (!byLevel) continue;
+      for (const [level, uids] of byLevel) {
+        if (uids.length === 1) {
+          group.mappings[level] = uids[0]!;
+          continue;
+        }
+        // Server catalogs can carry a bare family UID (modelUid === modelFamilyUid) duplicating the
+        // metadata of an explicit level variant, as swe-2-1 does for swe-2-1-low. The explicit variant
+        // wins the level; the bare UID stays selectable as an exact UID. Collisions without a bare
+        // family UID have no principled resolution, so they keep hiding the group.
+        const explicit = uids.filter((uid) => uid !== group.family);
+        if (explicit.length === 1 && explicit.length < uids.length) group.mappings[level] = explicit[0]!;
+        else { group.canPublish = false; group.reason = "ambiguous UID for thinking level"; }
+      }
     }
     for (const group of groupMap.values()) {
       const supported = group.variants.filter((variant) => variant.level !== undefined && !variant.unsupported);

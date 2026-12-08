@@ -202,6 +202,21 @@ test("same-level collisions and per-variant limit differences hide the group but
   expect(exact.find((model) => model.id === "swe-2-high")!.maxTokens).toBe(64);
 });
 
+test("a bare family UID duplicating an explicit level variant yields the level but stays an exact UID", () => {
+  // swe-2-1 in the live catalog: bare modelUid === modelFamilyUid with metadata identical to the -low variant.
+  const bare = configsFor("swe-2-medium")[0];
+  bare.modelUid = "swe-2";
+  (bare.modelInfo as JsonObject).modelUid = "swe-2";
+  const colliding = runSync(projectModelVariants(runSync(parseModelCatalog({ clientModelConfigs: [bare, ...configsFor("swe-2-medium", "swe-2-high")] }))));
+  expect(colliding.groups.length).toBe(1);
+  const group = colliding.groups[0];
+  expect(group.canPublish).toBe(true);
+  expect(group.mappings.medium).toBe("swe-2-medium");
+  expect(group.mappings.high).toBe("swe-2-high");
+  expect(runSync(resolveBackendSelection(colliding, group.id, "medium")).uid).toBe("swe-2-medium");
+  expect(runSync(resolveBackendSelection(colliding, modelIDForUID("swe-2"), "medium")).uid).toBe("swe-2");
+});
+
 test("disabled and duplicate UIDs are not bypassed and the catalog input is not mutated", () => {
   const changed = configsFor("swe-2-medium", "swe-2-high"); changed[0].disabled = true;
   const before = JSON.stringify(changed);
