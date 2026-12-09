@@ -1,0 +1,63 @@
+name: Bug report
+description: Report a bug in one of the packages.
+labels:
+  - bug
+assignees:
+  - buYoung
+body:
+  - type: dropdown
+    id: package
+    attributes:
+      label: Package
+      description: Which package is affected?
+      options:
+        - "@buyong/pi-background-exec"
+        - "@buyong/pi-claude-bridge"
+        - "@buyong/pi-codex"
+        - "@buyong/pi-codex-auto-review"
+        - "@buyong/pi-codex-computer-use"
+        - "@buyong/pi-codex-fast-mode"
+        - "@buyong/pi-codex-image-gen"
+        - "@buyong/pi-codex-memory"
+        - "@buyong/pi-devin"
+        - "@buyong/pi-mcp-adapter"
+        - "@buyong/pi-ollama-cloud"
+        - "@buyong/pi-redact"
+        - "@buyong/pi-refuseless"
+        - "@buyong/redact"
+        - Other / workspace
+    validations:
+      required: true
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Describe the actual behavior and what you expected instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: Minimal steps, commands, or inputs to reproduce the issue.
+    validations:
+      required: false
+
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Package version, Pi version, Node.js version, and OS.
+      placeholder: "e.g. @buyong/pi-devin 0.1.18, Pi 1.8.0, Node 22.19, macOS"
+    validations:
+      required: false
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or error output
+      description: Relevant logs, stack traces, or screenshots (redact any secrets or tokens).
+    validations:
+      required: false
