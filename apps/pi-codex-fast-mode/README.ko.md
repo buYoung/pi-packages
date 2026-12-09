@@ -178,7 +178,7 @@ pnpm --filter @buyong/pi-codex-fast-mode exec pi -ne -e ./dist/index.js
 2. Pi 안에서 `/codex-fast session fast`, 그다음 `/codex-fast status`를 실행합니다. 상태에 세션 속도가 표시되고 설정 파일은 바뀌지 않습니다.
 3. `/codex-fast session clear` 또는 `/reload` 뒤 `status`를 다시 실행합니다. `Session speed: not set`이 표시됩니다.
 
-릴리스 준비는 [저장소 배포 절차](https://github.com/buYoung/pi-packages/blob/main/README.ko.md#공통-ci와-패키지별-배포)를 참고하세요.
+릴리스 준비는 [저장소 배포 절차](https://github.com/buYoung/pi-packages/blob/main/docs/releasing.ko.md)를 참고하세요.
 
 ## 라이선스
 

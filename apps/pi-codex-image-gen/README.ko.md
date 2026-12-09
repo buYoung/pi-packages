@@ -186,7 +186,7 @@ tar xzf /tmp/pi-codex-image-gen-try/*.tgz -C /tmp/pi-codex-image-gen-try
 pi -ne -e /tmp/pi-codex-image-gen-try/package/dist/index.js --skill /tmp/pi-codex-image-gen-try/package/skills
 ```
 
-패키지 준비는 [저장소 배포 절차](https://github.com/buYoung/pi-packages/blob/main/README.ko.md#공통-ci와-패키지별-배포)를 참고하세요.
+패키지 준비는 [저장소 배포 절차](https://github.com/buYoung/pi-packages/blob/main/docs/releasing.ko.md)를 참고하세요.
 
 ## 라이선스
 

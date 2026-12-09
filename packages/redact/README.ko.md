@@ -216,7 +216,7 @@ pnpm --filter @buyong/redact test:unit
 
 일반 빌드·JavaScript 테스트에는 Rust가 필요하지 않습니다. 선택적인 Rust 대조 검증은 설치 단계가 아니며, 필요한 별도 도구 조건은 `packages/redact/scripts/rust-differential/`에 있습니다.
 
-독립 릴리스는 [저장소 배포 절차](https://github.com/buYoung/pi-packages/blob/main/README.ko.md#공통-ci와-패키지별-배포)를 참고하세요. 이 패키지를 npm에서 설치하는 `@buyong/pi-codex-auto-review`와 `@buyong/pi-redact`가 새 버전을 필요로 하면, 그 패키지보다 이 패키지를 먼저 릴리스하세요.
+독립 릴리스는 [저장소 배포 절차](https://github.com/buYoung/pi-packages/blob/main/docs/releasing.ko.md)를 참고하세요. 이 패키지를 npm에서 설치하는 `@buyong/pi-codex-auto-review`와 `@buyong/pi-redact`가 새 버전을 필요로 하면, 그 패키지보다 이 패키지를 먼저 릴리스하세요.
 
 ## 라이선스
 

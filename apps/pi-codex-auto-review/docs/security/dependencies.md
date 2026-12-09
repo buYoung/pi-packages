@@ -10,7 +10,7 @@ An installed dependency's `overrides` do not apply to the consumer project, and 
 
 The Pi host remains in `peerDependencies` and is not bundled. `@buyong/redact` is a regular `dependencies` entry, not a bundled one; the archive contains only a reference to it. This repository's development lockfile does not change or guarantee the `brace-expansion` version of a separately installed Pi.
 
-Run `pnpm pack` in the package directory to apply the prepack checks. The current source builds and packages JavaScript without a Rust compiler or platform executable, and consumer installation needs no security patch script. See the [repository release process](https://github.com/buYoung/pi-packages#shared-ci-and-per-package-releases).
+Run `pnpm pack` in the package directory to apply the prepack checks. The current source builds and packages JavaScript without a Rust compiler or platform executable, and consumer installation needs no security patch script. See the [repository release process](https://github.com/buYoung/pi-packages/blob/main/docs/releasing.md).
 
 ## Development dependencies in this repository
 

@@ -92,7 +92,7 @@ pnpm --filter @buyong/pi-codex-computer-use exec pi -ne -e ./dist/index.js
 
 `-ne` disables automatic extension discovery and `-e` loads this extension for one invocation. The typecheck, lint, and test steps should exit successfully. `test` builds the extension and checks runtime discovery against temporary fixtures; it does not prove live app/browser connectivity. After source changes, rebuild and reload/restart Pi, then run `/computer-use status` again: expect a running server or an explicit runtime error, not hidden tools with a stale `running` footer.
 
-For package releases, use the [repository release process](https://github.com/buYoung/pi-packages#shared-ci-and-per-package-releases).
+For package releases, use the [repository release process](https://github.com/buYoung/pi-packages/blob/main/docs/releasing.md).
 
 ## License
 

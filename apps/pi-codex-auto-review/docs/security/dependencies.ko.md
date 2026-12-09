@@ -10,7 +10,7 @@
 
 Pi 호스트는 `peerDependencies`로 두고 묶지 않습니다. `@buyong/redact`는 묶은 의존성이 아니라 일반 `dependencies` 항목이며, 배포 압축 파일에는 그 참조만 들어갑니다. 이 저장소의 개발용 잠금 파일은 별도로 설치된 Pi의 `brace-expansion` 버전을 바꾸거나 보장하지 않습니다.
 
-패키지 디렉터리에서 `pnpm pack`을 실행하면 게시 전 검사가 적용됩니다. 현재 소스는 Rust 컴파일러나 플랫폼별 실행 파일 없이 JavaScript를 빌드·패키징하며, 소비자가 설치할 때 보안 보정용 설치 스크립트도 필요하지 않습니다. [저장소 배포 절차](https://github.com/buYoung/pi-packages/blob/main/README.ko.md#공통-ci와-패키지별-배포)를 참고하세요.
+패키지 디렉터리에서 `pnpm pack`을 실행하면 게시 전 검사가 적용됩니다. 현재 소스는 Rust 컴파일러나 플랫폼별 실행 파일 없이 JavaScript를 빌드·패키징하며, 소비자가 설치할 때 보안 보정용 설치 스크립트도 필요하지 않습니다. [저장소 배포 절차](https://github.com/buYoung/pi-packages/blob/main/docs/releasing.ko.md)를 참고하세요.
 
 ## 이 저장소의 개발 의존성
 
