@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [0.1.19] - 2026-12-10
+
 ### 해결된 것
 
 - SWE-2.1이 `/model`에 모델 두 개(`swe-2-1`, `swe-2-1-fast-mode-ultrafast`)로 나타나고, low부터 max까지 추론 수준을 `/thinking`으로 고릅니다. 이전에는 카탈로그의 `swe-2-1`과 `swe-2-1-lightning`이 `swe-2-1-low`, `swe-2-1-low-lightning`과 같은 추론 수준을 가리켜서 SWE-2.1의 UID가 모두 따로 나열됐습니다. 이제 모델 ID `swe-2-1`은 그룹을 가리키고, UID `swe-2-1` 자체는 `swe-2-1-exact`입니다. `devin/swe-2-1`이나 추론 수준이 붙은 SWE-2.1 UID를 선택해 두었다면 모델을 다시 선택하세요.

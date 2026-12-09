@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.1.19] - 2026-12-10
+
 ### Fixed
 
 - SWE-2.1 appears in `/model` as two models, `swe-2-1` and `swe-2-1-fast-mode-ultrafast`, whose level from low to max you pick with `/thinking`. Before, every SWE-2.1 UID was listed on its own, because the catalog's `swe-2-1` and `swe-2-1-lightning` carry the same level as `swe-2-1-low` and `swe-2-1-low-lightning`. The model ID `swe-2-1` now names the group, and the `swe-2-1` UID itself is `swe-2-1-exact`. If you selected `devin/swe-2-1` or a SWE-2.1 UID with a level, select the model again.
