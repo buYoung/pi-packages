@@ -40,6 +40,16 @@ const strengthNames = new Map<string, EffectiveThinkingLevel>([
 ]);
 const thinkingDimensions = new Set(["Reasoning Effort", "Effort", "Thinking"]);
 
+/** Whether a catalog label names `level` in whole words, as `SWE-2.1 Low` does and `SWE-2.1` does not. */
+function labelNamesLevel(label: string, level: EffectiveThinkingLevel): boolean {
+  const words = label.split(/\s+/);
+  return [...strengthNames].some(([name, named]) => {
+    if (named !== level) return false;
+    const parts = name.split(" ");
+    return words.some((_, start) => parts.every((part, offset) => words[start + offset] === part));
+  });
+}
+
 export function modelIDForUID(uid: string): string { return "uid:" + encodeURIComponent(uid); }
 export function groupModelID(family: string, dimensions: readonly ModelDimension[]): string {
   const key = JSON.stringify(dimensions.map(({ key, order, name }) => [key, order, name]));
@@ -135,13 +145,19 @@ export function projectModelVariants(catalog: ModelCatalog): Effect.Effect<Varia
         groupMap.set(id, group);
       }
       group.variants.push(variant);
-      if (variant.level === undefined || variant.unsupported) continue;
-      if (group.mappings[variant.level]) { group.canPublish = false; group.reason = "ambiguous UID for thinking level"; }
-      else group.mappings[variant.level] = variant.model.id;
     }
     for (const group of groupMap.values()) {
       const supported = group.variants.filter((variant) => variant.level !== undefined && !variant.unsupported);
+      for (const level of EFFECTIVE_THINKING_LEVELS) {
+        const candidates = supported.filter((variant) => variant.level === level);
+        // The catalog can list a handle with the same metadata as a level's own UID: `swe-2-1` beside `swe-2-1-low`, and
+        // `swe-2-1-lightning` beside `swe-2-1-low-lightning`. The UID whose label names the level takes it. Without exactly
+        // one, the level stays out of the group; every candidate remains an exact UID either way.
+        const chosen = candidates.length > 1 ? candidates.filter((variant) => labelNamesLevel(variant.model.name, level)) : candidates;
+        if (chosen.length === 1) group.mappings[level] = chosen[0].model.id;
+      }
       if (!supported.length) { group.canPublish = false; group.reason = "no verified thinking mapping"; }
+      else if (!Object.keys(group.mappings).length) { group.canPublish = false; group.reason = "ambiguous UID for thinking level"; }
       else if (new Set(supported.map((variant) => capabilityKey(variant.model))).size !== 1) {
         group.canPublish = false; group.reason = "variant capabilities differ; use exact UID";
       }

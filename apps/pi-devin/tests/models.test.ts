@@ -182,14 +182,16 @@ test("GPT-5.4 and Claude toggles expose only declared levels, and unverified mod
   }
 });
 
-test("same-level collisions and per-variant limit differences hide the group but keep the exact UIDs", () => {
+test("same-level collisions without one UID naming the level leave the level out, and per-variant limit differences hide the group, but the exact UIDs stay", () => {
   const duplicate = configsFor("swe-2-medium")[0];
   duplicate.modelUid = "synthetic-other-uid";
   (duplicate.modelInfo as JsonObject).modelUid = duplicate.modelUid;
   (duplicate.modelInfo as JsonObject).aliases = ["swe-2-medium"];
-  const colliding = runSync(projectModelVariants(runSync(parseModelCatalog({ clientModelConfigs: [...configsFor("swe-2-medium"), duplicate] }))));
-  expect(colliding.groups[0].canPublish).toBe(false);
+  const colliding = runSync(projectModelVariants(runSync(parseModelCatalog({ clientModelConfigs: [...configsFor("swe-2-medium", "swe-2-high"), duplicate] }))));
+  expect([colliding.groups[0].canPublish, colliding.groups[0].mappings]).toStrictEqual([true, { high: "swe-2-high" }]);
   expect(() => runSync(resolveBackendSelection(colliding, colliding.groups[0].id, "medium"))).toThrow();
+  const alone = runSync(projectModelVariants(runSync(parseModelCatalog({ clientModelConfigs: [...configsFor("swe-2-medium"), duplicate] }))));
+  expect(alone.groups[0].canPublish).toBe(false);
   expect(runSync(resolveBackendSelection(colliding, modelIDForUID("swe-2-medium"), "medium")).uid).toBe("swe-2-medium");
   expect(runSync(resolveBackendSelection(colliding, modelIDForUID("synthetic-other-uid"), "medium")).uid).toBe("synthetic-other-uid");
   expect(runSync(getModelByUID(colliding.variants.map((variant) => variant.model), "swe-2-medium")).id).toBe("swe-2-medium");
@@ -200,6 +202,31 @@ test("same-level collisions and per-variant limit differences hide the group but
   const exact = modelsFromProjection(differentLimits, credential);
   expect(exact.length).toBe(2);
   expect(exact.find((model) => model.id === "swe-2-high")!.maxTokens).toBe(64);
+});
+
+test("a handle sharing a level with the UID that names it keeps the group listed and stays an exact UID", () => {
+  // The live catalog lists swe-2-1 beside swe-2-1-low and swe-2-1-lightning beside swe-2-1-low-lightning with the same metadata.
+  const handle = (uid: string, from: string, label: string) => {
+    const config = configsFor(from)[0];
+    config.modelUid = uid; config.label = label;
+    (config.modelInfo as JsonObject).modelUid = uid;
+    return config;
+  };
+  const configs = [handle("swe-2", "swe-2-medium", "SWE-2"), ...configsFor("swe-2-medium", "swe-2-high", "swe-2-medium-lightning", "swe-2-high-lightning"),
+    handle("swe-2-lightning", "swe-2-medium-lightning", "SWE-2 Lightning")];
+  for (const config of configs) delete config.isRecommended;
+  configs[0].isRecommended = true;
+  const projected = runSync(projectModelVariants(runSync(parseModelCatalog({ clientModelConfigs: configs }))));
+  expect(projected.groups.map((group) => [group.canPublish, group.mappings])).toStrictEqual([
+    [true, { medium: "swe-2-medium", high: "swe-2-high" }],
+    [true, { medium: "swe-2-medium-lightning", high: "swe-2-high-lightning" }],
+  ]);
+  expect(runSync(resolveBackendSelection(projected, projected.groups[0].id, "medium")).uid).toBe("swe-2-medium");
+  expect(runSync(resolveBackendSelection(projected, modelIDForUID("swe-2"), "medium")).uid).toBe("swe-2");
+  expect(modelsFromProjection(projected, credential, { fusion: false }).map((model) => model.id)).toStrictEqual(["swe-2", "swe-2-exact", "swe-2-fast-mode", "swe-2-lightning"]);
+  // The handle is the group's only recommended variant, so the recommended filter keeps the group it marks as recommended.
+  const recommended = modelsFromProjection(projected, credential, { fusion: false, recommendedOnly: true });
+  expect(recommended.map((model) => [model.id, model.devin.recommended])).toStrictEqual([["swe-2", true], ["swe-2-exact", true]]);
 });
 
 test("disabled and duplicate UIDs are not bypassed and the catalog input is not mutated", () => {
