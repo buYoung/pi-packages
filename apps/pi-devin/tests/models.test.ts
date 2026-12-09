@@ -28,30 +28,34 @@ function configsFor(...uids: string[]): JsonObject[] {
   });
 }
 
-test("classifies all 265 fixture catalog entries, lists 65 groups and a single Fusion with readable names, and picks exact UIDs through group levels", () => {
-  expect(projection.variants.length).toBe(265);
-  expect(projection.groups.length).toBe(69);
-  expect(projection.groups.filter((group) => group.canPublish).length).toBe(65);
-  expect(projection.unsupported.map((entry) => entry.uid).sort()).toStrictEqual(["kimi-k2-6", "kimi-k2-7", "swe-1-6", "swe-1-6-fast"]);
-  // Every exact UID maps to a level of a published group, so the lead list keeps only the 65 groups and Fusion.
-  expect(piModels.length).toBe(66);
-  expect(new Set(piModels.map((model) => model.id)).size).toBe(66);
+test("classifies all 1174 fixture catalog entries, lists 73 groups and a single Fusion with readable names, and picks exact UIDs through group levels", () => {
+  expect(projection.variants.length).toBe(1174);
+  expect(projection.groups.length).toBe(269);
+  expect(projection.groups.filter((group) => group.canPublish).length).toBe(73);
+  expect(projection.unsupported.filter((entry) => entry.reason.startsWith("router")).length).toBe(849);
+  expect(projection.unsupported.filter((entry) => !entry.reason.startsWith("router")).map((entry) => entry.uid).sort()).toStrictEqual([
+    "command-reviser", "gpt-5-5-review", "kimi-k2-6", "kimi-k2-7", "opus-4-7-review", "session-titler", "smart-classifier", "swe-1-6", "swe-check", "user-message-records",
+  ]);
+  // Every exact UID except the SWE-2.1 handles maps to a level of a published group, so the lead list keeps the 73 groups, those two and Fusion.
+  expect(piModels.length).toBe(76);
+  expect(new Set(piModels.map((model) => model.id)).size).toBe(76);
+  expect(piModels.filter((model) => isExactID(model.id)).map((model) => model.id)).toStrictEqual(["swe-2-1-exact", "swe-2-1-lightning"]);
   // Pi `/model` shows IDs, so IDs are human-readable slugs. They never reveal the internal key (`family:`), `uid:` or base64.
-  expect(piModels.some((model) => model.id.includes(":") || isExactID(model.id))).toBe(false);
-  for (const id of ["swe-2", "swe-2-fast-mode", "gpt-5.6-sol", "claude-opus-4.8", "claude-opus-4.8-fast-mode", "claude-opus-4.6-1m-context", FUSION_MODEL_ID]) {
+  expect(piModels.some((model) => model.id.includes(":"))).toBe(false);
+  for (const id of ["swe-2", "swe-2-fast-mode-ultrafast", "swe-2-1", "gpt-5.6-sol", "claude-opus-4.8", "claude-opus-5-5-fast-mode", "claude-opus-4.6-1m-context", FUSION_MODEL_ID]) {
     expect(piModels.some((model) => model.id === id), id).toBeTruthy();
   }
   expect(FUSION_MODEL_ID).toBe("fusion");
   // Names add only dimensions whose values differ within a family, and never defaults (0), internal notation or cost wording.
-  expect(new Set(piModels.map((model) => model.name)).size).toBe(66);
+  expect(new Set(piModels.map((model) => model.name)).size).toBe(76);
   expect(piModels.some((model) => /[[\]=]|cost unknown/i.test(model.name))).toBe(false);
   const named = (pattern: RegExp) => piModels.filter((model) => pattern.test(model.id)).map((model) => model.name).sort();
-  expect(named(/^swe-2(-fast-mode)?$/)).toStrictEqual(["SWE-2", "SWE-2 · Fast Mode"]);
+  expect(named(/^swe-2(-fast-mode-ultrafast)?$/)).toStrictEqual(["SWE-2", "SWE-2 · Fast Mode Ultrafast"]);
   expect(named(/^gpt-5\.6-sol(-fast-mode)?$/)).toStrictEqual(["GPT-5.6 Sol", "GPT-5.6 Sol · Fast Mode"]);
   // The sidekick child Pi runs on exact UIDs, so it has every exact UID.
   const childModels = modelsFromProjection(projection, credential, { fusion: false, listsAllExactModels: true });
-  expect([childModels.length, childModels.filter((model) => isExactID(model.id)).length, childModels.some((model) => isFusionModelID(model.id))]).toStrictEqual([326, 261, false]);
-  expect(new Set(childModels.map((model) => model.id)).size).toBe(326);
+  expect([childModels.length, childModels.filter((model) => isExactID(model.id)).length, childModels.some((model) => isFusionModelID(model.id))]).toStrictEqual([388, 315, false]);
+  expect(new Set(childModels.map((model) => model.id)).size).toBe(388);
   const fusions = piModels.filter((model) => isFusionModelID(model.id));
   expect(fusions.map((model) => model.id)).toStrictEqual([FUSION_MODEL_ID]);
   // Without a saved value, the default sidekick (SWE-2 Medium) is paired with its own group as the lead.
@@ -69,7 +73,8 @@ test("classifies all 265 fixture catalog entries, lists 65 groups and a single F
   assertPair(fusionFor(piModels), swe2.id, "swe-2-medium", "SWE-2 Medium");
   expect(piModels.filter((model) => !isFusionModelID(model.id) && model.devin.fusion).length).toBe(0);
   // Recommended filter: models that map a variant the catalog marks isRecommended stay listed as groups; the Fusion entry stays.
-  const recommendedUIDs = new Set(catalog.models.filter((model) => model.isRecommended).map((model) => model.id));
+  // The recommended `adaptive` router is not supported, so it counts for nothing.
+  const recommendedUIDs = new Set(projection.variants.filter((variant) => variant.level !== undefined && !variant.unsupported && variant.model.isRecommended).map((variant) => variant.model.id));
   const mapsRecommended = (model: (typeof piModels)[number]) => Object.values(model.thinkingLevelMap ?? {}).some((uid) => typeof uid === "string" && recommendedUIDs.has(uid));
   const filtered = modelsFromProjection(projection, credential, { recommendedOnly: true });
   expect(recommendedUIDs.size > 0).toBeTruthy();
@@ -84,20 +89,20 @@ test("classifies all 265 fixture catalog entries, lists 65 groups and a single F
     expect([model.name, model.thinkingLevelMap], model.id).toStrictEqual([listed.name, listed.thinkingLevelMap]);
   }
   // In the default projection, groups with a recommended variant are flagged and IDs and counts stay the same.
-  expect(piModels.filter((model) => model.devin.recommended === true).length).toBe(13);
+  expect(piModels.filter((model) => model.devin.recommended === true).length).toBe(14);
   expect(piModels.find((model) => model.id === swe2.id)!.devin.recommended).toBe(true);
   // With a catalog that has no recommended flags, the filter falls back to the default group list.
   const unmarked = runSync(parseModelCatalog({ clientModelConfigs: (raw.clientModelConfigs as JsonObject[]).map((config) => ({ ...config, isRecommended: false })) }));
   const fallback = modelsFromProjection(runSync(projectModelVariants(unmarked)), credential, { recommendedOnly: true });
-  expect([fallback.length, fallback.some((model) => model.devin.recommended)]).toStrictEqual([66, false]);
+  expect([fallback.length, fallback.some((model) => model.devin.recommended)]).toStrictEqual([76, false]);
   // Candidates are published groups and exact UIDs that support tool calls. The saved pair is reflected in the name, thinking levels and lead.
   const choices = fusionChoices(projection);
-  expect(choices.leads.length).toBe(65);
+  expect(choices.leads.length).toBe(73);
   expect(choices.sidekicks.length > 0 && choices.sidekicks.every((item) => isExactID(item.id) && !item.id.includes(":"))).toBeTruthy();
   // Candidates carry the recommended flag too, so the picker can show a badge.
   expect(choices.sidekicks.find((item) => item.id === "swe-2-high")?.recommended).toBe(true);
   expect(choices.sidekicks.find((item) => item.id === "swe-2-medium")?.recommended).toBe(undefined);
-  expect(choices.leads.filter((item) => item.recommended).length).toBe(13);
+  expect(choices.leads.filter((item) => item.recommended).length).toBe(14);
   expect(choices.sidekicks.find((item) => item.id === "swe-2-medium")?.level).toBe("medium");
   const sol = piModels.find((model) => model.id === "gpt-5.6-sol")!;
   expect(sol.thinkingLevelMap!.medium).toBe("gpt-5-6-sol-medium");
@@ -125,18 +130,20 @@ test("classifies all 265 fixture catalog entries, lists 65 groups and a single F
 test("each exact UID and group/level round-trips to the final protobuf request UID and the 5000 output limit", () => {
   let checked = 0;
   const childModels = modelsFromProjection(projection, credential, { fusion: false, listsAllExactModels: true });
+  // The SWE-2.1 handles share their level with the UID that names it, which their group selects.
+  const handles = new Map([["swe-2-1", "swe-2-1-low"], ["swe-2-1-lightning", "swe-2-1-low-lightning"]]);
   for (const variant of projection.variants) {
     if (variant.level === undefined || variant.unsupported) continue;
     const selected = runSync(resolveBackendSelection(projection, modelIDForUID(variant.model.id), variant.level));
     expect(selected.uid).toBe(variant.model.id);
-    // A variant's public ID is its catalog UID.
-    expect(ids.variants.get(variant.model.id)).toBe(variant.model.id);
-    const model = childModels.find((model) => model.id === variant.model.id)!;
+    // A variant's public ID is its catalog UID, with `-exact` when a group already has that ID.
+    expect(ids.variants.get(variant.model.id)).toBe(variant.model.id === "swe-2-1" ? "swe-2-1-exact" : variant.model.id);
+    const model = childModels.find((model) => model.id === ids.variants.get(variant.model.id))!;
     expect(model.contextWindow).toBe(variant.model.contextWindow);
     expect(model.maxTokens).toBe(variant.model.maxOutputTokens);
     expect(model.input.includes("image")).toBe(variant.model.supportsImages);
     const group = projection.groups.find((group) => group.variants.includes(variant))!;
-    expect(runSync(resolveBackendSelection(projection, group.id, variant.level)).uid).toBe(variant.model.id);
+    expect(runSync(resolveBackendSelection(projection, group.id, variant.level)).uid).toBe(handles.get(variant.model.id) ?? variant.model.id);
     const request = chatRequest({ metadata: { apiKey: "fake-only" }, model: selected.uid,
       messages: [{ messageId: "user", source: "CHAT_MESSAGE_SOURCE_USER", prompt: "offline" }],
       systemPrompt: "offline", maxTokens: 5000, cascadeId: "cascade", trajectoryId: "trajectory", includeContext: false,
@@ -146,7 +153,7 @@ test("each exact UID and group/level round-trips to the final protobuf request U
     expect((decoded.configuration as JsonObject).maxTokens).toBe("5000");
     checked++;
   }
-  expect(checked).toBe(261);
+  expect(checked).toBe(315);
 });
 
 test("SWE-2 supported levels, the Lightning dimension, and Pi clamping vs explicit choice", () => {
@@ -177,7 +184,8 @@ test("GPT-5.4 and Claude toggles expose only declared levels, and unverified mod
     expect(getSupportedThinkingLevels(piModels.find((model) => model.id === ids.groups.get(group.id))!)).toStrictEqual(["off", "high"]);
   }
   for (const { uid } of projection.unsupported) {
-    expect(piModels.some((model) => model.id === uid)).toBe(false);
+    // The catalog's `fusion` router shares its UID with this package's Fusion entry.
+    expect(piModels.some((model) => model.id === uid && !isFusionModelID(model.id))).toBe(false);
     expect(() => runSync(resolveBackendSelection(projection, modelIDForUID(uid), "high"))).toThrow(/does not support/);
   }
 });
@@ -205,28 +213,20 @@ test("same-level collisions without one UID naming the level leave the level out
 });
 
 test("a handle sharing a level with the UID that names it keeps the group listed and stays an exact UID", () => {
-  // The live catalog lists swe-2-1 beside swe-2-1-low and swe-2-1-lightning beside swe-2-1-low-lightning with the same metadata.
-  const handle = (uid: string, from: string, label: string) => {
-    const config = configsFor(from)[0];
-    config.modelUid = uid; config.label = label;
-    (config.modelInfo as JsonObject).modelUid = uid;
-    return config;
-  };
-  const configs = [handle("swe-2", "swe-2-medium", "SWE-2"), ...configsFor("swe-2-medium", "swe-2-high", "swe-2-medium-lightning", "swe-2-high-lightning"),
-    handle("swe-2-lightning", "swe-2-medium-lightning", "SWE-2 Lightning")];
-  for (const config of configs) delete config.isRecommended;
-  configs[0].isRecommended = true;
+  // The catalog lists swe-2-1 beside swe-2-1-low and swe-2-1-lightning beside swe-2-1-low-lightning with the same metadata.
+  const configs = (raw.clientModelConfigs as JsonObject[]).filter((config) => String(config.modelUid).startsWith("swe-2-1")).map((config) => structuredClone(config));
+  expect(configs.length).toBe(12);
+  for (const config of configs) config.isRecommended = config.modelUid === "swe-2-1";
   const projected = runSync(projectModelVariants(runSync(parseModelCatalog({ clientModelConfigs: configs }))));
-  expect(projected.groups.map((group) => [group.canPublish, group.mappings])).toStrictEqual([
-    [true, { medium: "swe-2-medium", high: "swe-2-high" }],
-    [true, { medium: "swe-2-medium-lightning", high: "swe-2-high-lightning" }],
-  ]);
-  expect(runSync(resolveBackendSelection(projected, projected.groups[0].id, "medium")).uid).toBe("swe-2-medium");
-  expect(runSync(resolveBackendSelection(projected, modelIDForUID("swe-2"), "medium")).uid).toBe("swe-2");
-  expect(modelsFromProjection(projected, credential, { fusion: false }).map((model) => model.id)).toStrictEqual(["swe-2", "swe-2-exact", "swe-2-fast-mode", "swe-2-lightning"]);
+  const levels = (suffix: string) => Object.fromEntries(["low", "medium", "high", "xhigh", "max"].map((level) => [level, `swe-2-1-${level}${suffix}`]));
+  expect(projected.groups.map((group) => [group.canPublish, group.mappings])).toStrictEqual([[true, levels("")], [true, levels("-lightning")]]);
+  expect(runSync(resolveBackendSelection(projected, projected.groups[0].id, "low")).uid).toBe("swe-2-1-low");
+  expect(runSync(resolveBackendSelection(projected, modelIDForUID("swe-2-1"), "low")).uid).toBe("swe-2-1");
+  expect(modelsFromProjection(projected, credential, { fusion: false }).map((model) => model.id))
+    .toStrictEqual(["swe-2-1", "swe-2-1-exact", "swe-2-1-fast-mode-ultrafast", "swe-2-1-lightning"]);
   // The handle is the group's only recommended variant, so the recommended filter keeps the group it marks as recommended.
   const recommended = modelsFromProjection(projected, credential, { fusion: false, recommendedOnly: true });
-  expect(recommended.map((model) => [model.id, model.devin.recommended])).toStrictEqual([["swe-2", true], ["swe-2-exact", true]]);
+  expect(recommended.map((model) => [model.id, model.devin.recommended])).toStrictEqual([["swe-2-1", true], ["swe-2-1-exact", true]]);
 });
 
 test("disabled and duplicate UIDs are not bypassed and the catalog input is not mutated", () => {

@@ -22,8 +22,8 @@ const FAKE_API_KEY = "host-contract-fake-api-key";
 const SWE2 = "swe-2";
 const FUSION_ID = "fusion";
 const REPORT_PREFIX = "Sidekick report for background handoff";
-const SOL = "gpt-5.6-sol";
-const UNEXPOSED_UIDS = ["kimi-k2-6", "kimi-k2-7", "swe-1-6", "swe-1-6-fast"];
+const LONG_CACHE_MODEL = "gpt-5.5";
+const UNEXPOSED_UIDS = ["kimi-k2-6", "kimi-k2-7", "swe-1-6"];
 const OAUTH_ONLY_TEXT = "API key authentication is not supported";
 const TOOL_ROUNDS = 12;
 const LONG_CACHE_TEXT = "Long cache lifetime is not confirmed";
@@ -356,10 +356,10 @@ async function scenarioRpc(scenario) {
     const mappedUIDs = new Set(models.flatMap((model) => Object.values(model.thinkingLevelMap ?? {}).filter((uid) => typeof uid === "string")));
     const internalIDs = ids.filter((id) => id.includes(":"));
     scenario.step("models", { devin: ids.length, fusion: ids.filter((id) => id === FUSION_ID).length, internal: internalIDs.length, sample: ids.slice(0, 5) });
-    // Exact UIDs covered by groups are hidden, so only 65 groups and 1 Fusion are listed. Names carry no internal notation or cost wording.
+    // Exact UIDs covered by groups are hidden, so the 73 groups, the two SWE-2.1 handles and 1 Fusion are listed. Names carry no internal notation or cost wording.
     // List IDs are human-readable slugs. The internal key (`family:`), `uid:` and base64 never appear.
-    scenario.check("catalog-projection", ids.length === 66 && new Set(ids).size === 66 && internalIDs.length === 0 && ids.includes(FUSION_ID) && ids.includes(SWE2)
-      && ids.includes("swe-2-fast-mode") && !models.some((model) => /[[\]=]|cost unknown/i.test(model.name)), { devin: ids.length, internal: internalIDs });
+    scenario.check("catalog-projection", ids.length === 76 && new Set(ids).size === 76 && internalIDs.length === 0 && ids.includes(FUSION_ID) && ids.includes(SWE2)
+      && ids.includes("swe-2-fast-mode-ultrafast") && !models.some((model) => /[[\]=]|cost unknown/i.test(model.name)), { devin: ids.length, internal: internalIDs });
     scenario.check("unresolved-levels-unexposed", UNEXPOSED_UIDS.every((uid) => !mappedUIDs.has(uid) && !ids.includes(uid)) && mappedUIDs.size > 0,
       { uids: UNEXPOSED_UIDS, mappedUIDs: mappedUIDs.size });
     scenario.check("fusion-default-pairing", models.find((model) => model.id === FUSION_ID)?.name === "Devin Fusion · SWE-2 + SWE-2 Medium",
@@ -452,14 +452,14 @@ async function scenarioRpc(scenario) {
       && levelMaps(filteredModels) === levelMaps(recommendedModels)
       && filteredSettings?.schemaVersion === 1 && filteredSettings.recommendedOnly === true, { listed: filteredModels.length, expected: recommendedModels.length, saved: filteredSettings });
     await rpc.request({ type: "prompt", message: "/devin recommended off" });
-    for (let attempt = 0; attempt < 50 && (listed = await devinIDs()).length !== 66; attempt++) await sleep(100);
+    for (let attempt = 0; attempt < 50 && (listed = await devinIDs()).length !== 76; attempt++) await sleep(100);
     await rpc.request({ type: "prompt", message: "/devin status on" });
     await rpc.request({ type: "prompt", message: "/devin" });
     const devinUI = () => rpc.records.slice(devinFrom).filter((record) => record.type === "extension_ui_request");
     await waitUntil(() => devinUI().some((record) => record.method === "notify" && record.message?.includes("Account quota")), 5_000, "devin report").catch(() => {});
     const devinReport = devinUI().find((record) => record.method === "notify" && record.message?.includes("Account quota"))?.message ?? "";
     scenario.step("devinReport", sanitize(devinReport));
-    scenario.check("devin-command-rpc", listed.length === 66 && /Daily +▕█{10}▏ 100% left/.test(devinReport) && /Usage in status line on/.test(devinReport) && readDevinSettings()?.showUsageStatus === true
+    scenario.check("devin-command-rpc", listed.length === 76 && /Daily +▕█{10}▏ 100% left/.test(devinReport) && /Usage in status line on/.test(devinReport) && readDevinSettings()?.showUsageStatus === true
       && !devinUI().some((record) => record.method === "setStatus" && record.statusKey === "devin-usage")
       && requestsSince(devinBase).every((entry) => entry.method !== "GetCliModelConfigs" && entry.method !== "GetChatMessage"),
     { listed: listed.length, requests: requestsSince(devinBase).map((entry) => entry.method) });
@@ -523,7 +523,7 @@ async function scenarioRpc(scenario) {
     const storeText = existsSync(storePath) ? readFileSync(storePath, "utf8") : "";
     const sidekickOnly = ["swe-2-medium", "swe-2-high", "swe-2-max"];
     const storedSidekick = sidekickOnly.filter((id) => new RegExp(`"id":\\s*"${id}"`).test(storeText));
-    scenario.check("sidekick-models-not-listed", afterSidekick.length === 66 && !afterSidekick.some((id) => sidekickOnly.includes(id)) && storeText.length > 0 && storedSidekick.length === 0,
+    scenario.check("sidekick-models-not-listed", afterSidekick.length === 76 && !afterSidekick.some((id) => sidekickOnly.includes(id)) && storeText.length > 0 && storedSidekick.length === 0,
       { listed: afterSidekick.length, storedSidekick });
 
     // Leaving Fusion deactivates the sidekick
@@ -667,8 +667,8 @@ async function scenarioCache(scenario) {
   scenario.check("default-ephemeral-marks", outcome.result.code === 0 && outcome.chats.length === 1 && outcome.chats[0].cacheMarks[0] === "EPHEMERAL", outcome.observed);
   outcome = await attempt("long-swe2-rejected", SWE2, { PI_CACHE_RETENTION: "long" });
   scenario.check("long-rejected-before-request", outcome.result.code !== 0 && outcome.chats.length === 0 && outcome.observed.output.includes(LONG_CACHE_TEXT), outcome.observed);
-  outcome = await attempt("long-sol-accepted", SOL, { PI_CACHE_RETENTION: "long" }, "medium");
-  scenario.check("long-accepted-24h-model", outcome.result.code === 0 && outcome.chats.length === 1 && outcome.chats[0].chatModelUid === "gpt-5-6-sol-medium"
+  outcome = await attempt("long-24h-accepted", LONG_CACHE_MODEL, { PI_CACHE_RETENTION: "long" }, "medium");
+  scenario.check("long-accepted-24h-model", outcome.result.code === 0 && outcome.chats.length === 1 && outcome.chats[0].chatModelUid === "gpt-5-5-medium"
     && outcome.chats[0].cacheMarks[0] === "EPHEMERAL" && !outcome.chats[0].hasSystemPromptCacheOptions, outcome.observed);
   await finishProcesses(scenario, env);
 }
@@ -748,7 +748,7 @@ async function scenarioTui(scenario) {
     await type("\x1b", 600); await type("\x1b", 600);
     // The query also matches the Fusion name (`… + SWE-2 Medium`), so only item rows are checked for the sidekick variant ID.
     const listsSidekick = (text) => /swe-2-medium \[devin\]/.test(text.slice(text.lastIndexOf("swe-2-medium")));
-    scenario.check("tui-selectors-hide-sidekick-models", scopedTotal === "(1/66)" && selectorTotal === "(1/66)" && !listsSidekick(scopedScreen) && !listsSidekick(selectorScreen),
+    scenario.check("tui-selectors-hide-sidekick-models", scopedTotal === "(1/76)" && selectorTotal === "(1/76)" && !listsSidekick(scopedScreen) && !listsSidekick(selectorScreen),
     { scopedTotal, selectorTotal, scopedAfterSearch: compactScreen(scopedScreen.slice(scopedScreen.lastIndexOf("swe-2-medium"))).slice(0, 160),
       selectorAfterSearch: compactScreen(selectorScreen.slice(selectorScreen.lastIndexOf("swe-2-medium"))).slice(0, 160) });
 

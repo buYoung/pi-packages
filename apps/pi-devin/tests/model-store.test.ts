@@ -44,7 +44,7 @@ test("the real coding-agent catalog file is restored after restart and not appli
     const result = await first.refresh({ providers: ["devin"], allowNetwork: true, force: true });
     expect(result.aborted).toBe(false);
     expect(result.errors.size).toBe(0);
-    expect(first.getModels("devin").length).toBe(66);
+    expect(first.getModels("devin").length).toBe(76);
     expect(calls).toBe(1);
     expect((await readFile(path, "utf8")).includes(credential.sessionToken)).toBe(false);
     const second = await ModelRuntime.create({ credentials, modelsPath: join(directory, "models.json"), modelsStorePath: path, refreshOnCreate: false, allowModelNetwork: false });
