@@ -57,8 +57,9 @@ export function modelsFromProjection(projection: VariantProjection, credential: 
   const isRecommendedOnly = options.recommendedOnly === true && recommendedUIDs.size > 0;
   const isListed = (uids: readonly string[]) => !isRecommendedOnly || uids.some((uid) => recommendedUIDs.has(uid));
   for (const group of published) {
-    if (!isListed(Object.values(group.mappings))) continue;
-    const model = modelDefinition(ids.groups.get(group.id)!, names.get(group.id)!, publishedVariants(group), group.mappings, credential, options.account);
+    const variants = publishedVariants(group);
+    if (!isListed(variants.map((variant) => variant.model.id))) continue;
+    const model = modelDefinition(ids.groups.get(group.id)!, names.get(group.id)!, variants, group.mappings, credential, options.account);
     if (group.variants.some((variant) => variant.model.isRecommended)) model.devin.recommended = true;
     models.push(model);
   }

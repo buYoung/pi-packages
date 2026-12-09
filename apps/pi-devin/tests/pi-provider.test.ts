@@ -320,11 +320,11 @@ test("prompt cache: by default only the newest user or tool result is marked EPH
   } finally { plain.shutdown(); }
   const extended = await providerFixture({ catalog: extendedCacheCatalog });
   try {
-    expect(extended.model.id).toMatch(/^gpt-5.6-sol/);
+    expect(extended.model.id).toMatch(/^gpt-5.5/);
     const accepted = await extended.provider.streamSimple(extended.model, history, { apiKey: providerCredential.sessionToken, reasoning: "medium", cacheRetention: "long" }).result();
     expect(accepted.stopReason, accepted.errorMessage ?? "unexpected finish").toBe("stop");
     const body = extended.requests.find((request) => request.method === CHAT_METHOD)!.body;
-    expect(body.chatModelUid).toBe("gpt-5-6-sol-medium");
+    expect(body.chatModelUid).toBe("gpt-5-5-medium");
     expect(marks(body)).toStrictEqual(expected);
     expect("systemPromptCacheOptions" in body).toBe(false);
   } finally { extended.shutdown(); }

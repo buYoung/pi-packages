@@ -55,7 +55,7 @@ test("factory/getModels needs no auth or network, and the real catalog RPC consu
   await refresh(source, p.context({ credential: undefined, allowNetwork: false }));
   expect(loads).toBe(0);
   await refresh(source, p.context({ baseUrl: "https://override.invalid" }));
-  expect(loads).toBe(1); expect(runSync(source.models).length).toBe(66);
+  expect(loads).toBe(1); expect(runSync(source.models).length).toBe(76);
   const scoped = { ...credential, apiServerURL: "https://override.invalid" };
   // Both listed group IDs and hidden variant IDs (catalog UIDs) resolve.
   expect(runSync(source.resolve("swe-2", "high", scoped)).uid).toBe("swe-2-high");
@@ -99,7 +99,7 @@ test("the persisted catalog holds only allowed fields and restores offline for t
   const restored = createSource(options);
   await refresh(restored, p.context({ allowNetwork: false, stored: saved }));
   expect(runSync(restored.models)).toStrictEqual(runSync(source.models));
-  expect(runSync(restored.unsupported).length).toBe(4);
+  expect(runSync(restored.unsupported).length).toBe(859);
   await refresh(restored, p.context({ stored: saved }));
   expect(calls).toBe(1);
   await refresh(restored, p.context({ stored: saved, force: true }));
@@ -113,7 +113,7 @@ test("the persisted catalog holds only allowed fields and restores offline for t
   const recommendedIDs = runSync(source.models).filter((model) => model.devin.recommended === true || model.devin.fusion).map((model) => model.id);
   expect(recommendedIDs.length > 1 && recommendedIDs.length < runSync(source.models).length).toBeTruthy();
   expect(runSync(filtered.models).map((model) => model.id)).toStrictEqual(recommendedIDs);
-  expect(q.stored()!.models.length).toBe(66);
+  expect(q.stored()!.models.length).toBe(76);
   const afterRestart = createSource(filteredOptions);
   await refresh(afterRestart, q.context({ allowNetwork: false, stored: q.stored() }));
   expect(runSync(afterRestart.models).map((model) => model.id)).toStrictEqual(recommendedIDs);
@@ -124,15 +124,15 @@ test("the persisted catalog holds only allowed fields and restores offline for t
   const childOptions = { ...options, fusion: false as const, listsAllExactModels: true }, r = publications();
   const child = createSource(childOptions);
   await refresh(child, r.context());
-  expect(runSync(child.models).length).toBe(326);
+  expect(runSync(child.models).length).toBe(388);
   const shared = r.stored()!.models.map((model) => model.id);
-  expect([shared.length, shared.includes("swe-2-high"), shared.includes("swe-2")]).toStrictEqual([65, false, true]);
+  expect([shared.length, shared.includes("swe-2-high"), shared.includes("swe-2")]).toStrictEqual([75, false, true]);
   const lead = createSource(options);
   await refresh(lead, r.context({ allowNetwork: false, stored: r.stored() }));
   expect(runSync(lead.models).map((model) => model.id)).toStrictEqual(runSync(source.models).map((model) => model.id));
   const childAgain = createSource(childOptions);
   await refresh(childAgain, r.context({ allowNetwork: false, stored: r.stored() }));
-  expect(runSync(childAgain.models).length).toBe(326);
+  expect(runSync(childAgain.models).length).toBe(388);
 });
 
 test("after an account or endpoint change or logout, the old list is not exposed as authorized models", async () => {
@@ -147,7 +147,7 @@ test("after an account or endpoint change or logout, the old list is not exposed
   expect(runSync(source.models)).toStrictEqual([]);
   // Removing the override does not implicitly reuse the previous one.
   await refresh(source, p.context({ credential: hostCredential, baseUrl: undefined, stored: saved, allowNetwork: false }));
-  expect(runSync(source.models).length).toBe(66);
+  expect(runSync(source.models).length).toBe(76);
   await refresh(source, p.context({ credential: undefined, allowNetwork: false }));
   expect(runSync(source.models)).toStrictEqual([]);
   expect(runSync(source.filter(oldModels, undefined))).toStrictEqual([]);
@@ -176,8 +176,8 @@ test("a new session of the same verified account reuses the stored catalog under
   verified.set("renewed-fake-session", account);
   const reused = createSource(options);
   await refresh(reused, p.context({ credential: renewed, stored: saved, allowNetwork: false }));
-  expect(runSync(reused.models).length).toBe(66);
-  expect(runSync(reused.filter(runSync(reused.models), renewed)).length).toBe(66);
+  expect(runSync(reused.models).length).toBe(76);
+  expect(runSync(reused.filter(runSync(reused.models), renewed)).length).toBe(76);
   expect(runSync(reused.filter(runSync(reused.models), hostCredential))).toStrictEqual([]);
   expect(new Set(p.stored()!.models.map((model) => (model as DevinModel).devin.scope))).toStrictEqual(new Set([runSync(reused.models)[0].devin.scope]));
   expect(calls).toBe(1);
@@ -185,7 +185,7 @@ test("a new session of the same verified account reuses the stored catalog under
   verified.delete("renewed-fake-session");
   const restarted = createSource(options);
   await refresh(restarted, p.context({ credential: renewed, stored: p.stored(), allowNetwork: false }));
-  expect(runSync(restarted.models).length).toBe(66);
+  expect(runSync(restarted.models).length).toBe(76);
   await refresh(restarted, p.context({ credential: renewed, stored: p.stored(), force: true }));
   expect(calls).toBe(2);
   expect(accounts(p.stored()!)).toStrictEqual(new Set([account]));
@@ -213,15 +213,17 @@ test("forced and expired refreshes, last-good on failure, and new disabled permi
 });
 
 test("late responses after cancel and rejected publishes do not change the last good list", async () => {
-  let resolve!: (value: ReturnType<typeof parseModelCatalog>) => void, isDeferred = false;
+  let resolve!: (value: ReturnType<typeof parseModelCatalog>) => void, isDeferred = false, started!: () => void;
   const source = createSource({ credentialFromHost, fetchCatalog: () => isDeferred
-    ? Effect.flatten(fromAsync(() => new Promise<Effect.Effect<ModelCatalog, never>>((done) => { resolve = done as typeof resolve; })))
+    ? Effect.flatten(fromAsync(() => new Promise<Effect.Effect<ModelCatalog, never>>((done) => { resolve = done as typeof resolve; started(); })))
     : parseModelCatalog(raw) });
   const p = publications(); await refresh(source, p.context());
   const before = runSync(source.models), publicationsBefore = p.history.length;
   isDeferred = true;
+  const fetching = new Promise<void>((done) => { started = done; });
   const controller = new AbortController();
   const pending = refresh(source, p.context({ force: true, signal: controller.signal }));
+  await fetching;
   controller.abort();
   await expect(pending).rejects.toThrow(expect.objectContaining({ name: "AbortError" })); // Returns even though fetchCatalog has not finished yet.
   resolve(parseModelCatalog({ clientModelConfigs: [] }));
@@ -247,7 +249,7 @@ test("restoring the stored catalog publishes before the refresh yields to the ev
   isStarting = false;
   await pending;
   expect(publishedWhileStarting).toBe(true);
-  expect(runSync(restored.models).length).toBe(66);
+  expect(runSync(restored.models).length).toBe(76);
 });
 
 test("public Models publish/persist and cache restore keep the extension metadata", async () => {
@@ -264,11 +266,11 @@ test("public Models publish/persist and cache restore keep the extension metadat
   const models = createModels({ credentials, modelsStore: store, authContext: { env: async () => undefined, fileExists: async () => false } });
   const first = createSource(options); models.setProvider(createProvider(first));
   expect((await models.refresh({ allowNetwork: true })).errors.size).toBe(0);
-  expect(models.getModels("devin").length).toBe(66); expect(calls).toBe(1);
+  expect(models.getModels("devin").length).toBe(76); expect(calls).toBe(1);
   const second = createSource(options); models.setProvider(createProvider(second));
   expect((await models.refresh({ allowNetwork: false })).errors.size).toBe(0);
   expect(runSync(second.models)).toStrictEqual(runSync(first.models));
-  expect((await models.getAvailable("devin")).length).toBe(66);
+  expect((await models.getAvailable("devin")).length).toBe(76);
   await models.logout("devin");
   await models.refresh({ allowNetwork: false });
   expect(models.getModels("devin")).toStrictEqual([]);

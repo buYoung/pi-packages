@@ -1,11 +1,15 @@
 {
-  "sourceSha256": "22d09685a61dc14c920e0864c5d591dda8814848fffb016907a01c1d9b419f64",
-  "auditSha256": "51448dbe286f874a3c7fc2e26b47c94048078562fc86091c509e27a15f1e6b0f",
-  "fixtureSha256": "02ec94832ba0f4a81d985cc687cd1459b1e774d5277039b90047b0ba4fe47b55",
-  "models": 265,
-  "groups": 69,
-  "publishedGroups": 65,
-  "mapped": 261,
+  "sourceSha256": "8b65898b4fab63033f1faf9fef58c12b5068161b2dd1ab133293c511766fe5fb",
+  "fixtureSha256": "1be6f65a2c79ae4e0a7e6c119d91f7258609e6884d80f6fd1de9050e126bd1fd",
+  "models": 1174,
+  "groups": 269,
+  "publishedGroups": 73,
+  "mapped": 315,
+  "unsupportedReasons": {
+    "router contract not established for Pi": 849,
+    "thinking strength metadata is unknown": 3,
+    "missing context/output limit": 7
+  },
   "unsupported": [
     {
       "uid": "kimi-k2-6",
@@ -20,10 +24,34 @@
       "reason": "thinking strength metadata is unknown"
     },
     {
-      "uid": "swe-1-6-fast",
-      "reason": "thinking strength metadata is unknown"
+      "uid": "swe-check",
+      "reason": "missing context/output limit"
+    },
+    {
+      "uid": "opus-4-7-review",
+      "reason": "missing context/output limit"
+    },
+    {
+      "uid": "gpt-5-5-review",
+      "reason": "missing context/output limit"
+    },
+    {
+      "uid": "session-titler",
+      "reason": "missing context/output limit"
+    },
+    {
+      "uid": "smart-classifier",
+      "reason": "missing context/output limit"
+    },
+    {
+      "uid": "command-reviser",
+      "reason": "missing context/output limit"
+    },
+    {
+      "uid": "user-message-records",
+      "reason": "missing context/output limit"
     }
   ],
-  "historicalMappingsEqual": true,
-  "transformation": "model identity, declared dimensions, context/output and capabilities only; no full source response, pricing inference or auth data"
+  "changedMappings": [],
+  "transformation": "model identity, declared dimensions, context/output, capabilities and the recommended flag only; no full source response, pricing or auth data"
 }

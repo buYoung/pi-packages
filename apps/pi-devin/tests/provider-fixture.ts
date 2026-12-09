@@ -16,7 +16,7 @@ export const providerHostCredential = { type: "oauth" as const, access: provider
 const allModels = JSON.parse(await readFile(new URL("./fixtures/model-catalog.json", import.meta.url), "utf8"));
 export const providerCatalog: JsonObject = { clientModelConfigs: allModels.clientModelConfigs.filter((config: JsonObject) => ["swe-2-medium", "swe-2-high", "swe-2-max"].includes(config.modelUid as string)) };
 /** De-identified model group that the catalog marks with Prompt Cache Retention=24h. */
-export const extendedCacheCatalog: JsonObject = { clientModelConfigs: allModels.clientModelConfigs.filter((config: JsonObject) => /^gpt-5-6-sol-(none|low|medium|high|xhigh|max)$/.test(config.modelUid as string)) };
+export const extendedCacheCatalog: JsonObject = { clientModelConfigs: allModels.clientModelConfigs.filter((config: JsonObject) => /^gpt-5-5-(none|low|medium|high|xhigh)$/.test(config.modelUid as string)) };
 export interface CapturedProviderRequest { method: string; body: JsonObject; headers: Headers; signal: AbortSignal; init: RequestInit }
 
 export async function providerFixture(options: {
