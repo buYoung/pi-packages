@@ -90,7 +90,7 @@ Rebuild after changing a component: the bundle loads its staged copies, not the 
 
 The manifest lists the five extensions as `workspace:*` dependencies and packages them through `bundleDependencies`; packing writes their workspace versions. `pi.extensions` and `pi.skills` point to their original entry points and skill directory. Development dependencies, Pi hosts, and the private Codex runtime are excluded.
 
-Release changed components first, then the bundle. The bundle packs each component from this repository at the bundle's release tag, so an unreleased component change would ship inside the bundle under that component's current version. See the [repository release process](https://github.com/buYoung/pi-packages#shared-ci-and-per-package-releases) for releases and package-specific Trusted Publishing.
+Release changed components first, then the bundle. The bundle packs each component from this repository at the bundle's release tag, so an unreleased component change would ship inside the bundle under that component's current version. See the [repository release process](https://github.com/buYoung/pi-packages/blob/main/docs/releasing.md) for releases and package-specific Trusted Publishing.
 
 ## License
 

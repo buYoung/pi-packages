@@ -178,7 +178,7 @@ To check a source build without a model request:
 2. Inside Pi, run `/codex-fast session fast`, then `/codex-fast status`. The status shows the session override; no settings file changes.
 3. Run `/codex-fast session clear` or `/reload`, then `status` again. It shows `Session speed: not set`.
 
-The [repository release process](https://github.com/buYoung/pi-packages#shared-ci-and-per-package-releases) describes release preparation.
+The [repository release process](https://github.com/buYoung/pi-packages/blob/main/docs/releasing.md) describes release preparation.
 
 ## License
 

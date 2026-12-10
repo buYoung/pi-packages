@@ -6,7 +6,7 @@ Execution approval review for [Pi](https://pi.dev), inspired by Codex's **Approv
 
 **This is an approval assistant, not an OS sandbox.** Approved commands run with the host's permissions; the extension does not isolate files, processes, or network access.
 
-The quick start below installs automatic review only. To install it together with Computer Use, Fast mode, and image generation, follow the [`@buyong/pi-codex` guide](https://github.com/buYoung/pi-packages/blob/main/apps/pi-codex/README.md). Other packages from the same repository are listed in the [pi-packages README](https://github.com/buYoung/pi-packages#choose-a-package).
+The quick start below installs automatic review only. To install it together with Computer Use, Fast mode, and image generation, follow the [`@buyong/pi-codex` guide](https://github.com/buYoung/pi-packages/blob/main/apps/pi-codex/README.md). Other packages from the same repository are listed in the [pi-packages README](https://github.com/buYoung/pi-packages#packages).
 
 ## Requirements
 

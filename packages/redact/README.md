@@ -216,7 +216,7 @@ The build emits ESM JavaScript and declarations under `packages/redact/dist`. So
 
 Normal builds and JavaScript tests do not require Rust. The optional Rust differential verification has separate toolchain requirements in `packages/redact/scripts/rust-differential/`; it is not an installation step.
 
-See the [repository release process](https://github.com/buYoung/pi-packages#shared-ci-and-per-package-releases) for independent releases. Release this package before the consumers that install it from npm, `@buyong/pi-codex-auto-review` and `@buyong/pi-redact`, when they need its new version.
+See the [repository release process](https://github.com/buYoung/pi-packages/blob/main/docs/releasing.md) for independent releases. Release this package before the consumers that install it from npm, `@buyong/pi-codex-auto-review` and `@buyong/pi-redact`, when they need its new version.
 
 ## License
 

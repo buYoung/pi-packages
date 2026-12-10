@@ -6,7 +6,7 @@ Codex의 **Approve for me**에서 영감을 받은 [Pi](https://pi.dev) 실행 �
 
 **승인을 돕는 확장이며 OS 샌드박스가 아닙니다.** Pi는 승인된 명령을 호스트 권한으로 실행합니다. 파일·프로세스·네트워크 접근을 격리하지 않습니다.
 
-아래 빠른 시작은 자동 검토만 설치합니다. Computer Use·Fast 모드·이미지 생성도 함께 설치하려면 [`@buyong/pi-codex` 안내](https://github.com/buYoung/pi-packages/blob/main/apps/pi-codex/README.ko.md)를 따르세요. 같은 저장소의 다른 패키지는 [pi-packages README](https://github.com/buYoung/pi-packages/blob/main/README.ko.md#패키지-고르기)에 있습니다.
+아래 빠른 시작은 자동 검토만 설치합니다. Computer Use·Fast 모드·이미지 생성도 함께 설치하려면 [`@buyong/pi-codex` 안내](https://github.com/buYoung/pi-packages/blob/main/apps/pi-codex/README.ko.md)를 따르세요. 같은 저장소의 다른 패키지는 [pi-packages README](https://github.com/buYoung/pi-packages/blob/main/README.ko.md#패키지)에 있습니다.
 
 ## 요구 사항
 

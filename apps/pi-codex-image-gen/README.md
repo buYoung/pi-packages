@@ -186,7 +186,7 @@ tar xzf /tmp/pi-codex-image-gen-try/*.tgz -C /tmp/pi-codex-image-gen-try
 pi -ne -e /tmp/pi-codex-image-gen-try/package/dist/index.js --skill /tmp/pi-codex-image-gen-try/package/skills
 ```
 
-See the [repository release process](https://github.com/buYoung/pi-packages#shared-ci-and-per-package-releases) for package preparation.
+See the [repository release process](https://github.com/buYoung/pi-packages/blob/main/docs/releasing.md) for package preparation.
 
 ## License
 

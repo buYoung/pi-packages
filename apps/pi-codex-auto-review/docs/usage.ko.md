@@ -2,7 +2,7 @@
 
 [English](usage.md) | **한국어**
 
-`@buyong/pi-codex-auto-review` 설치, 승인 방식 선택, 보호 시작과 정책 설정을 설명합니다. 현재 소스를 기준으로 하므로, 게시된 npm 릴리스에는 최근 소스 변경이 아직 들어 있지 않을 수 있습니다. 같은 저장소의 다른 패키지는 [pi-packages README](https://github.com/buYoung/pi-packages/blob/main/README.ko.md#패키지-고르기)에 있습니다.
+`@buyong/pi-codex-auto-review` 설치, 승인 방식 선택, 보호 시작과 정책 설정을 설명합니다. 현재 소스를 기준으로 하므로, 게시된 npm 릴리스에는 최근 소스 변경이 아직 들어 있지 않을 수 있습니다. 같은 저장소의 다른 패키지는 [pi-packages README](https://github.com/buYoung/pi-packages/blob/main/README.ko.md#패키지)에 있습니다.
 
 ## npm에서 설치
 

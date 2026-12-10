@@ -2,7 +2,7 @@
 
 **English** | [한국어](usage.ko.md)
 
-Use this guide to install `@buyong/pi-codex-auto-review`, choose an approval method, run with protected startup, and configure policies. It describes the current source; a published npm release may not include every source change yet. Other packages from the same repository are listed in the [pi-packages README](https://github.com/buYoung/pi-packages#choose-a-package).
+Use this guide to install `@buyong/pi-codex-auto-review`, choose an approval method, run with protected startup, and configure policies. It describes the current source; a published npm release may not include every source change yet. Other packages from the same repository are listed in the [pi-packages README](https://github.com/buYoung/pi-packages#packages).
 
 ## Installing from npm
 
