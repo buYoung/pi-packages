@@ -19,7 +19,8 @@ import {
 } from "@earendil-works/pi-ai";
 
 /** pi's canonical built-in section order. A name absent from the table is a custom
- *  section, which the builder renders after every built-in; see stableRanked.
+ *  section, which the builder renders after every built-in; see stableRanked. pi 1.9.1
+ *  added `model`, which names the model the request goes to, between `skills` and `cwd`.
  *  Known limitation: customs keep their replayed relative order here, while the builder
  *  takes theirs from `systemPromptOptions.sections`. The two agree unless a custom moves
  *  without its content changing — pi's section diff then emits nothing for it, the replay
@@ -27,7 +28,7 @@ import {
  *  turn. */
 const SECTION_RANK = new Map<string, number>([
 	["preamble", 0], ["tools", 1], ["rules", 2], ["docs", 3], ["addendum", 4],
-	["project_context", 5], ["skills", 6], ["cwd", 7],
+	["project_context", 5], ["skills", 6], ["model", 7], ["cwd", 8],
 ]);
 
 /**

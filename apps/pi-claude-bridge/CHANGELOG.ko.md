@@ -2,6 +2,12 @@
 
 0.12.0까지의 변경 이력은 영문 [CHANGELOG.md](CHANGELOG.md)에만 있습니다.
 
+## UNRELEASED
+
+### 해결된 것
+
+- Pi 1.9.1 이상에서 턴이 `prompt-capture: no capture for this ... system prompt` 오류로 실패하지 않습니다. Pi 1.9.1이 시스템 프롬프트에 `model` 섹션을 추가했는데, 브리지가 프롬프트를 다시 만들 때 이 섹션을 `cwd` 뒤에 두었습니다.
+
 ## 0.14.11 — 2026-12-06
 
 ### 달라진 것
