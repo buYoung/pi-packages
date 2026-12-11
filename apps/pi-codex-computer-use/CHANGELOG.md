@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Improved
+
+- Update `@earendil-works/pi-mcp` to 1.10.0. Closing a stdio server no longer hangs when its launcher exits and leaves a process holding its output open.
+
 ## [0.3.9] - 2026-12-10
 
 ### Improved

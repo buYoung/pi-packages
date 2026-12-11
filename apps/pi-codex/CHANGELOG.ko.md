@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### 달라진 것
+
+- Computer Use가 `@earendil-works/pi-mcp` 1.10.0을 사용합니다.
+
 ## [0.7.7] - 2026-12-10
 
 ### 달라진 것
