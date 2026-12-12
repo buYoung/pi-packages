@@ -12,6 +12,7 @@ import type { McpServerConnection } from "./connection.ts";
 import type { ClientLoaderShape } from "./loader.ts";
 import type { McpServer } from "./server.ts";
 import type { SessionState } from "./session.ts";
+import type { ToolSync } from "./tool-sync.ts";
 
 export interface SignIns {
   /**
@@ -36,10 +37,11 @@ export interface SignIns {
 export function createSignIns(options: {
   loader: ClientLoaderShape;
   state: SessionState;
+  tools: Pick<ToolSync, "whilePending">;
   /** The servers service's background work, which shutdown waits for. */
   fibers: FiberSet.FiberSet<unknown, unknown>;
 }): SignIns {
-  const { loader, state, fibers } = options;
+  const { loader, state, tools, fibers } = options;
   /**
    * Stored tokens of servers waiting for a sign-in, as they were when the sign-in was needed, with
    * the store they are read from. `pi mcp login` in another process (for example run by the agent)
@@ -93,7 +95,7 @@ export function createSignIns(options: {
         }
         // The challenge that asked for this sign-in (for example for more scope) is answered.
         connection.clearChallenge();
-        const reconnected = yield* Effect.result(connection.reconnect());
+        const reconnected = yield* Effect.result(yield* tools.whilePending(server, connection.reconnect(), true));
         return reconnected._tag === "Success" ? undefined : `Signed in, but ${reconnected.failure.message}`;
       }),
 
@@ -114,10 +116,16 @@ export function createSignIns(options: {
       );
       if (signedIn.length === 0) return false;
       for (const [connection] of signedIn) tokensAtSignIn.delete(connection);
-      yield* Effect.forEach(signedIn, ([connection]) => Effect.ignore(connection.reconnect()), {
-        concurrency: "unbounded",
-        discard: true,
-      });
+      yield* Effect.forEach(
+        signedIn,
+        ([connection]) =>
+          Effect.gen(function* () {
+            const server = state.find(connection.name);
+            const reconnect = connection.reconnect();
+            yield* Effect.ignore(server ? yield* tools.whilePending(server, reconnect, true) : reconnect);
+          }),
+        { concurrency: "unbounded", discard: true },
+      );
       return true;
     }),
   };

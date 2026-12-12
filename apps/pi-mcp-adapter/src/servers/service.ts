@@ -173,7 +173,7 @@ export const ServersLive = (settings: ServersSettings) =>
       const runFork = yield* FiberSet.runtime(fibers)<never>();
       const state = createSessionState();
       const tools = createToolSync(registry, state);
-      const signIns = createSignIns({ loader, state, fibers });
+      const signIns = createSignIns({ loader, state, tools, fibers });
       const attempts = createConnectionAttempts({
         state,
         loader,
@@ -360,7 +360,8 @@ export const ServersLive = (settings: ServersSettings) =>
 
         // A tool that reaches other tools (`reachesTools`) waits for the servers it may reach, so their
         // tools are registered before it runs: a codemode script for the servers it names, or for every
-        // server when it searches or enumerates tools, and tool_search for every server. The resource
+        // server when it searches or enumerates tools, and tool_search for every server. From pi 1.10.0,
+        // codemode reaches nothing here; its scripts wait for pending namespaces (tool-sync.ts) instead. The resource
         // tools reach every server, so they wait for all of them. Direct MCP calls wait only for their
         // own server, including a reconnect still closing its old transport.
         waitForCall: (call, signal) =>

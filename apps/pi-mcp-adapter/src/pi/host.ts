@@ -11,6 +11,10 @@ export const PiToolHost = (pi: ExtensionAPI) =>
     allTools: Effect.sync(() => pi.getAllTools()),
     activeTools: Effect.sync(() => pi.getActiveTools()),
     setActiveTools: (names) => Effect.sync(() => pi.setActiveTools([...names])),
+    registerPendingNamespace:
+      typeof pi.registerPendingNamespace === "function"
+        ? (namespace, ready) => Effect.sync(() => pi.registerPendingNamespace(namespace, ready))
+        : undefined,
   });
 
 export const PiServerRegistrations = (pi: ExtensionAPI) =>

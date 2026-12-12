@@ -6,6 +6,10 @@
 
 - Update `@earendil-works/pi-mcp` to 1.10.0. Closing a stdio server no longer hangs when its launcher exits and leaves a process holding its output open.
 
+### Fixed
+
+- With Pi 1.10.0 or later, a codemode script that calls a tool of a server that is still connecting waits for the server instead of failing with `tools.mcp__<server>__<tool> does not exist`. When the server fails to connect or needs a sign-in, the script gets the reason.
+
 ## [0.1.11] - 2026-12-10
 
 ### Improved
