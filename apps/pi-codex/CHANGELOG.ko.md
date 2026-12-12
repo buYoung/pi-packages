@@ -5,6 +5,7 @@
 ### 달라진 것
 
 - Computer Use가 `@earendil-works/pi-mcp` 1.10.0을 사용합니다.
+- 모델 카탈로그를 읽지 못할 때 쓰는 Fast 모드 내장 목록에 `openai-codex`의 `gpt-6.3-astra`를 추가했습니다(포함된 `@buyong/pi-codex-fast-mode`).
 
 ## [0.7.7] - 2026-12-10
 
