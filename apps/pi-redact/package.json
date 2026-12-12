@@ -42,7 +42,7 @@
   },
   "dependencies": {
     "@buyong/redact": "workspace:*",
-    "effect": "4.2.0"
+    "effect": "4.2.1"
   },
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": "*",
