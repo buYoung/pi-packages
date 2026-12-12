@@ -29,6 +29,13 @@ export interface PackageApproval {
     readonly fingerprint: string;
 }
 export type PackageApprovalScope = "session" | "persistent";
+/** A session approval kept with its Pi session, so resuming or reloading that session reuses it. */
+interface ConversationApproval {
+    readonly sessionId: string;
+    readonly fingerprint: string;
+}
+/** Older conversation approvals are dropped beyond this count. */
+const MAX_CONVERSATION_APPROVALS = 1000;
 
 const SCRIPT_INTERPRETERS = new Set([
     "bash",
@@ -198,12 +205,64 @@ async function directoryDigest(root: string): Promise<string | undefined> {
     return digest(files);
 }
 
+async function writeJsonAtomically(path: string, value: unknown) {
+    await mkdir(dirname(path), { recursive: true, mode: 0o700 });
+    const temporary = `${path}.${randomUUID()}.tmp`;
+    try {
+        await writeFile(temporary, `${canonicalJson(value)}\n`, {
+            mode: 0o600,
+            flag: "wx",
+        });
+        await rename(temporary, path);
+    } finally {
+        await rm(temporary, { force: true });
+    }
+}
+
 export class PackageApprovalStore {
     private persistent: PackageApproval[] = [];
     private readonly session = new Set<string>();
     private writes: Promise<void> = Promise.resolve();
-    constructor(readonly path: string) {}
+    /**
+     * `conversationPath` keeps session approvals that `remember` marks as conversation-scoped
+     * (MCP tools), like Codex's conversation-scoped MCP tool approvals.
+     */
+    constructor(
+        readonly path: string,
+        readonly conversationPath?: string,
+    ) {}
     async load(): Promise<void> {
+        await this.loadPersistent();
+        for (const item of await this.loadConversation())
+            this.session.add(`${item.sessionId}\0${item.fingerprint}`);
+    }
+    private async loadConversation(): Promise<ConversationApproval[]> {
+        if (!this.conversationPath) return [];
+        try {
+            const data: unknown = JSON.parse(
+                await readFile(this.conversationPath, "utf8"),
+            );
+            if (
+                !Array.isArray(data) ||
+                data.some(
+                    (value) =>
+                        typeof value?.sessionId !== "string" ||
+                        typeof value?.fingerprint !== "string" ||
+                        Object.keys(value).length !== 2,
+                )
+            )
+                throw new Error("Invalid conversation package approvals");
+            return data as ConversationApproval[];
+        } catch (error) {
+            if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+            throw new GuardError(
+                "INVALID_PACKAGE_APPROVALS",
+                "Package approvals could not be loaded",
+                { cause: error },
+            );
+        }
+    }
+    private async loadPersistent(): Promise<void> {
         try {
             const data: unknown = JSON.parse(await readFile(this.path, "utf8"));
             if (
@@ -234,18 +293,37 @@ export class PackageApprovalStore {
             )
         );
     }
+    /**
+     * A session approval lasts while this process runs, or, when `isConversationScoped`, also
+     * across resumes and reloads of the same Pi session. A fork has another session ID.
+     */
     async remember(
         approval: PackageApproval,
         scope: PackageApprovalScope,
         sessionId: string,
+        isConversationScoped = false,
     ): Promise<void> {
         if (scope === "session") {
             this.session.add(`${sessionId}\0${approval.fingerprint}`);
+            const conversationPath = this.conversationPath;
+            if (!isConversationScoped || !conversationPath) return;
+            await this.write(async () => {
+                // Merge into the latest file: other Pi sessions may have saved approvals since load().
+                const next = [
+                    ...(await this.loadConversation()).filter(
+                        (item) =>
+                            item.sessionId !== sessionId ||
+                            item.fingerprint !== approval.fingerprint,
+                    ),
+                    { sessionId, fingerprint: approval.fingerprint },
+                ].slice(-MAX_CONVERSATION_APPROVALS);
+                await writeJsonAtomically(conversationPath, next);
+            });
             return;
         }
-        const task = this.writes.then(async () => {
+        await this.write(async () => {
             // Merge into the latest file: another Pi session may have approved other packages since load().
-            await this.load();
+            await this.loadPersistent();
             const next = [
                 ...this.persistent.filter(
                     (item) => item.packageKey !== approval.packageKey,
@@ -255,19 +333,12 @@ export class PackageApprovalStore {
                     fingerprint: approval.fingerprint,
                 },
             ];
-            await mkdir(dirname(this.path), { recursive: true, mode: 0o700 });
-            const temporary = `${this.path}.${randomUUID()}.tmp`;
-            try {
-                await writeFile(temporary, `${canonicalJson(next)}\n`, {
-                    mode: 0o600,
-                    flag: "wx",
-                });
-                await rename(temporary, this.path);
-            } finally {
-                await rm(temporary, { force: true });
-            }
+            await writeJsonAtomically(this.path, next);
             this.persistent = immutable(next);
         });
+    }
+    private async write(update: () => Promise<void>): Promise<void> {
+        const task = this.writes.then(update);
         this.writes = task.catch(() => {});
         await task;
     }

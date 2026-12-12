@@ -309,6 +309,8 @@ export class ExternalToolReview {
                     signal,
                     "",
                     identity.packageApproval,
+                    // Like Codex, a session approval of an MCP tool stays with the conversation.
+                    identity.kind === "mcp",
                 );
                 if (!admission.isAllowed)
                     throw this.admission.denied(admission, args);

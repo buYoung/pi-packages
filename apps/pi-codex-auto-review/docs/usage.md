@@ -280,7 +280,8 @@ Eligible MCP tools and skill scripts can reuse a separate package approval:
 
 - MCP fingerprints include the server name and the registered tool definition: parameters, description, annotations, and `_meta` when an extension reports it. A new server version with an unchanged definition reuses the approval.
 - Skill fingerprints include files in the directory containing `SKILL.md`. Only a single `<script>` or `<interpreter> <script>` command qualifies; symbolic-link-containing skills are not cached.
-- Automatic approvals and **Save as an allow rule** persist in `<agentDir>/guard/package-approvals.json`. **Allow for this session** is session-only; **Allow once** is not reused.
+- Automatic approvals and **Save as an allow rule** persist in `<agentDir>/guard/package-approvals.json`. **Allow once** is not reused.
+- **Allow for this session** applies for the rest of the Pi session. For MCP tools it is saved in `<agentDir>/guard/session-package-approvals.json`, so it applies again when you resume or reload the same session, but not in a fork. The file keeps the newest 1,000 approvals. For skill scripts it ends when Pi exits or reloads.
 - Changed content is reviewed again. Additional paths/domains, shell targets without a known location (such as WSL or POSIX-root paths on Windows, wildcard, provider, or remote share paths), escalation, rule prompts, strict MCP review, and required user input always require a fresh decision.
 
 ### Read-only automatic-review cache

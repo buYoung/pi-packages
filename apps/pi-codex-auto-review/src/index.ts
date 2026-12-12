@@ -132,6 +132,7 @@ export function createGuardExtension(options: GuardOptions = {}) {
             ),
             packageApprovals: new PackageApprovalStore(
                 join(controlDir, "package-approvals.json"),
+                join(controlDir, "session-package-approvals.json"),
             ),
             reviewCache: new ReviewApprovalCache(reviewCachePath),
         });

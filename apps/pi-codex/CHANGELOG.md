@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### New
+
+- Auto Review saves **Allow for this session** for MCP tools with the Pi session, so resuming or reloading that session does not ask again (included `@buyong/pi-codex-auto-review`).
+
 ### Improved
 
 - Computer Use uses `@earendil-works/pi-mcp` 1.10.0.

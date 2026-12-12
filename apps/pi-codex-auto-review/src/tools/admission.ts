@@ -68,6 +68,7 @@ export class ActionAdmission {
         signal: AbortSignal,
         trustedAuthorization = "",
         packageApproval?: PackageApproval,
+        isConversationScoped = false,
     ) {
         this.reviewContext.refreshInstructions();
         if (context.getSystemPrompt)
@@ -138,6 +139,7 @@ export class ActionAdmission {
             settings: this.binding.settings,
             executionContext,
             packageApproval,
+            isConversationScoped,
             onReviewStart: () => {
                 this.activeReviews.add(action.digest);
                 if (context.hasUI)

@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### 새로워진 것
+
+- Auto Review가 MCP 도구에서 고른 **Allow for this session**을 Pi 세션과 함께 저장합니다. 같은 세션을 이어가거나 다시 불러와도 다시 묻지 않습니다(포함된 `@buyong/pi-codex-auto-review`).
+
 ### 달라진 것
 
 - Computer Use가 `@earendil-works/pi-mcp` 1.10.0을 사용합니다.

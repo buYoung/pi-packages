@@ -142,6 +142,7 @@ export class ApprovalManager {
         action: GuardAction,
         approval: PackageApproval | undefined,
         scope: PackageApprovalScope,
+        isConversationScoped = false,
     ): Promise<void> {
         if (!approval || !this.options.packageApprovals) return;
         try {
@@ -149,6 +150,7 @@ export class ApprovalManager {
                 approval,
                 scope,
                 action.sessionId,
+                isConversationScoped,
             );
             await this.options.audit.record(action, "package-approval", scope);
         } catch {
@@ -184,6 +186,8 @@ export class ApprovalManager {
             settings?: GuardSettings;
             executionContext?: ReviewExecutionContext;
             packageApproval?: PackageApproval;
+            /** A session approval of `packageApproval` lasts across resumes of the Pi session (MCP tools). */
+            isConversationScoped?: boolean;
             onReviewStart?: () => void;
             onReviewResult?: (result?: ReviewResult) => void;
             onInterrupt?: () => void;
@@ -465,7 +469,12 @@ export class ApprovalManager {
                 deadline.signal.throwIfAborted();
                 if (choice !== "once") {
                     this.grants.push(grant);
-                    await this.rememberPackage(action, packageApproval, choice);
+                    await this.rememberPackage(
+                        action,
+                        packageApproval,
+                        choice,
+                        context.isConversationScoped,
+                    );
                 }
                 await this.options.audit.record(action, "approval", choice);
                 // Once-grants are consumed at logical admission; helpers share this returned immutable profile.
