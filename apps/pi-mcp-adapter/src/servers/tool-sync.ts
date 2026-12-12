@@ -9,7 +9,7 @@ import { getMcpToolExposure } from "../config/schema.ts";
 import type { ToolTarget } from "../tools/definition.ts";
 import type { ToolRegistryShape } from "../tools/registry.ts";
 import type { McpServerConnection } from "./connection.ts";
-import { exposureOf, isEnabled } from "./server.ts";
+import { exposureOf, hasIndirectTools, isEnabled, type McpServer } from "./server.ts";
 import type { ServerRecord, SessionState } from "./session.ts";
 
 /** A call to a tool whose server is disabled or still starting, or that the server no longer offers. */
@@ -25,6 +25,17 @@ export interface ToolSync {
    * `direct` from the tools declared to the model.
    */
   readonly applyExposure: (server: ServerRecord) => Effect.Effect<void>;
+  /**
+   * Returns `connect`, an attempt to connect the server, with the server's namespace pending until it
+   * ends, when some of its tools are reached through codemode or tool_search: a codemode script that
+   * calls them meanwhile waits for them. A reconnect is pending only while the server has no tools
+   * registered, as after a failure. The namespace fails with why the tools will not come.
+   */
+  readonly whilePending: <A, E, R>(
+    server: McpServer,
+    connect: Effect.Effect<A, E, R>,
+    isReconnect: boolean,
+  ) => Effect.Effect<Effect.Effect<A, E, R>>;
 }
 
 export function createToolSync(registry: ToolRegistryShape, state: SessionState): ToolSync {
@@ -101,6 +112,32 @@ export function createToolSync(registry: ToolRegistryShape, state: SessionState)
         yield* syncResourceTools;
         // Tools no longer exposed directly leave the declared set; direct tools are activated on registration.
         yield* registry.deactivateIndirectTools(server.entry.name);
+      }),
+    whilePending: (server, connect, isReconnect) =>
+      Effect.gen(function* () {
+        if (!hasIndirectTools(server.entry)) return connect;
+        const { promise: ended, resolve } = Promise.withResolvers<void>();
+        const ready = ended.then(() => {
+          const connection = server.connection;
+          if (connection?.state === "failed") {
+            throw new Error((connection.error ?? "unknown error").split("\n", 1)[0]);
+          }
+          if (connection?.state === "needs-auth") {
+            throw new Error(`it needs a sign-in (/mcp login ${server.entry.name})`);
+          }
+        });
+        // Pi reads the failure; without the declaration nothing does.
+        ready.catch(() => undefined);
+        yield* registry.declarePending({
+          server: server.entry.name,
+          config: server.entry.config,
+          ready,
+          isOnlyWithoutTools: isReconnect,
+        });
+        return Effect.ensuring(
+          connect,
+          Effect.sync(() => resolve()),
+        );
       }),
   };
 }

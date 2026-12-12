@@ -280,7 +280,8 @@ TUI·RPC 승인 창에서는 **Allow once**, **Allow for this session**, **Save 
 
 - MCP 지문에는 서버 이름과 등록된 도구 정의(매개변수, 설명, annotation, 확장이 알려 주는 `_meta`)를 포함합니다. 서버 버전이 바뀌어도 도구 정의가 같으면 승인을 재사용합니다.
 - 스킬 지문에는 `SKILL.md`가 있는 디렉터리의 파일을 포함합니다. `<script>` 또는 `<interpreter> <script>` 단일 명령만 해당하며, 심볼릭 링크가 있는 스킬은 캐시하지 않습니다.
-- 자동 승인과 **Save as an allow rule**은 `<agentDir>/guard/package-approvals.json`에 저장합니다. **Allow for this session**은 세션에만 적용하고 **Allow once**는 재사용하지 않습니다.
+- 자동 승인과 **Save as an allow rule**은 `<agentDir>/guard/package-approvals.json`에 저장합니다. **Allow once**는 재사용하지 않습니다.
+- **Allow for this session**은 그 Pi 세션이 끝날 때까지 적용합니다. MCP 도구의 승인은 `<agentDir>/guard/session-package-approvals.json`에 저장하므로 같은 세션을 이어가거나 다시 불러와도 적용하고, fork한 세션에는 적용하지 않습니다. 이 파일은 최근 승인 1,000개만 남깁니다. skill 스크립트의 승인은 Pi를 끝내거나 다시 불러오면 사라집니다.
 - 내용이 바뀌면 다시 검토합니다. 추가 경로·도메인, 위치를 알 수 없는 셸 대상(Windows의 WSL·POSIX 루트 경로, 와일드카드·공급자·원격 공유 경로 등), 권한 상승, 규칙의 확인 요구, 엄격한 MCP 검토와 필수 사용자 입력은 항상 새 판단을 요구합니다.
 
 ### 읽기 자동 검토 캐시

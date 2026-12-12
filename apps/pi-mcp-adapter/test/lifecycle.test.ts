@@ -3,8 +3,10 @@
  * registrations that change, resources, and shutdown.
  */
 
+import type { ToolNamespace } from "@earendil-works/pi-coding-agent";
 import { afterEach, describe, expect, it } from "vitest";
 import type { McpServerEntry } from "../src/config/schema.ts";
+import { createMcpExtension } from "../src/index.ts";
 import { SCHEMA, startSession, type TestSession } from "./harness.ts";
 
 const ECHO = { name: "echo", inputSchema: SCHEMA };
@@ -46,6 +48,34 @@ describe("MCP server lifecycle", () => {
     expect(session.tools.has("mcp__docs__echo")).toBe(false);
     await session.command("");
     expect(await session.call("mcp__docs__echo")).toBe("ok");
+  });
+
+  it("declares codemode servers pending while they connect, so scripts wait for their tools", async () => {
+    const pending = new Map<string, Promise<unknown>>();
+    const codemode = (name: string): McpServerEntry => ({
+      name,
+      config: { command: name },
+      source: "test",
+      scope: "global",
+    });
+    const session = await start({
+      config: { servers: [codemode("docs"), codemode("broken")] },
+      servers: { docs: { tools: [ECHO], initializeDelayMs: 20 }, broken: { failure: "cannot start" } },
+      install: (api, options) => {
+        Object.assign(api, {
+          registerPendingNamespace: (namespace: ToolNamespace, ready: Promise<unknown>) => {
+            pending.set(namespace.name, ready);
+          },
+        });
+        createMcpExtension(options)(api);
+      },
+    });
+
+    expect([...pending.keys()]).toEqual(["mcp__docs", "mcp__broken"]);
+    expect(session.tools.has("mcp__docs__echo")).toBe(false);
+    await pending.get("mcp__docs");
+    expect(session.tools.has("mcp__docs__echo")).toBe(true);
+    await expect(pending.get("mcp__broken")).rejects.toThrow("cannot start");
   });
 
   it("reconnects with /mcp reconnect, and calls wait for the new connection", async () => {

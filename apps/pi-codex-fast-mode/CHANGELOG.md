@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Improved
+
+- The built-in list used when the model catalog cannot be read offers Fast for `openai-codex` `gpt-6.3-astra`.
+
 ## [0.5.2] - 2026-11-28
 
 ### Improved

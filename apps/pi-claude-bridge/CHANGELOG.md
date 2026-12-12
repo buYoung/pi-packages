@@ -1,5 +1,11 @@
 # Changelog
 
+## UNRELEASED
+
+### Fixed
+
+- With Pi 1.9.1 or later, turns no longer fail with `prompt-capture: no capture for this ... system prompt`. Pi 1.9.1 added a `model` section to the system prompt, and the bridge placed it after `cwd` when it rebuilt the prompt.
+
 ## 0.14.11 — 2026-12-06
 
 ### Improved

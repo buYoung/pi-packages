@@ -45,7 +45,7 @@ export interface ConnectionAttempts {
 export function createConnectionAttempts(options: {
   state: SessionState;
   loader: ClientLoaderShape;
-  tools: Pick<ToolSync, "registerTools" | "hideTools">;
+  tools: Pick<ToolSync, "registerTools" | "hideTools" | "whilePending">;
   signIns: Pick<SignIns, "observe" | "forget">;
   /** The servers service's background work, which shutdown waits for. */
   fibers: FiberSet.FiberSet<unknown, unknown>;
@@ -98,10 +98,12 @@ export function createConnectionAttempts(options: {
         if (!connection || !isCurrent()) return;
         yield* Effect.ignore(connection.getClient());
       });
-      return Effect.tap(FiberSet.run(fibers, connect), (fiber) =>
-        Effect.sync(() => {
-          server.ready = fiber;
-        }),
+      return Effect.flatMap(tools.whilePending(server, connect, false), (pending) =>
+        Effect.tap(FiberSet.run(fibers, pending), (fiber) =>
+          Effect.sync(() => {
+            server.ready = fiber;
+          }),
+        ),
       );
     });
 
@@ -140,7 +142,11 @@ export function createConnectionAttempts(options: {
         const previous = server.ready;
         const reconnecting = yield* FiberSet.run(
           fibers,
-          Effect.andThen(previous ? Fiber.await(previous) : Effect.void, connection.reconnect()),
+          yield* tools.whilePending(
+            server,
+            Effect.andThen(previous ? Fiber.await(previous) : Effect.void, connection.reconnect()),
+            true,
+          ),
         );
         server.ready = reconnecting;
         const exit = yield* Fiber.await(reconnecting);

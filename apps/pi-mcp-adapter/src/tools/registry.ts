@@ -5,7 +5,7 @@
  */
 
 import { createHash } from "node:crypto";
-import type { ToolDefinition, ToolInfo } from "@earendil-works/pi-coding-agent";
+import type { ToolDefinition, ToolInfo, ToolNamespace } from "@earendil-works/pi-coding-agent";
 import type { Tool as McpTool } from "@earendil-works/pi-mcp";
 import { Context, Effect, Layer } from "effect";
 import { getMcpToolExposure, type McpExposure, type McpServerConfig, mcpNamespace } from "../config/schema.ts";
@@ -29,6 +29,18 @@ function createMcpToolName(server: string, tool: string, isTaken: (name: string)
   return `${name.slice(0, MAX_TOOL_NAME_CHARS - hash.length - 1)}_${hash}`;
 }
 
+/** The namespace of a server's tools. Its instructions are known once the server connected. */
+function serverNamespace(server: string, config: McpServerConfig, instructions?: string): ToolNamespace {
+  const description = config.description?.trim();
+  return {
+    name: mcpNamespace(server),
+    // `describeNamespace("docs")` finds `mcp__docs`.
+    aliases: [server],
+    ...(description ? { description } : {}),
+    ...(instructions ? { instructions } : {}),
+  };
+}
+
 /** Pi's tool registry, as far as MCP tools use it. */
 export interface ToolHostShape {
   readonly registerTool: (definition: ToolDefinition<ToolSchema, McpToolDetails>) => Effect.Effect<void>;
@@ -36,6 +48,13 @@ export interface ToolHostShape {
   /** The tools declared to the model. */
   readonly activeTools: Effect.Effect<readonly string[]>;
   readonly setActiveTools: (names: readonly string[]) => Effect.Effect<void>;
+  /**
+   * Declare a namespace whose tools are still coming until `ready` settles. Undefined on pi versions
+   * without `pi.registerPendingNamespace()` (before 1.10.0).
+   */
+  readonly registerPendingNamespace:
+    | ((namespace: ToolNamespace, ready: Promise<unknown>) => Effect.Effect<void>)
+    | undefined;
 }
 
 export class ToolHost extends Context.Service<ToolHost, ToolHostShape>()("pi-mcp-adapter/ToolHost") {}
@@ -51,6 +70,16 @@ export interface ServerTools {
   readonly target: ToolTarget;
 }
 
+/** A server whose tools are still coming. */
+export interface PendingServer {
+  readonly server: string;
+  readonly config: McpServerConfig;
+  /** Resolves once the server connected, or rejects with why its tools will not come. */
+  readonly ready: Promise<unknown>;
+  /** Leave out a server that still has tools registered, as during a reconnect of a connected server. */
+  readonly isOnlyWithoutTools: boolean;
+}
+
 /** The servers the resource tools reach. */
 export interface ResourceServers {
   readonly exposures: ReadonlySet<McpExposure>;
@@ -63,6 +92,11 @@ export interface ResourceServers {
 export interface ToolRegistryShape {
   /** Register the server's tools. Tools it registered before and no longer offers become hidden. */
   readonly registerServerTools: (offered: ServerTools) => Effect.Effect<void>;
+  /**
+   * Declare the server's namespace pending: a codemode script that calls its tools before they are
+   * registered waits for `ready` instead of failing to find them.
+   */
+  readonly declarePending: (pending: PendingServer) => Effect.Effect<void>;
   /** Make a disabled server's tools unreachable. */
   readonly hideServerTools: (server: string) => Effect.Effect<void>;
   /**
@@ -106,14 +140,7 @@ export const ToolRegistryLive = Layer.effect(
     return {
       registerServerTools: ({ server, config, tools, instructions, timeoutMs, target }) =>
         Effect.gen(function* () {
-          const description = config.description?.trim();
-          const namespace = {
-            name: mcpNamespace(server),
-            // `describeNamespace("docs")` finds `mcp__docs`.
-            aliases: [server],
-            ...(description ? { description } : {}),
-            ...(instructions ? { instructions } : {}),
-          };
+          const namespace = serverNamespace(server, config, instructions);
           const previous = serverTools.get(server) ?? new Set<string>();
           const current = new Set<string>();
           // Like Codex, all tools whose names sanitize to the same name get the hash suffix, so which
@@ -148,6 +175,13 @@ export const ToolRegistryLive = Layer.effect(
           serverTools.set(server, current);
           // When the server offers dropped tools again they are registered with their configured exposure above.
           yield* hideTools(previous, (name) => current.has(name));
+        }),
+
+      declarePending: ({ server, config, ready, isOnlyWithoutTools }) =>
+        Effect.suspend(() => {
+          const register = host.registerPendingNamespace;
+          if (!register || (isOnlyWithoutTools && (serverTools.get(server)?.size ?? 0) > 0)) return Effect.void;
+          return register(serverNamespace(server, config), ready);
         }),
 
       hideServerTools: (server) =>
