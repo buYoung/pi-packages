@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.7.8] - 2026-12-12
+
 ### New
 
 - Auto Review saves **Allow for this session** for MCP tools with the Pi session, so resuming or reloading that session does not ask again (included `@buyong/pi-codex-auto-review`).
