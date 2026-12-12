@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.8.5] - 2026-12-12
+
 ### New
 
 - For MCP tools, **Allow for this session** is saved with the Pi session, so resuming or reloading that session does not ask again. A fork asks again.
