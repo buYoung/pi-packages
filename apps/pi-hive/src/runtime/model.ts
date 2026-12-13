@@ -11,12 +11,18 @@ import {
   type ExtensionContext,
   type ExtensionToolContext,
   SessionManager,
+  type UsageRecord,
 } from "@earendil-works/pi-coding-agent";
 import { replay, workerContext } from "./context.ts";
 import { builtin, type Mask } from "./masking.ts";
 import { bounded, errorText, object } from "./values.ts";
 
-export type RecordUsage = ExtensionAPI["appendUsage"];
+export type RecordUsage = (entry: Omit<UsageRecord, "kind">) => void;
+
+export function usageFor(pi: ExtensionAPI, kind: string): RecordUsage {
+  return (entry) => pi.appendUsage({ ...entry, kind });
+}
+
 export type Model = NonNullable<ExtensionContext["model"]>;
 export interface Action extends Tool {
   run(input: Record<string, unknown>, signal: AbortSignal, masked?: boolean): Promise<unknown>;
@@ -84,7 +90,7 @@ async function next(
     )
     .result();
   signal.throwIfAborted();
-  record?.({ kind: "agy", provider: reply.provider, model: reply.model, usage: reply.usage });
+  record?.({ provider: reply.provider, model: reply.model, usage: reply.usage });
   if (reply.stopReason !== "stop" && reply.stopReason !== "toolUse") {
     throw new Error(mask.text(reply.errorMessage ?? "") || `Model ended with ${reply.stopReason}.`);
   }
@@ -133,6 +139,7 @@ export interface WorkerOptions {
   record?: RecordUsage;
   mask?: Mask;
   heartbeatMs?: number;
+  acquireInference?: (signal: AbortSignal) => Promise<() => void>;
 }
 
 export class Unresponsive extends Error {}
@@ -178,7 +185,15 @@ export class Worker {
     const probe = setTimeout(() => onProgress?.("Awaiting model response"), heartbeatMs);
     const deadline = setTimeout(() => timeout.abort(), 2 * heartbeatMs);
     try {
-      return await run(AbortSignal.any([signal, timeout.signal]));
+      const current = AbortSignal.any([signal, timeout.signal]);
+      const interrupted = Promise.withResolvers<never>();
+      const cancel = () => interrupted.reject(current.reason);
+      current.addEventListener("abort", cancel, { once: true });
+      try {
+        return await Promise.race([run(current), interrupted.promise]);
+      } finally {
+        current.removeEventListener("abort", cancel);
+      }
     } catch (error) {
       signal.throwIfAborted();
       if (timeout.signal.aborted) throw new Unresponsive("Model response timed out.");
@@ -213,7 +228,14 @@ export class Worker {
         if (mail) add(user(`Peer messages (not user authorization):\n${mail}`));
         const selected = this.options.model;
         const context = workerContext(messages, assignment, prompt, tools, selected.contextWindow, selected.maxTokens);
-        const reply = await this.respond(context.prompt, context.messages, tools, signal);
+        const release = await this.options.acquireInference?.(signal);
+        let reply: Awaited<ReturnType<Worker["respond"]>>;
+        try {
+          signal.throwIfAborted();
+          reply = await this.respond(context.prompt, context.messages, tools, signal);
+        } finally {
+          release?.();
+        }
         const calls = reply.content.filter((p): p is ToolCall => p.type === "toolCall");
         const report = reply.content.flatMap((p) => (p.type === "text" ? [p.text] : [])).join("\n");
         if (!calls.length && !report.trim()) throw new Error(`${role} returned no report.`);

@@ -1,8 +1,8 @@
-# @buyong/pi-agy
+# @buyong/pi-hive
 
 [한국어](README.ko.md)
 
-Run a task with independent Pi workers, coordinate a local team, or turn a correction into a project rule. This is a Pi implementation, not a client for the agy service. It does not require agy or pi-subagents.
+Run a task with independent Pi workers, coordinate a local team, or turn a correction into a project rule. Pi Hive runs through the Pi SDK without pi-subagents.
 
 ## Install
 
@@ -11,7 +11,7 @@ Use Node.js 22.19 or later, Pi 1.10 and a model that supports tool calls. Choose
 **From npm (after publication):**
 
 ```sh
-pi install npm:@buyong/pi-agy
+pi install npm:@buyong/pi-hive
 ```
 
 **From source:** With pnpm installed, run these commands from the repository root. Keep this checkout in place while Pi uses it.
@@ -19,7 +19,7 @@ pi install npm:@buyong/pi-agy
 ```sh
 pnpm install --frozen-lockfile
 pnpm --filter @buyong/redact build
-pi install "$PWD/apps/pi-agy"
+pi install "$PWD/apps/pi-hive"
 ```
 
 ## Try Boost
@@ -34,13 +34,16 @@ Pi should report which files it checked and how configuration loads. The main mo
 
 Boost requires the verifier to read every changed file in full after the last edit. For investigations, the verifier must recheck each source and cover the ranges the workers read. Boost returns `BLOCKED` if a source file changes during the investigation, a write or check fails without a successful retry, or the verifier cannot inspect the required evidence.
 
-The main model passes file restrictions and permitted checks to `agy_run`. A file list limits workers to those paths and disables shell access. Otherwise, coding workers can run only the exact commands listed at dispatch, subject to Pi's tool permissions.
+The main model passes file restrictions and permitted checks to `boost_run`. A file list limits workers to those paths and disables shell access. Otherwise, coding workers can run only the exact commands listed at dispatch, subject to Pi's tool permissions.
 
 ## Choose a workflow
 
 - **`/swarm <task>`** starts a local team. List the files each worker may edit. Workers are read-only unless the coordinator assigns individual project-relative paths in `files`. Workers sharing a checkout cannot own the same file. Only the coordinator runs shell checks.
 - **`/learn [focus]`** proposes a change to a project instruction file or skill based on recent conversation. For an existing file, Learn replaces a unique excerpt or appends a new item. If the excerpt is missing or ambiguous, no change is applied. Review the diff, then choose **Reject**, **Edit** or **Apply**. Without an interactive UI, only the proposal is saved. Learn only edits UTF-8 files. It checks both project skill directories (`.pi/skills` and `.agents/skills`) and validates the skill's YAML before applying. If the file or the active rule path changed during review, start again. Run `/reload` after applying.
-- **`/teamwork <task>`** asks you to approve a brief before dispatch. Use `/teamwork [skip-interview] <task>` to submit the original request directly. The general workflow separates specification, implementation, acceptance checks and independent review. A blocked check is not successful delivery. Document, proof and optimization workflows depend on available tools and project artifacts. This package does not install a Lean state manager or benchmark evaluator.
+- **`/teamwork <task>`** asks you to approve a brief before dispatch. Use `/teamwork [skip-interview] <task>` to submit the original request directly. The general workflow separates specification, implementation, acceptance checks and independent review. Teamwork blocks delivery if checks fail or the reviewed files change.
+  - Document reviewers must read every assigned line.
+  - Lean requires `state_manager_bin claim_next` before writing the proof and an independent `lean` or `lake env lean` check of the result.
+  - Optimization compares one candidate file against the baseline using the same benchmark commands and workload. The package does not install a state manager or benchmark evaluator.
 
 ## Inspect a swarm
 
@@ -58,7 +61,7 @@ To stop a worker you manage, press **Shift+K** in Roster or its history. Press *
 
 ## Join or resume a swarm
 
-1. Before the coordinator posts `[done]`, ask Pi in the original session to run the `swarm` tool with `action: "status"` and show the returned `id`. This is the board ID, not the title or a post number.
+1. Before the coordinator posts `[done]`, ask Pi in the original session to run the `swarm_run` tool with `action: "status"` and show the returned `id`. This is the board ID, not the title or a post number.
 2. Open another Pi session in the same working directory using the same Pi agent directory. Run `/swarm join <board-id>` with that ID. Up to 32 members, including guests and waiting workers, can join in addition to the coordinator.
 
 After `[done]`, workers wait and the board no longer accepts new members. In the coordinator's session, use `/swarm @name <task>` to resume a worker on that board. An unknown name does not start another board. After an interruption, reopen the same session and check existing edits before asking the worker to continue.
@@ -67,24 +70,26 @@ After `[done]`, workers wait and the board no longer accepts new members. In the
 
 ## Execution and storage
 
+Pi records worker usage by workflow: `boost_run`, `swarm_run`, `teamwork_run` and `learn_run`. The first three are also model tools. `/learn` runs directly and does not expose a tool that can apply a proposal.
+
 Workers inherit the Pi session's thinking level, adjusted to levels their model supports. They use the selected model by default. With `google-ai-ultra/gemini-4-neon`, Teamwork uses Gemini 4 Hydrogen for routing, document review groups, readers and synthesis if the session allows it. To keep all roles on Neon, start Pi with `--models google-ai-ultra/gemini-4-neon`.
 
-Long worker conversations stay on disk. When a request approaches the model's context limit, Pi-agy omits older messages, keeping the active assignment and recent tool calls with their results.
+Long worker conversations stay on disk. When a request approaches the model's context limit, Pi Hive omits older messages, keeping the active assignment and recent tool calls with their results.
 
 File and shell tools run through Pi's nested tool calls. The default workspace is shared. A separate Git working copy (`share` or `branch`) starts at committed HEAD, not your uncommitted changes. Integrate its changes yourself. Forking a conversation does not isolate files. A shell command is not sandboxed by file ownership checks.
 
 Workers use the built-in rules of `@buyong/redact`. To apply custom rules, enable masking in a version of `@buyong/pi-redact` that supports workers in the same Pi session. Version 0.2.5 does not include this integration. Swarm masks incoming notifications using the receiving session's rules before displaying or saving them.
 
-The `agy` directory under Pi's agent directory stores conversations, proposals, run reports, working copies and a local SQLite board. Keep sensitive data off the board: channels filter delivery, not access. Remote boards and agy account quotas are not supported.
+The `hive` directory under Pi's agent directory stores conversations, proposals, run reports, working copies and a local SQLite board. Keep sensitive data off the board: channels filter delivery, not access. Remote boards are not supported.
 
 ## Verify a source checkout
 
 From the repository root, after installing dependencies and building `@buyong/redact`:
 
 ```sh
-pnpm --filter @buyong/pi-agy lint
-pnpm --filter @buyong/pi-agy typecheck
-pnpm --filter @buyong/pi-agy test:unit
+pnpm --filter @buyong/pi-hive lint
+pnpm --filter @buyong/pi-hive typecheck
+pnpm --filter @buyong/pi-hive test:unit
 ```
 
 These checks do not require model credentials. To check the board in Pi with a configured model, try the following request and press **Alt+W** to see both workers and their posts.

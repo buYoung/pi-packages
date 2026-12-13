@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import type { ExtensionToolContext } from "@earendil-works/pi-coding-agent";
-import type { Mask } from "../runtime/masking.ts";
+import { builtin, type Mask, maskedError } from "../runtime/masking.ts";
 import {
   type Action,
   type Model,
@@ -13,8 +13,10 @@ import {
   Worker,
 } from "../runtime/model.ts";
 import { hostTools } from "../runtime/tools.ts";
-import { atomicWrite, bounded, choices, errorText, object, schema, string, strings, text } from "../runtime/values.ts";
+import { atomicWrite, bounded, choices, object, schema, string, strings, text } from "../runtime/values.ts";
 import { workspace, workspaceModes } from "../runtime/workspace.ts";
+import { Evidence } from "./evidence.ts";
+import { InferenceSlots } from "./inference.ts";
 import { type Role, resolveChild, role } from "./roles.ts";
 
 // The sentinel's automatic model selection must not change the default for the entire tree.
@@ -30,7 +32,10 @@ function roleModel(host: ExtensionToolContext, role: Role, base: Model) {
   return models(host).find((candidate) => modelKey(candidate) === "google-ai-ultra/gemini-4-hydrogen") ?? base;
 }
 
-interface Member {
+export interface Member {
+  turn: number;
+  evidence: Evidence;
+  proof: boolean;
   worker: Worker;
   baseModel: Model;
   role: Role;
@@ -44,6 +49,13 @@ interface Member {
   predecessor?: string;
 }
 
+interface Dispatch {
+  direct?: boolean;
+  owns?: (path: string) => boolean;
+  readOnly?: boolean;
+  testOnly?: boolean;
+}
+
 export class Team {
   private members = new Map<string, Member>();
   private root: Member;
@@ -52,7 +64,10 @@ export class Team {
   private signal: AbortSignal;
   private progress: (value: string) => void;
   private record?: RecordUsage;
-  private mask?: Mask;
+  private mask: Mask;
+  private turn = 0;
+  private proofSlots = new InferenceSlots();
+  private retired = new Map<string, Member>();
   constructor(
     host: ExtensionToolContext,
     directory: string,
@@ -62,12 +77,17 @@ export class Team {
     mask?: Mask,
   ) {
     this.record = record;
-    this.mask = mask;
+    this.mask = mask ?? builtin;
     this.host = host;
     this.directory = directory;
     this.progress = progress;
     this.signal = signal;
     this.root = this.create(role("sentinel@external"), host.cwd);
+  }
+
+  protect(text: string) {
+    this.ensureTrusted();
+    return this.mask.text(text);
   }
 
   private create(item: Role, cwd: string, parent?: Member, model?: string, fork?: string): Member {
@@ -84,6 +104,7 @@ export class Team {
         : model
           ? modelOf(this.host, model)
           : (parent?.baseModel ?? modelOf(this.host));
+    const proof = item.alias === "teamwork_proof" || !!parent?.proof;
     const worker = new Worker({
       host: this.host,
       model: model ? baseModel : roleModel(this.host, item, baseModel),
@@ -91,7 +112,8 @@ export class Team {
       role: item.alias,
       record: this.record,
       mask: this.mask,
-      heartbeatMs: item.children.includes(item.key) ? (item.alias === "teamwork_proof" ? 60 : 20) * 60000 : undefined,
+      heartbeatMs: (item.alias === "teamwork_proof" ? 60 : 20) * 60000,
+      acquireInference: proof ? (signal) => this.proofSlots.acquire(signal) : undefined,
       cwd,
       fork,
       instructions: `${item.purpose}
@@ -100,6 +122,9 @@ ${targets ? `Use invoke_subagent for specialists. Calls return the children's re
       onProgress: (tool) => this.progress(`${item.alias} · ${tool}`),
     });
     const member: Member = {
+      turn: 0,
+      evidence: new Evidence(),
+      proof,
       worker,
       baseModel,
       role: item,
@@ -123,8 +148,10 @@ ${targets ? `Use invoke_subagent for specialists. Calls return the children's re
     return [...this.members.values()].filter((x) => x.parent === member && x.state !== "killed");
   }
 
-  delegated(member: Member, alias?: string) {
-    return this.children(member).some((x) => (!alias || x.role.alias === alias) && x.state === "waiting" && !!x.latest);
+  // A prior successful round cannot satisfy the current dispatch.
+  contributions(member: Member): Member[] {
+    const children = this.children(member).filter((child) => child.turn > member.turn);
+    return children.flatMap((child) => [child, ...this.contributions(child)]);
   }
 
   private kill(member: Member) {
@@ -143,7 +170,8 @@ ${targets ? `Use invoke_subagent for specialists. Calls return the children's re
       ]),
       run: async (input) => {
         const who = string(input.Recipient, "Recipient");
-        const targets = who === "@children" ? this.children(member) : [this.members.get(who)];
+        const targets = who === "@children" ? this.children(member) : [this.members.get(who) ?? this.retired.get(who)];
+        if (!targets.length) throw new Error("No live children.");
         for (const target of targets) {
           if (
             !target ||
@@ -212,6 +240,9 @@ ${targets ? `Use invoke_subagent for specialists. Calls return the children's re
         const tasks = (input.Subagents as unknown[]).flatMap((entry) => {
           const row = object(entry);
           const role = resolveChild(member.role, string(row.TypeName, "TypeName"));
+          // A running worker cannot recursively spawn its own replacement.
+          if (role.key === member.role.key && member.state === "working")
+            throw new Error("Self-delegation is reserved for recovery.");
           const count = Number(row.Count ?? 1);
           if (count > 1 && row.ConversationId) throw new Error("Cannot duplicate an active conversation.");
           return Array.from({ length: count }, (_, i) => ({
@@ -226,6 +257,8 @@ ${targets ? `Use invoke_subagent for specialists. Calls return the children's re
             signal.throwIfAborted();
             let child: Member;
             if (row.ConversationId) {
+              if (row.Model !== undefined || row.Workspace !== undefined || row.Fork)
+                throw new Error("A follow-up cannot change its model, workspace or fork.");
               const found = this.members.get(String(row.ConversationId));
               if (!found || found.parent !== member || found.role !== role || found.state !== "waiting")
                 throw new Error("Child is unavailable.");
@@ -238,6 +271,8 @@ ${targets ? `Use invoke_subagent for specialists. Calls return the children's re
                 row.Workspace,
                 signal,
               );
+              signal.throwIfAborted();
+              this.ensureTrusted();
               child = this.create(
                 role,
                 cwd,
@@ -246,53 +281,70 @@ ${targets ? `Use invoke_subagent for specialists. Calls return the children's re
                 row.Fork ? member.worker.session.getSessionFile() : undefined,
               );
             }
-            return {
-              conversationId: child.worker.id,
-              role: role.alias,
-              cwd: child.cwd,
-              report: await this.run(child, prompt),
-            };
+            const report = await this.run(child, prompt);
+            return { conversationId: child.worker.id, role: role.alias, cwd: child.cwd, report };
           }),
         );
-        return reports.map((r) => (r.status === "fulfilled" ? r.value : { error: errorText(r.reason) }));
+        return reports.map((r) => (r.status === "fulfilled" ? r.value : { error: maskedError(this.mask, r.reason) }));
       },
     };
     return [send, manage, invoke];
   }
 
-  async run(
-    member: Member,
-    task: string,
-    options: { direct?: boolean; owns?: (path: string) => boolean; readOnly?: boolean; testOnly?: boolean } = {},
-  ): Promise<string> {
+  async run(member: Member, task: string, options: Dispatch = {}): Promise<string> {
     if (member.state === "working" || member.state === "killed") throw new Error("Worker is not available.");
     const signal = AbortSignal.any([this.signal, member.controller.signal]);
     signal.throwIfAborted();
-    member.state = "working";
-    this.progress(member.role.alias);
+    member.latest = undefined;
+    member.turn = ++this.turn;
+    member.evidence = new Evidence();
+    return this.dispatch(member, task, options, signal);
+  }
+
+  // Replacing a stalled model continues the same assignment. Retain its tool
+  // evidence, failures and child turns, but never reuse them for a follow-up.
+  private async dispatch(member: Member, task: string, options: Dispatch, signal: AbortSignal): Promise<string> {
     const { worker } = member;
-    const folder = join(this.directory, worker.id);
-    atomicWrite(join(folder, "DISPATCH.md"), task);
-    const peers = member.parent
-      ? this.children(member.parent)
-          .filter((x) => x !== member)
-          .map((x) => [x.role.alias, x.worker.id])
-      : [];
+    member.state = "working";
     try {
-      const actions = hostTools(
-        this.host,
-        options.readOnly ? "read" : options.testOnly && member.role.access === "write" ? "test" : member.role.access,
-        member.cwd,
-        options.owns,
+      const safeTask = this.protect(task);
+      this.progress(member.role.alias);
+      const folder = join(this.directory, worker.id);
+      atomicWrite(join(folder, "DISPATCH.md"), safeTask);
+      const peers = member.parent
+        ? this.children(member.parent)
+            .filter((x) => x !== member)
+            .map((x) => [x.role.alias, x.worker.id])
+        : [];
+      const access = options.readOnly
+        ? "read"
+        : options.testOnly && member.role.access === "write"
+          ? "test"
+          : options.owns
+            ? "files"
+            : member.role.access;
+      const actions = hostTools(this.host, access, member.cwd, options.owns).map((action) =>
+        member.evidence.observe(action, member.cwd, this.mask),
       );
       if (!options.direct) actions.push(...this.actions(member));
+      const checked = actions.map((action) => ({
+        ...action,
+        run: async (...args: Parameters<Action["run"]>) => {
+          this.ensureTrusted();
+          return action.run(...args);
+        },
+      }));
       const result = await worker.ask(
-        `Conversation: ${worker.id}. Parent: ${member.parent?.worker.id ?? "none"}. Peers: ${JSON.stringify(peers)}\n${task}`,
-        actions,
+        `Conversation: ${worker.id}. Parent: ${member.parent?.worker.id ?? "none"}. Peers: ${JSON.stringify(peers)}\n${safeTask}`,
+        checked,
         signal,
-        () => member.mail.splice(0).join("\n"),
+        () => {
+          this.ensureTrusted();
+          return member.mail.splice(0).join("\n");
+        },
       );
       signal.throwIfAborted();
+      this.ensureTrusted();
       member.latest = result;
       member.state = "waiting";
       atomicWrite(join(folder, "handoff.md"), result);
@@ -306,13 +358,23 @@ ${targets ? `Use invoke_subagent for specialists. Calls return the children's re
       const successor = new Worker({ ...worker.options, fork: file });
       member.predecessor = worker.id;
       member.worker = successor;
-      member.state = "waiting";
       this.members.delete(worker.id);
+      this.retired.set(worker.id, member);
       this.members.set(successor.id, member);
       this.progress(`${member.role.alias} · successor ${successor.id}`);
       const handoff = `Continue the interrupted request from ${worker.id}. Check the last tool results before acting. Do not repeat completed work.\n${task}`;
-      return this.run(member, handoff, options);
+      try {
+        return await this.dispatch(member, handoff, options, signal);
+      } finally {
+        for (const failure of worker.failures) successor.failures.add(failure);
+        for (const call of worker.calls) successor.calls.add(call);
+      }
     }
+  }
+
+  ensureTrusted() {
+    this.signal.throwIfAborted();
+    if (!this.host.isProjectTrusted()) throw new Error("Teamwork requires a trusted project.");
   }
 
   async route(task: string) {

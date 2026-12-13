@@ -14,9 +14,10 @@ import { hostTools } from "../src/runtime/tools.ts";
 import { Board, killWorkers, makeMember, post } from "../src/swarm/board.ts";
 import { assignFiles, ownsFile } from "../src/swarm/ownership.ts";
 import { newSwarm, resumeAddressed, restore, Swarm } from "../src/swarm/runtime.ts";
+import { teamwork } from "../src/teamwork/workflow.ts";
 
 function project(t) {
-  const cwd = mkdtempSync(join(tmpdir(), "pi-agy-"));
+  const cwd = mkdtempSync(join(tmpdir(), "pi-hive-"));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   return cwd;
 }
@@ -193,6 +194,23 @@ test("Boost counts a masked write as denied even if another file passed verifica
   assert.match(proof.objection(true), /denied/);
 });
 
+test("Teamwork blocks delivery when an implementer claims a missing file is complete", async (t) => {
+  const cwd = project(t);
+  const { host, model } = fixture(cwd);
+  const run = join(cwd, "run");
+  model.setResponses([
+    fauxAssistantMessage('{"route":"general"}'),
+    fauxAssistantMessage("Create result.txt."),
+    fauxAssistantMessage('{"pass":true}'),
+    fauxAssistantMessage('{"slices":[{"task":"Create the file","files":["result.txt"]}]}'),
+    fauxAssistantMessage("Done"),
+  ]);
+  const result = await teamwork(host, "[skip-interview] Create result.txt", run, new AbortController().signal, () => {});
+  assert.match(result, /^BLOCKED:/);
+  assert.equal(existsSync(join(cwd, "result.txt")), false);
+  assert.equal(existsSync(join(run, "GATE_RESULT.md")), false);
+});
+
 test("Forking after a later successful turn excludes earlier interrupted tool batches", (t) => {
   const cwd = project(t);
   const parent = SessionManager.create(cwd, cwd);
@@ -263,7 +281,7 @@ test("Swarm checks board tool availability before creating a worker", async (t) 
   try {
     await assert.rejects(
       tools
-        .get("swarm")
+        .get("swarm_run")
         .execute(
           "id",
           { action: "add", name: "worker", brief: "Prepare result" },
@@ -273,7 +291,7 @@ test("Swarm checks board tool availability before creating a worker", async (t) 
         ),
       /excludes a required tool/,
     );
-    assert.deepEqual(active, ["swarm"]);
+    assert.deepEqual(active, ["swarm_run"]);
     assert.equal(saved.snapshot().members.length, 1);
     assert.equal(saved.snapshot().posts.length, 0);
   } finally {
@@ -299,7 +317,7 @@ test("A progress post cannot suppress the worker's final text result", async (t)
   try {
     await session.execute(
       "coordinator",
-      "swarm",
+      "swarm_run",
       { action: "add", name: "worker", brief: "Compute" },
       host,
       new AbortController().signal,
@@ -367,7 +385,7 @@ test("A misspelled follow-up cannot start a replacement swarm or reopen a finish
   const cwd = isolatedProject(t);
   const host = { cwd, model: { provider: "local", id: "test" }, sessionManager: SessionManager.inMemory(cwd) };
   const pointer = newSwarm(host, "test");
-  host.sessionManager.appendCustomEntry("agy-swarm", pointer);
+  host.sessionManager.appendCustomEntry("hive-swarm", pointer);
   const saved = new Board(pointer.id);
   try {
     saved.change((state) => {

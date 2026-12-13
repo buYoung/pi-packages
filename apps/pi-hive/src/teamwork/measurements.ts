@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { atomicWrite, parse, string } from "../runtime/values.ts";
-import { revision } from "./revision.ts";
+import { checkCommand, incomplete } from "./evidence.ts";
+import { fingerprint, revision, snapshot } from "./revision.ts";
 import type { Team } from "./team.ts";
 
 type Actor = ReturnType<Team["child"]>;
@@ -10,11 +11,12 @@ interface Measurement {
   direction: "lower" | "higher";
   value: number;
   evidence: string;
+  commands: string[];
 }
 
-async function measure(team: Team, lead: Actor, brief: string, cwd: string, signal: AbortSignal): Promise<Measurement> {
+async function measure(team: Team, lead: Actor, brief: string, cwd: string, signal: AbortSignal) {
   const evaluator = team.child(lead, "teamwork_evaluator");
-  const before = await revision(cwd, signal);
+  const before = await snapshot(cwd, signal);
   const observation = parse(
     await team.run(
       evaluator,
@@ -25,21 +27,24 @@ Run the benchmark and correctness checks using bash on the current checkout. Do 
   );
   if (
     observation.correct !== true ||
-    !evaluator.worker.calls.has("bash") ||
-    evaluator.worker.failures.has("bash") ||
-    before !== (await revision(cwd, signal))
+    !evaluator.evidence.commands.some(checkCommand) ||
+    evaluator.worker.failures.size ||
+    fingerprint(before) !== (await revision(cwd, signal))
   )
     throw new Error("BLOCKED: benchmark or correctness checks were unsuccessful or inputs changed.");
   const { direction, value } = observation;
   if ((direction !== "lower" && direction !== "higher") || typeof value !== "number" || !Number.isFinite(value))
     throw new Error("Invalid benchmark measurement.");
-  return {
-    revision: before,
+  const measurement: Measurement = {
+    revision: fingerprint(before),
+    commands: evaluator.evidence.commands,
     metric: string(observation.metric, "metric"),
     direction,
     value,
     evidence: string(observation.evidence, "evidence"),
   };
+  if (incomplete(measurement.evidence)) throw new Error("BLOCKED: benchmark evidence is incomplete.");
+  return { files: before, measurement };
 }
 
 export async function campaign(
@@ -50,7 +55,13 @@ export async function campaign(
   dir: string,
   signal: AbortSignal,
 ) {
-  const baseline = await measure(team, lead, `Establish the pristine baseline.\n${request}`, cwd, signal);
+  const { measurement: baseline, files: original } = await measure(
+    team,
+    lead,
+    `Establish the pristine baseline.\n${request}`,
+    cwd,
+    signal,
+  );
   atomicWrite(join(dir, "TARGET_SPEC.json"), JSON.stringify({ request, baseline }, null, 2));
   const ledger = [baseline];
   const save = () =>
@@ -58,8 +69,8 @@ export async function campaign(
   save();
   return {
     baseline,
-    async evaluate() {
-      const candidate = await measure(
+    async evaluate(artifact: string) {
+      const { measurement: candidate, files } = await measure(
         team,
         lead,
         `Evaluate the proposed implementation on the same workload.\n${request}\nBaseline: ${JSON.stringify(baseline)}`,
@@ -68,7 +79,15 @@ export async function campaign(
       );
       ledger.push(candidate);
       save();
+      // The submitted implementation must be the change. Comparing scores
+      // across different workloads, evaluators or check commands is meaningless.
+      const changed = [...new Set([...original.keys(), ...files.keys()])].filter(
+        (path) => original.get(path) !== files.get(path),
+      );
       const comparable =
+        changed.length === 1 &&
+        changed[0] === artifact &&
+        JSON.stringify(candidate.commands) === JSON.stringify(baseline.commands) &&
         candidate.revision !== baseline.revision &&
         candidate.metric === baseline.metric &&
         candidate.direction === baseline.direction;

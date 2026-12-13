@@ -39,7 +39,7 @@ This check needs a model configured in Pi.
 | The model calls `write`, `edit`, `bash`, or `powershell` | The write guard blocks the call when it would write `{{REDACTED}}`: a shell command that contains it, a `write` that adds more markers than the file already has, or an `edit` whose `newText` has more markers than its `oldText`. The model receives the reason and the user sees a warning. |
 | Every agent run | Adds one guideline to the system prompt: `{{REDACTED}}` stands for a masked value, must not be written, and the model should edit around it or ask the user. |
 
-With masking on, `@buyong/pi-agy` workers use the same rules for model requests and nested tool results. This integration is not in pi-redact 0.2.5. To try it before release, [build pi-redact from source](#build-from-source-and-run-checks) and load both extensions in the same session. Turning masking off leaves pi-agy's built-in rules in place.
+With masking on, `@buyong/pi-hive` workers use the same rules for model requests and nested tool results. This integration is not in pi-redact 0.2.5. To try it before release, [build pi-redact from source](#build-from-source-and-run-checks) and load both extensions in the same session. Turning masking off leaves pi-hive's built-in rules in place.
 
 While masking is turned off with [`/redact`](#turn-masking-on-or-off), the first three rows stop. The write guard and the guideline stay, because results masked earlier can still contain the marker.
 

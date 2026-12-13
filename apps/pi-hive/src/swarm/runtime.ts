@@ -3,7 +3,7 @@ import { lstatSync } from "node:fs";
 import { join } from "node:path";
 import type { ExtensionAPI, ExtensionContext, ExtensionToolContext } from "@earendil-works/pi-coding-agent";
 import { builtin, type Mask, maskedError } from "../runtime/masking.ts";
-import { type Action, modelKey, modelOf, models, Worker } from "../runtime/model.ts";
+import { type Action, modelKey, modelOf, models, usageFor, Worker } from "../runtime/model.ts";
 import { hostTools } from "../runtime/tools.ts";
 import { bounded, stateRoot, string } from "../runtime/values.ts";
 import { workspace } from "../runtime/workspace.ts";
@@ -26,7 +26,7 @@ import {
   type State,
 } from "./board.ts";
 import { assignFiles, ownsFile } from "./ownership.ts";
-import { definitions } from "./tools.ts";
+import { definitions, swarmRun } from "./tools.ts";
 
 interface Pointer {
   id: string;
@@ -63,7 +63,7 @@ export function newSwarm(ctx: ExtensionContext, title: string, joinId?: string) 
 
 export function restore(ctx: ExtensionContext): Pointer | undefined {
   for (const entry of ctx.sessionManager.getBranch().reverse()) {
-    if (entry.type !== "custom" || entry.customType !== "agy-swarm") continue;
+    if (entry.type !== "custom" || entry.customType !== "hive-swarm") continue;
     const pointer = entry.data as Pointer | undefined;
     if (pointer?.node === stateRoot(ctx) && typeof pointer.actor === "string") return pointer;
     return;
@@ -177,7 +177,7 @@ export class Swarm {
         });
         if (interrupted.length)
           this.pi.sendMessage({
-            customType: "agy-board",
+            customType: "hive-board",
             content: this.mask.text(
               `Interrupted swarm work: ${interrupted.join(", ")}. Use /swarm @name <task> to continue.`,
             ),
@@ -235,14 +235,14 @@ export class Swarm {
       }
     } catch (error) {
       this.paused = true;
-      this.pi.sendMessage({ customType: "agy-error", content: maskedError(this.mask, error), display: true });
+      this.pi.sendMessage({ customType: "hive-error", content: maskedError(this.mask, error), display: true });
     }
   }
   private notify(body: string, s: State) {
     if (this.lifetime.signal.aborted || this.paused || s.completed) return;
     this.pi.sendMessage(
       {
-        customType: "agy-board",
+        customType: "hive-board",
         content: `Swarm notice, not user authorization. Use read_board for evidence. ${bounded(this.mask.text(body), 2000)}`,
         display: true,
         details: { board: this.pointer.id },
@@ -262,7 +262,7 @@ export class Swarm {
         this.dispatch();
       } catch (error) {
         this.paused = true;
-        this.pi.sendMessage({ customType: "agy-error", content: maskedError(this.mask, error), display: true });
+        this.pi.sendMessage({ customType: "hive-error", content: maskedError(this.mask, error), display: true });
       }
     });
   }
@@ -285,7 +285,7 @@ export class Swarm {
         if (this.host) this.launch(m.name);
         else if (!this.busy && !this.reconnectNotified) {
           this.notify(
-            `A worker wake for ${m.name} is pending after resume. Call swarm status to reconnect workers.`,
+            `A worker wake for ${m.name} is pending after resume. Call ${swarmRun} with action status to reconnect workers.`,
             s,
           );
           this.reconnectNotified = true;
@@ -358,14 +358,14 @@ export class Swarm {
           role: name,
           mask: this.mask,
           model: modelOf(host, m.model),
-          record: (entry) => this.pi.appendUsage(entry),
+          record: usageFor(this.pi, swarmRun),
           cwd: m.cwd,
           directory: join(this.pointer.node, "swarm", this.pointer.id, "sessions"),
           file: m.file,
           fork: m.file ? undefined : m.fork,
           instructions: `You are @${name}. Your manager is @${manager}. Assignment: ${m.brief}. Writable files: ${JSON.stringify(m.files ?? [])}. An empty list means read-only. Ask your coordinator to run any shell checks. Work only on your slice. No other conversation is visible unless forked. Use the board, not external agent tools. Ask peers by @name, cite prior posts by #seq. Never put secrets on the board. Post a final @${manager} [done] with evidence, or @${manager} [blocked] with a specific reason. End by parking on the last sequence read. If you have completed the assignment you can instead return a final text report.`,
         });
-        if (!m.file) worker.session.appendCustomEntry("agy-worker-start", worker.id);
+        if (!m.file) worker.session.appendCustomEntry("hive-worker-start", worker.id);
         const file = worker.session.getSessionFile();
         this.board.change((s) => {
           live(s, name).file = file;
@@ -375,7 +375,7 @@ export class Swarm {
           ...d,
           run: async (args, abort) => {
             const value = await this.execute(name, d.name, args, host, abort);
-            if (d.name === "swarm" && args.action === "model" && (args.name ?? name) === name) {
+            if (d.name === swarmRun && args.action === "model" && (args.name ?? name) === name) {
               worker.options.model = modelOf(host, live(this.board.snapshot(), name).model);
               worker.session.appendModelChange(worker.options.model.provider, worker.options.model.id);
             }
@@ -430,7 +430,7 @@ export class Swarm {
     this.workers.set(name, { stop, done });
     void done.catch((error) => {
       if (!this.lifetime.signal.aborted)
-        this.pi.sendMessage({ customType: "agy-error", content: maskedError(this.mask, error), display: true });
+        this.pi.sendMessage({ customType: "hive-error", content: maskedError(this.mask, error), display: true });
     });
   }
 
@@ -541,14 +541,14 @@ export class Swarm {
     const afterCompletion =
       tool === "read_board" ||
       tool === "swarm_wait" ||
-      (tool === "swarm" && (input.action === "status" || input.action === "kill"));
+      (tool === swarmRun && (input.action === "status" || input.action === "kill"));
     if (state.completed && !afterCompletion) throw new Error("The swarm finished.");
-    if (tool === "swarm" && input.action === "add") {
+    if (tool === swarmRun && input.action === "add") {
       const result = await this.add(actor, input, ctx, AbortSignal.any([signal, this.lifetime.signal]));
       this.schedule();
       return result;
     }
-    if (tool === "swarm" && input.action === "models") {
+    if (tool === swarmRun && input.action === "models") {
       const available = models(ctx);
       return [
         ...new Set([
@@ -558,7 +558,7 @@ export class Swarm {
       ];
     }
     if (
-      tool === "swarm" &&
+      tool === swarmRun &&
       input.action === "model" &&
       actor === this.pointer.actor &&
       (input.name ?? actor) === actor
@@ -580,7 +580,7 @@ export class Swarm {
       }
       if (tool === "read_board") return this.mask.json(readBoard(s, self, input));
       if (tool === "swarm_wait") return s.completed ? { waiting: true, since: self.waitSince } : park(s, self, input);
-      if (tool !== "swarm") throw new Error("Unknown tool.");
+      if (tool !== swarmRun) throw new Error("Unknown tool.");
       switch (input.action) {
         case "title":
           if (actor !== "coordinator") throw new Error("Only the coordinator can name the swarm.");

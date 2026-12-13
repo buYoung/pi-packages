@@ -1,5 +1,5 @@
 {
-  "name": "@buyong/pi-agy",
+  "name": "@buyong/pi-hive",
   "version": "0.1.0",
   "description": "Boost, Swarm, Learn and Teamwork for Pi, with independent worker sessions and a persistent message board.",
   "license": "MIT",
@@ -22,9 +22,9 @@
   "repository": {
     "type": "git",
     "url": "git+https://github.com/buYoung/pi-packages.git",
-    "directory": "apps/pi-agy"
+    "directory": "apps/pi-hive"
   },
-  "homepage": "https://github.com/buYoung/pi-packages/tree/main/apps/pi-agy#readme",
+  "homepage": "https://github.com/buYoung/pi-packages/tree/main/apps/pi-hive#readme",
   "bugs": {
     "url": "https://github.com/buYoung/pi-packages/issues"
   },

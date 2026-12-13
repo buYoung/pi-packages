@@ -6,10 +6,10 @@
     "push": true,
     "requireBranch": "main",
     "requireUpstream": true,
-    "tagName": "pi-agy-v${version}",
-    "tagMatch": "pi-agy-v[0-9]*",
+    "tagName": "pi-hive-v${version}",
+    "tagMatch": "pi-hive-v[0-9]*",
     "commitsPath": ".",
-    "commitMessage": "chore(agy): ${branchName}\n\n1. Bump the package version to ${version} and finalize pending changelog entries"
+    "commitMessage": "chore(hive): ${branchName}\n\n1. Bump the package version to ${version} and finalize pending changelog entries"
   },
   "npm": {
     "publish": false,

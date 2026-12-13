@@ -1,8 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { getAgentDir } from "@earendil-works/pi-coding-agent";
-import { string } from "../runtime/values.ts";
+import { hiveRoot, string } from "../runtime/values.ts";
 import { Feed, firstAfter, type Post, type Posts } from "./feed.ts";
 
 export interface Member {
@@ -347,7 +346,7 @@ export class Board {
   constructor(id: string, initial?: State) {
     if (!/^[a-f0-9-]{36}$/.test(id)) throw new Error("Invalid local board ID.");
     this.id = id;
-    const dir = join(getAgentDir(), "agy", "boards");
+    const dir = join(hiveRoot(), "boards");
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     this.db = new DatabaseSync(join(dir, "boards.sqlite"));
     try {

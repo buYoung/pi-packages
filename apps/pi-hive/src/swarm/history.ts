@@ -38,7 +38,7 @@ export class History {
     const branch = session.getBranch();
     const marker = branch.findIndex(
       (entry) =>
-        entry.type === "custom" && entry.customType === "agy-worker-start" && entry.data === session.getSessionId(),
+        entry.type === "custom" && entry.customType === "hive-worker-start" && entry.data === session.getSessionId(),
     );
     if (marker < 0 && actor.fork) return [];
     const steps: Step[] = [];

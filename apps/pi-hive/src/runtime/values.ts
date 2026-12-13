@@ -36,8 +36,12 @@ export function digest(value: string) {
   return createHash("sha256").update(value).digest("hex");
 }
 
+export function hiveRoot() {
+  return join(getAgentDir(), "hive");
+}
+
 export function stateRoot(ctx: ExtensionContext) {
-  return join(getAgentDir(), "agy", digest(JSON.stringify([ctx.cwd, ctx.sessionManager.getSessionId()])));
+  return join(hiveRoot(), digest(JSON.stringify([ctx.cwd, ctx.sessionManager.getSessionId()])));
 }
 
 export function atomicWrite(path: string, contents: string, mode?: number) {
