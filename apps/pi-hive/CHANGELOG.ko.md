@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-13
+
 ### 새로워진 것
 
 - `/hive-model`에서 Boost, Swarm, Teamwork의 역할별 모델을 검색하고 추론 수준을 지정할 수 있습니다.

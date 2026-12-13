@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-13
+
 ### New
 
 - `/hive-model`: Search selected models and set thinking levels by role for Boost, Swarm and Teamwork.
