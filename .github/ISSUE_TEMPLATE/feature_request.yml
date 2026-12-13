@@ -20,6 +20,7 @@ body:
         - "@buyong/pi-codex-image-gen"
         - "@buyong/pi-codex-memory"
         - "@buyong/pi-devin"
+        - "@buyong/pi-hive"
         - "@buyong/pi-mcp-adapter"
         - "@buyong/pi-ollama-cloud"
         - "@buyong/pi-redact"

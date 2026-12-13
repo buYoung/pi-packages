@@ -1,6 +1,7 @@
 // The extension's hooks called directly, for paths a model session cannot easily reach.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { createEventBus } from "@earendil-works/pi-coding-agent";
 import { describe, expect, it } from "vitest";
 import { AnalyticsStore, analyticsPath } from "../../dist/analytics/store.js";
 import piRedact from "../../dist/index.js";
@@ -30,7 +31,9 @@ function loadExtension(t, { branch = [], selections = [] } = {}) {
   const handlers = new Map();
   const commands = new Map();
   const entries = [];
+  const events = createEventBus();
   piRedact({
+    events,
     on: (name, handler) => handlers.set(name, handler),
     registerCommand: (name, command) => commands.set(name, command),
     appendEntry: (customType, data) => entries.push({ type: "custom", customType, data }),
@@ -59,6 +62,7 @@ function loadExtension(t, { branch = [], selections = [] } = {}) {
   };
   return {
     handlers,
+    events,
     commands,
     ctx,
     entries,
@@ -96,6 +100,27 @@ describe("pi-redact hooks", () => {
       "tool_result",
     ]);
     expect([...commands.keys()]).toEqual(["redact", "redact-custom", "redact-analytics"]);
+  });
+
+  it("masks worker requests with session rules without sharing them across sessions", async (t) => {
+    useAgentDir(t, JSON.stringify({ rules: [{ id: "custom.worker", pattern: "private-fixture" }] }));
+    const { events, emit } = loadExtension(t);
+    const lookup = (sessionId) => {
+      let mask;
+      events.emit("pi-redact:worker-mask", {
+        sessionId,
+        provide: (fn) => {
+          mask = fn;
+        },
+      });
+      return mask;
+    };
+    await emit("session_start", { type: "session_start" });
+    expect(lookup("other")).toBeUndefined();
+    expect(lookup("session-1")({ text: "private-fixture" })).toEqual({ text: M });
+    expect(lookup("session-1")("PASSWORD=one two;three", ".env.test")).toBe(`PASSWORD=${M}`);
+    await emit("session_shutdown", { type: "session_shutdown", reason: "quit" });
+    expect(lookup("session-1")).toBeUndefined();
   });
 
   it("masks top-level tool results and leaves nested calls to their parent", async (t) => {

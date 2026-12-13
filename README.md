@@ -14,6 +14,7 @@ Extensions and libraries for the [Pi coding agent](https://pi.dev). Each package
 | [`@buyong/pi-devin`](apps/pi-devin) | Unofficial provider for Devin models |
 | [`@buyong/pi-ollama-cloud`](apps/pi-ollama-cloud) | Ollama Cloud provider, web tools, and usage reports |
 | [`@buyong/pi-refuseless`](apps/pi-refuseless) | Refuseless model provider with API-key login |
+| [`@buyong/pi-hive`](apps/pi-hive) | Boost and Teamwork delegation, a local Swarm board, and reviewable Learn proposals |
 | [`@buyong/pi-background-exec`](apps/pi-background-exec) | Background shell jobs that wake the agent on completion, with Herdr status support |
 | [`@buyong/pi-mcp-adapter`](apps/pi-mcp-adapter) | MCP adapter with configurable output limits and tool `_meta` support (Pi 1.4.0+) |
 | [`@buyong/pi-codex`](apps/pi-codex) | Bundle of the five Codex extensions below and the `imagegen` skill |
@@ -59,5 +60,5 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for workspace conventions and PR guidelin
 
 The repository root is licensed under the [MIT License](LICENSE). Individual packages carry their own `LICENSE` (and `NOTICE`, where applicable):
 
-- **MIT:** `pi-claude-bridge`, `pi-devin`, `pi-mcp-adapter`, `pi-ollama-cloud`, `pi-refuseless`, `typescript-config`
+- **MIT:** `pi-claude-bridge`, `pi-devin`, `pi-hive`, `pi-mcp-adapter`, `pi-ollama-cloud`, `pi-refuseless`, `typescript-config`
 - **Apache-2.0:** `pi-background-exec`, `pi-codex`, `pi-codex-auto-review`, `pi-codex-computer-use`, `pi-codex-fast-mode`, `pi-codex-image-gen`, `pi-codex-memory`, `pi-redact`, `redact`
