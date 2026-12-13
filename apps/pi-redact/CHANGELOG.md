@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.2.6] - 2026-12-13
+
 ### Improved
 
 - When redaction is on, active masking rules also apply to `@buyong/pi-hive` worker requests and nested tool results.
