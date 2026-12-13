@@ -264,6 +264,34 @@ importers:
         specifier: 2.11.13
         version: 2.11.13
 
+  apps/pi-agy:
+    dependencies:
+      '@buyong/redact':
+        specifier: workspace:*
+        version: link:../../packages/redact
+    devDependencies:
+      '@biomejs/biome':
+        specifier: 'catalog:'
+        version: 2.6.9
+      '@earendil-works/pi-ai':
+        specifier: 'catalog:'
+        version: 1.10.0(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(undici@8.14.1)(ws@8.23.1)(zod@4.6.7)
+      '@earendil-works/pi-coding-agent':
+        specifier: 'catalog:'
+        version: 1.10.0(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(ws@8.23.1)(zod@4.6.7)
+      '@earendil-works/pi-tui':
+        specifier: 'catalog:'
+        version: 1.10.0
+      '@repo/typescript-config':
+        specifier: workspace:*
+        version: link:../../packages/typescript-config
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.11
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+
   apps/pi-background-exec:
     devDependencies:
       '@biomejs/biome':
