@@ -8,6 +8,7 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import { boost } from "./boost.ts";
 import { learn } from "./learn.ts";
+import { showModels } from "./models/picker.ts";
 import { maskedError, sessionMask } from "./runtime/masking.ts";
 import { modelOf, recent, usageFor } from "./runtime/model.ts";
 import { bounded, choices, schema, stateRoot, strings, text } from "./runtime/values.ts";
@@ -154,6 +155,9 @@ export default function register(pi: ExtensionAPI) {
     if (!ctx.isIdle() || request || active || learning) throw new Error("Wait for the current task to finish.");
     modelOf(ctx);
   }
+  command("hive-model", "Configure worker models and thinking levels", (_args, ctx) =>
+    showModels(ctx, lifetime.signal),
+  );
   for (const mode of ["boost", "teamwork"] as const) {
     const runName = runNames[mode];
     const instruction =

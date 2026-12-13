@@ -1,6 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
 import { hiveRoot, string } from "../runtime/values.ts";
 import { Feed, firstAfter, type Post, type Posts } from "./feed.ts";
 
@@ -9,6 +10,7 @@ export interface Member {
   owner: string;
   node: string;
   model: string;
+  thinkingLevel?: ModelThinkingLevel;
   status: "waiting" | "working" | "killed" | "stopped";
   channels: string[];
   lastRead: number;

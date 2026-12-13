@@ -18,8 +18,9 @@ function modelLabel(ctx: ExtensionContext, local: string, member: Member) {
       ? ctx.model
       : ctx.modelRegistry.find?.(member.model.slice(0, split), member.model.slice(split + 1));
   if (!model?.name) return member.model;
-  if (member.node !== local || !ctx.thinkingLevel) return model.name;
-  const level = clampThinkingLevel(model, ctx.thinkingLevel);
+  const requested = member.thinkingLevel ?? (member.node === local ? ctx.thinkingLevel : undefined);
+  if (!requested) return model.name;
+  const level = clampThinkingLevel(model, requested);
   return level === "off" ? model.name : `${model.name} (${level[0].toUpperCase()}${level.slice(1)})`;
 }
 

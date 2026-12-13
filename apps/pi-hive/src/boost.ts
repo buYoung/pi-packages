@@ -2,6 +2,7 @@ import { join, resolve } from "node:path";
 import type { ToolCall } from "@earendil-works/pi-ai";
 import type { ExtensionToolContext } from "@earendil-works/pi-coding-agent";
 import { BoostEvidence } from "./boost-evidence.ts";
+import { preferences } from "./models/preferences.ts";
 import type { Mask } from "./runtime/masking.ts";
 import { modelOf, type RecordUsage, Worker } from "./runtime/model.ts";
 import { hostTools } from "./runtime/tools.ts";
@@ -48,6 +49,7 @@ export async function boost(
 ) {
   const coding = route === "DeepCoder";
   const evidence = new BoostEvidence(host.cwd, mask, scope.checks);
+  const { resolve: choice } = preferences(host);
   const options = {
     host,
     directory,
@@ -63,6 +65,7 @@ export async function boost(
   const permissions = `Respect the original constraints, including any limits on verification. ${checks}`;
   const check = new Worker({
     ...options,
+    ...choice("boost.verifier"),
     role: "Boost verifier",
     instructions:
       `${permissions} ` +
@@ -70,6 +73,7 @@ export async function boost(
   });
   const coordinator = new Worker({
     ...options,
+    ...choice("boost.coordinator"),
     role: route,
     instructions:
       "Coordinate the fixed pipeline. Do not perform the task. Identify what remains, preserving every requirement. Report worker failures as failures.",
@@ -83,9 +87,14 @@ export async function boost(
   for (let round = 1; round <= 4; round++) {
     signal.throwIfAborted();
     const work = remaining ? `${task}\n\nAdditional context from verification:\n${remaining}` : task;
-    const step = async (label: string, instructions: string, input: string) => {
+    const step = async (label: "WorkerL0" | "ImprovementWorker", instructions: string, input: string) => {
       progress(`${route} · round ${round} · ${label}`);
-      const worker = new Worker({ ...options, role: route + label, instructions: `${permissions} ${instructions}` });
+      const worker = new Worker({
+        ...options,
+        ...choice(label === "WorkerL0" ? "boost.worker" : "boost.improvement"),
+        role: route + label,
+        instructions: `${permissions} ${instructions}`,
+      });
       const report = await worker.ask(input, actions, signal);
       atomicWrite(join(directory, `${round}-${label}.md`), report);
       rounds.push({ round, role: label, id: worker.id, digest: digest(report) });

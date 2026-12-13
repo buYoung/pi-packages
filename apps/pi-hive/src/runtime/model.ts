@@ -131,6 +131,7 @@ export interface WorkerOptions {
   role: string;
   instructions: string;
   model: Model;
+  thinkingLevel?: ExtensionContext["thinkingLevel"];
   cwd?: string;
   file?: string;
   fork?: string;
@@ -173,7 +174,7 @@ export class Worker {
   // Only time out model inference. Never replace a worker during a tool call or user approval.
   private async respond(prompt: string, messages: Message[], tools: Tool[], signal: AbortSignal) {
     const { host, model, record, heartbeatMs, onProgress } = this.options;
-    const level = clampThinkingLevel(model, host.thinkingLevel ?? "off");
+    const level = clampThinkingLevel(model, this.options.thinkingLevel ?? host.thinkingLevel ?? "off");
     if (level !== this.lastLevel) {
       this.session.appendThinkingLevelChange(level);
       this.lastLevel = level;

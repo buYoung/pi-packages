@@ -68,11 +68,19 @@ After `[done]`, workers wait and the board no longer accepts new members. In the
 
 `/swarm stop` disconnects the current session from an active board. It does not undo file changes.
 
+## Worker models
+
+Open `/hive-model` to see all three workflows. Set **Scope** to **Project** or **Global**, then press **Enter** on **Default** or a role to choose a model and thinking level. Teamwork groups roles into Planning, Work, Review and Synthesis.
+
+Type a model name, ID or provider to search. The picker lists only models selected in `/scoped-models`, or just the current model if none are selected. Choose **Inherit** to clear a setting.
+
+New workers use project settings before global settings. Within each scope, a role overrides **Default**.
+
 ## Execution and storage
 
 Pi records worker usage by workflow: `boost_run`, `swarm_run`, `teamwork_run` and `learn_run`. The first three are also model tools. `/learn` runs directly and does not expose a tool that can apply a proposal.
 
-Workers inherit the Pi session's thinking level, adjusted to levels their model supports. They use the selected model by default. With `google-ai-ultra/gemini-4-neon`, Teamwork uses Gemini 4 Hydrogen for routing, document review groups, readers and synthesis if the session allows it. To keep all roles on Neon, start Pi with `--models google-ai-ultra/gemini-4-neon`.
+Without overrides, workers keep their usual model and follow the session’s thinking level. On Gemini 4 Neon, Teamwork may use Hydrogen for routing and document review. For Neon only, start Pi with `--models google-ai-ultra/gemini-4-neon`.
 
 Long worker conversations stay on disk. When a request approaches the model's context limit, Pi Hive omits older messages, keeping the active assignment and recent tool calls with their results.
 

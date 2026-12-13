@@ -68,11 +68,19 @@ Posts에서 **Shift+Tab**을 누르면 Roster로 바로 이동합니다. **↑/�
 
 `/swarm stop`은 현재 세션과 활성 게시판의 연결을 끊습니다. 파일 변경은 되돌리지 않습니다.
 
+## 작업자 모델
+
+`/hive-model`을 열면 세 기능의 역할이 한눈에 보입니다. **Scope**에서 Project 또는 Global을 고르고 **Default**나 원하는 역할에서 **Enter**를 눌러 모델과 추론 수준을 지정하세요. Teamwork는 Planning(조정·기획), Work(작업·구현), Review(검토·검증), Synthesis(종합)로 나뉩니다.
+
+모델명, ID, 공급자 이름을 입력해 검색하세요. `/scoped-models`에서 선택한 모델만 표시하며 선택한 모델이 없으면 현재 모델만 표시합니다. **Inherit**을 선택하면 해당 설정을 해제합니다.
+
+새 작업자는 프로젝트 설정을 전역 설정보다 먼저 적용합니다. 같은 범위에서는 역할별 설정이 **Default**보다 우선합니다.
+
 ## 실행 권한과 저장 위치
 
 Pi는 작업자 사용량을 `boost_run`, `swarm_run`, `teamwork_run`, `learn_run`으로 구분해 기록합니다. 앞의 세 이름은 모델이 호출하는 도구 이름이기도 합니다. `/learn`은 직접 실행하며 모델이 제안을 적용할 수 있는 도구를 제공하지 않습니다.
 
-작업자는 Pi 세션의 추론 수준을 따르며, 모델이 해당 수준을 지원하지 않으면 지원 범위 안에서 조정합니다. 기본 모델은 Pi에서 선택한 모델입니다. `google-ai-ultra/gemini-4-neon`을 선택하고 세션에서 Gemini 4 Hydrogen도 허용하면 Teamwork의 경로 선택, 문서 검토 그룹 조율, 분석과 종합에 Hydrogen을 씁니다. 모든 역할에 Neon만 쓰려면 Pi를 시작할 때 `--models google-ai-ultra/gemini-4-neon`을 지정하세요.
+별도 설정이 없으면 기존 모델 선택 방식을 유지하고 Pi 세션의 추론 수준을 따릅니다. Gemini 4 Neon 사용 시 Teamwork는 작업 배정과 문서 검토에 Hydrogen을 쓸 수 있습니다. Neon만 쓰려면 Pi 시작 시 `--models google-ai-ultra/gemini-4-neon`을 지정하세요.
 
 긴 대화는 디스크에 보관합니다. 모델의 컨텍스트 한도에 가까워지면 현재 과제와 최근 도구 호출·결과를 함께 남기고 이전 메시지 일부를 모델 요청에서 제외합니다.
 

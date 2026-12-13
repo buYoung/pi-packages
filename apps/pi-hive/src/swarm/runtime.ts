@@ -2,8 +2,9 @@ import { randomUUID } from "node:crypto";
 import { lstatSync } from "node:fs";
 import { join } from "node:path";
 import type { ExtensionAPI, ExtensionContext, ExtensionToolContext } from "@earendil-works/pi-coding-agent";
+import { preferences, selectedModels } from "../models/preferences.ts";
 import { builtin, type Mask, maskedError } from "../runtime/masking.ts";
-import { type Action, modelKey, modelOf, models, usageFor, Worker } from "../runtime/model.ts";
+import { type Action, modelKey, modelOf, usageFor, Worker } from "../runtime/model.ts";
 import { hostTools } from "../runtime/tools.ts";
 import { bounded, stateRoot, string } from "../runtime/values.ts";
 import { workspace } from "../runtime/workspace.ts";
@@ -358,6 +359,7 @@ export class Swarm {
           role: name,
           mask: this.mask,
           model: modelOf(host, m.model),
+          thinkingLevel: m.thinkingLevel,
           record: usageFor(this.pi, swarmRun),
           cwd: m.cwd,
           directory: join(this.pointer.node, "swarm", this.pointer.id, "sessions"),
@@ -376,7 +378,9 @@ export class Swarm {
           run: async (args, abort) => {
             const value = await this.execute(name, d.name, args, host, abort);
             if (d.name === swarmRun && args.action === "model" && (args.name ?? name) === name) {
-              worker.options.model = modelOf(host, live(this.board.snapshot(), name).model);
+              const current = live(this.board.snapshot(), name);
+              worker.options.model = modelOf(host, current.model);
+              worker.options.thinkingLevel = current.thinkingLevel;
               worker.session.appendModelChange(worker.options.model.provider, worker.options.model.id);
             }
             if (d.name === "post_message") {
@@ -444,10 +448,13 @@ export class Swarm {
     const n = Number(args.n ?? (tasks.length || 1));
     if (!Number.isSafeInteger(n) || n < 1 || n > 16 || (tasks.length && tasks.length !== n))
       throw new Error("Expected 1–16 workers and one task per worker.");
-    const model = modelKey(
-      modelOf(ctx, (args.model as string | undefined) ?? live(this.board.snapshot(), actor).model),
-    );
-    const base = live(this.board.snapshot(), actor).cwd;
+    const owner = live(this.board.snapshot(), actor);
+    const role = args.role ?? (actor === this.pointer.actor ? "worker" : "helper");
+    if (role !== "worker" && role !== "helper" && role !== "verifier") throw new Error("Unknown Swarm role.");
+    const choice = preferences(ctx).resolve(`swarm.${role}`);
+    const requested = args.model === undefined ? undefined : string(args.model, "model");
+    const model = modelKey(requested ? modelOf(ctx, requested) : (choice?.model ?? modelOf(ctx, owner.model)));
+    const base = owner.cwd;
     const launch = Array.from({ length: n }, (_, i) => ({
       name: n > 1 || tasks.length ? `${name}-${i + 1}` : name,
       brief: tasks.length ? `${brief}\nAssigned slice: ${string(tasks[i], "task")}` : brief,
@@ -484,6 +491,7 @@ export class Swarm {
           (args.channels as string[] | undefined) ?? parent.channels,
         );
         if (dirs.length || !args.workspace || args.workspace === "inherit") assignFiles(s, row, args.files);
+        if (choice && modelKey(choice.model) === model) row.thinkingLevel = choice.thinkingLevel;
         row.fork = fork;
         return row;
       });
@@ -549,13 +557,8 @@ export class Swarm {
       return result;
     }
     if (tool === swarmRun && input.action === "models") {
-      const available = models(ctx);
-      return [
-        ...new Set([
-          current.model,
-          ...available.filter((m) => input.all || m.provider === ctx.model?.provider).map(modelKey),
-        ]),
-      ];
+      const available = [...selectedModels(ctx).values()];
+      return available.filter((m) => input.all || m.provider === ctx.model?.provider).map(modelKey);
     }
     if (
       tool === swarmRun &&
@@ -609,9 +612,11 @@ export class Swarm {
             if (actor !== "coordinator" && m.owner !== actor && m !== self) throw new Error("Not your worker.");
             if (m.node !== self.node || (m !== self && m.status !== "waiting"))
               throw new Error("Switch only local idle workers.");
-            m.model = modelKey(
+            const model = modelKey(
               modelOf(ctx, String(input.model ?? (m === self ? string(input.model, "model") : self.model))),
             );
+            if (m.model !== model) delete m.thinkingLevel;
+            m.model = model;
             if (m.error) resume.push(m.name);
           }
           return targets.map((m) => ({ name: m.name, status: m.status, model: m.model }));
