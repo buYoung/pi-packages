@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-13
+
 ### New
 
 - `/boost`: Separate workers refine and independently verify delegated coding and research.
