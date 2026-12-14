@@ -216,7 +216,7 @@ const records: [string, string, Access, Role["group"], string, string[]][] = [
     "teamwork_document",
     "read",
     "planning",
-    "Have the ingestor map the document. Partition coverage into segments; dispatch one group per segment and a synthesis group. Return a substantive review with locations.",
+    "Write the final document review from the supplied segment reviews. Cite locations and preserve uncertainties.",
     ["orchestrator_pure@document_review", "group_orchestrator@document_review", "document_ingestor"],
   ],
   [
@@ -224,7 +224,7 @@ const records: [string, string, Access, Role["group"], string, string[]][] = [
     "teamwork_group",
     "read",
     "planning",
-    "Organize independent readers for this segment and a synthesizer. Check coverage and references before returning.",
+    "Compare the independent readings of this segment. Check coverage and references.",
     ["group_orchestrator@document_review", "armed_worker@document_review", "synthesizer@document_review"],
   ],
   [
@@ -563,7 +563,7 @@ const records: [string, string, Access, Role["group"], string, string[]][] = [
     "teamwork_conductor",
     "read",
     "synthesis",
-    "Coordinate generate, referee, improve, parallel criticism and reference checks, then verify and revise. Delegate each phase. Stop after at most three default loops and report gaps.",
+    "Synthesize the supplied proof, criticism and reference checks. Correct errors and report unresolved gaps.",
     ["swarm_orchestrator", "critic_orchestrator", "pipeline_blackboard_updater", "pipeline_conductor"],
   ],
   [

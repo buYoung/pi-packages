@@ -1,7 +1,7 @@
-import { join, resolve } from "node:path";
+import { join, relative, resolve } from "node:path";
 import type { ExtensionToolContext } from "@earendil-works/pi-coding-agent";
 import type { Mask } from "../runtime/masking.ts";
-import type { RecordUsage } from "../runtime/model.ts";
+import type { ModelLevels, RecordUsage } from "../runtime/model.ts";
 import { atomicWrite, bounded, parse, string } from "../runtime/values.ts";
 import { checkedArtifact, completed, deliverable } from "./deliverable.ts";
 import { documentReview } from "./document.ts";
@@ -108,7 +108,7 @@ async function specialist(
     const preflight = parse(
       await team.run(
         check,
-        `Inspect prerequisites for ${route}: ${task}. Use tools for evidence. For documents use read on each source. For Lean check state_manager_bin and Lean. For optimization require a runnable benchmark and an independent evaluator. Return JSON {"status":"READY"|"MISSING"|"OUTAGE","evidence":"..."}. Never install anything.`,
+        `Inspect prerequisites for ${route}: ${task}. Use tools for evidence. For documents use read on each source. For Lean check state_manager_bin and Lean. For optimization require a runnable benchmark and an independent evaluator. Return only JSON {"status":"READY"|"MISSING"|"OUTAGE","evidence":"..."}. Never install anything.`,
         { direct: true, readOnly: route === "document" },
       ),
     );
@@ -158,6 +158,7 @@ async function specialist(
         const answer = await host.ui.input(report, undefined, { signal });
         team.ensureTrusted();
         if (answer?.trim()) {
+          team.restrictShell(answer);
           brief += `\nUser clarification: ${team.protect(answer)}`;
           request = brief;
           continue;
@@ -212,7 +213,7 @@ async function specialist(
     const candidate = await revision(cwd, signal, outputs);
     const verification =
       route === "document"
-        ? "Use read to verify every source range independently."
+        ? "Use read to verify every source range independently. Hive recorded completed stages and successful reads in stages. Reject process claims that contradict those records. Report evidence about the source, not worker IDs."
         : route === "lean"
           ? "Run lean or lake env lean on the exact assembled file."
           : artifact
@@ -220,10 +221,16 @@ async function specialist(
             : route === "mathematics"
               ? "Check the derivation."
               : "Inspect the result independently using tools.";
+    const activity = actors.map(({ role, worker, evidence, cwd }) => ({
+      role: role.key,
+      calls: [...worker.calls],
+      writes: [...evidence.writes.keys()].map((path) => relative(cwd, path)),
+    }));
+    const record = activity.length ? `Hive recorded these specialist actions: ${JSON.stringify(activity)}.\n` : "";
     const audit = parse(
       await team.run(
         reviewer,
-        `Verify independently against the original task:\n${brief}\nCandidate:\n${JSON.stringify(output)}\n${verification} Return JSON only {"pass":boolean,"evidence":"specific checks or objections"}.`,
+        `Verify independently against the original task:\n${brief}\nCandidate:\n${JSON.stringify(output)}\n${record}${verification} Return JSON only {"pass":boolean,"evidence":"specific checks or objections"}.`,
         { direct: true, readOnly: route === "document" },
       ),
     );
@@ -259,14 +266,17 @@ export async function teamwork(
   progress: (text: string) => void,
   record?: RecordUsage,
   mask?: Mask,
+  modelLevels?: ModelLevels,
 ) {
   const { skip, task: original, unknown } = parameters(input);
   if (!original.trim()) throw new Error("A task is required.");
   if (unknown.length) progress(`Ignored parameters: ${unknown.join(", ")}`);
-  const team = new Team(host, dir, signal, progress, record, mask);
+  const team = new Team(host, dir, signal, progress, record, mask, modelLevels);
   const request = team.protect(original);
   const task = skip ? request : await interview(team, host, request, dir, signal);
   if (!task) return "Interview cancelled; no work dispatched.";
+  team.restrictShell(original);
+  team.restrictShell(task);
   team.ensureTrusted();
   atomicWrite(join(dir, "ORIGINAL_REQUEST.md"), task);
   const route = await selectRoute(team, task);

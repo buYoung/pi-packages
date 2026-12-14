@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+### Improved
+
+- `/hive-model` explains each role and shows the default thinking level for the selected model.
+
+### Fixed
+
+- Workers now respect per-model thinking levels from `--models` and Pi settings.
+- Claude Bridge workers can use their tools, and coordinators can call `swarm_wait` on the first turn.
+- Boost and Teamwork withhold the shell tool for explicit “no shell” requests.
+- Boost now distinguishes the initial worker’s edits from the next worker’s review.
+- Teamwork checks document reviews against completed stages and accepts notes after a fenced JSON segment list.
+- With `@buyong/pi-background-exec`, Herdr no longer signals completion while Swarm waits for replies.
+
 ## [0.2.0] - 2026-12-13
 
 ### New

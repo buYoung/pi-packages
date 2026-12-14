@@ -7,6 +7,17 @@ import type { Member, Team } from "./team.ts";
 
 const inspect = { direct: true, readOnly: true };
 
+// Only the source map may carry trailing prose. Verdicts and edit instructions
+// still require an entire JSON response. Never choose between competing maps.
+function sourceMap(response: string) {
+  const text = response.trim();
+  const block = /^```(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n```[ \t]*\r?\n/i.exec(text);
+  if (!block) return parse(text);
+  const tail = text.slice(block[0].length);
+  if (/```|[{}]/.test(tail) || incomplete(tail)) throw new Error("Ambiguous document source map.");
+  return parse(block[1]);
+}
+
 function segments(map: Record<string, unknown>, ingestor: Member, preflight: Member) {
   if (
     map.missing !== "" ||
@@ -43,10 +54,10 @@ function segments(map: Record<string, unknown>, ingestor: Member, preflight: Mem
 
 export async function documentReview(team: Team, lead: Member, task: string, dir: string, preflight: Member) {
   const ingestor = team.child(lead, "teamwork_ingestor");
-  const map = parse(
+  const map = sourceMap(
     await team.run(
       ingestor,
-      `${task}\nRead every supplied file in full with read. Use pages as needed, omitting limit at EOF. Divide all lines into 1 to 12 contiguous nonoverlapping ranges in order. Return JSON {"segments":["relative/path 1-20","relative/path 21-32"],"missing":""}. Use "path entirety" for a whole file. If incomplete, explain in missing.`,
+      `${task}\nRead every supplied file in full with read. Use pages as needed, omitting limit at EOF. Divide all lines into 1 to 12 contiguous nonoverlapping ranges in order. Use "path entirety" for a whole file. If incomplete, explain in missing. Return only the map, not review findings. JSON only: {"segments":["relative/path 1-20","relative/path 21-32"],"missing":""}.`,
       inspect,
     ),
   );
@@ -83,12 +94,23 @@ export async function documentReview(team: Team, lead: Member, task: string, dir
       const synthesis = team.child(group, "teamwork_synthesizer");
       const review = await team.run(synthesis, `${evidence}\nCoverage assessment:\n${coverage}`, inspect);
       if (incomplete(review) || synthesis.worker.failures.size) throw new Error("Incomplete review synthesis.");
-      return review;
+      return {
+        review,
+        completed: {
+          range: label,
+          first,
+          last,
+          confirmedReaders: readers.map((reader) => reader.worker.id),
+          coverage: group.worker.id,
+          synthesis: synthesis.worker.id,
+        },
+      };
     }),
   );
+  const findings = reviews.map(({ review, completed }) => ({ range: completed.range, review }));
   const report = await team.run(
     lead,
-    `${task}\nWrite the complete review in the user's language. Account for every range, cite locations and preserve uncertainty. Return Markdown, not an artifact path.\n${JSON.stringify(ranges.map((range, i) => ({ range: range.label, review: reviews[i] })))}`,
+    `${task}\nHive completed ingestion, two independent reads per range, coverage checks and synthesis. Write the final review in the user's language. Cite the source for each finding and preserve uncertainty. Return the findings in Markdown without attributing them to workers or narrating the review process.\n${JSON.stringify(findings)}`,
     inspect,
   );
   const file = join(dir, "DOCUMENT_REVIEW_REPORT.md");
@@ -100,6 +122,15 @@ export async function documentReview(team: Team, lead: Member, task: string, dir
   return {
     status: "complete",
     report,
+    stages: {
+      preflight: preflight.worker.id,
+      ingestion: ingestor.worker.id,
+      ranges: reviews.map(({ completed }) => completed),
+      finalReview: lead.worker.id,
+      recheckedByLead: ranges
+        .filter(({ path, first, last }) => lead.evidence.covered(path, first, last))
+        .map((range) => range.label),
+    },
     sources: ranges.map((range) => range.label),
     confirmedBy: (reviewer: Member) =>
       !!saved &&

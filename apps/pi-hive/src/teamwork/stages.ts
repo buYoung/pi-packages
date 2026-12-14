@@ -34,7 +34,7 @@ export async function mathematics(team: Team, lead: Actor, task: string, dir: st
   ]);
   const report = await team.run(
     conductor,
-    `${task}\nSynthesize a corrected complete proof, disclosing all unresolved gaps. Return the actual proof.\n${improved}\n${criticism}\n${references}`,
+    `${task}\nSynthesize a corrected complete proof, disclosing all unresolved gaps. Return the proof itself, without attributing verdicts to other workers.\n${improved}\n${criticism}\n${references}`,
     inspect,
   );
   if (incomplete(report) || conductor.worker.failures.size) return { status: "blocked", report };

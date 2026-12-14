@@ -3,7 +3,7 @@ import { clampThinkingLevel } from "@earendil-works/pi-ai";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Key, matchesKey } from "@earendil-works/pi-tui";
 import type { Mask } from "../runtime/masking.ts";
-import { modelKey } from "../runtime/model.ts";
+import { type ModelLevels, modelKey, workerThinking } from "../runtime/model.ts";
 import { bounded } from "../runtime/values.ts";
 import { Board, killWorkers, live, type Member, roster } from "./board.ts";
 import type { Post, Posts } from "./feed.ts";
@@ -11,7 +11,7 @@ import { History } from "./history.ts";
 import { restore, type Swarm } from "./runtime.ts";
 import { type BoardCursor, type BoardFrame, type Pane, renderScreen } from "./screen.ts";
 
-function modelLabel(ctx: ExtensionContext, local: string, member: Member) {
+function modelLabel(ctx: ExtensionContext, local: string, actor: string, member: Member, levels?: ModelLevels) {
   const split = member.model.indexOf("/");
   const model =
     ctx.model && modelKey(ctx.model) === member.model
@@ -19,8 +19,12 @@ function modelLabel(ctx: ExtensionContext, local: string, member: Member) {
       : ctx.modelRegistry.find?.(member.model.slice(0, split), member.model.slice(split + 1));
   if (!model?.name) return member.model;
   const requested = member.thinkingLevel ?? (member.node === local ? ctx.thinkingLevel : undefined);
-  if (!requested) return model.name;
-  const level = clampThinkingLevel(model, requested);
+  const level =
+    member.node === local && member.name !== actor
+      ? workerThinking(ctx, model, levels, member.thinkingLevel)
+      : requested
+        ? clampThinkingLevel(model, requested)
+        : "off";
   return level === "off" ? model.name : `${model.name} (${level[0].toUpperCase()}${level.slice(1)})`;
 }
 
@@ -81,17 +85,31 @@ function switchPane(cursor: BoardCursor, frame: BoardFrame, reverse: boolean) {
   cursor.scroll = 0;
 }
 
-export async function showBoard(ctx: ExtensionContext, id: string, mask: Mask, swarm?: Swarm, channel?: string) {
+export async function showBoard(
+  ctx: ExtensionContext,
+  id: string,
+  mask: Mask,
+  swarm?: Swarm,
+  channel?: string,
+  levels?: ModelLevels,
+) {
   // An open view may outlive the last worker or the entire run.
   const board = new Board(id);
   try {
-    return await renderBoard(ctx, board, mask, swarm, channel);
+    return await renderBoard(ctx, board, mask, swarm, channel, levels);
   } finally {
     board.close();
   }
 }
 
-async function renderBoard(ctx: ExtensionContext, board: Board, mask: Mask, swarm?: Swarm, channel?: string) {
+async function renderBoard(
+  ctx: ExtensionContext,
+  board: Board,
+  mask: Mask,
+  swarm?: Swarm,
+  channel?: string,
+  levels?: ModelLevels,
+) {
   const pointer = swarm?.pointer ?? restore(ctx);
   const initial = board.snapshot();
   if (
@@ -139,7 +157,7 @@ async function renderBoard(ctx: ExtensionContext, board: Board, mask: Mask, swar
       const history = new History(join(pointer.node, "swarm", board.id, "sessions"), mask);
       const unwatch = swarm?.watch(() => tui.requestRender());
       const index = boardIndex(channel);
-      const modelName = (m: Member) => modelLabel(ctx, pointer.node, m);
+      const modelName = (m: Member) => modelLabel(ctx, pointer.node, pointer.actor, m, levels);
       let page = 1;
       let lastSeq: number | undefined;
       const filterBy = (frame: BoardFrame, name?: string) => {

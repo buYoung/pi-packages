@@ -56,7 +56,7 @@ export class BoostEvidence {
     }
   }
 
-  observe(actions: Action[], verify = false): Action[] {
+  observe(actions: Action[], verify = false, writes?: Set<string>): Action[] {
     if (verify) this.checked.clear();
     return actions.map((action) => ({
       ...action,
@@ -75,6 +75,7 @@ export class BoostEvidence {
           const saved = revision(path);
           if (saved) {
             this.changed.set(path, saved);
+            writes?.add(relative(this.cwd, path));
             this.failed.delete(path);
           }
         } else if (key) {

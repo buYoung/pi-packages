@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai";
-import { createEditTool, createReadTool, SessionManager } from "@earendil-works/pi-coding-agent";
+import { createEditTool, createEventBus, createReadTool, SessionManager } from "@earendil-works/pi-coding-agent";
 import { BoostEvidence } from "../src/boost-evidence.ts";
 import { boost } from "../src/boost.ts";
 import register from "../src/index.ts";
@@ -123,6 +123,38 @@ test("An investigation cannot combine pages from different versions of a source"
   assert.match(proof.objection(false), /source changed/);
 });
 
+test("Boost attributes the first edit separately from an improvement pass that only reads", async (t) => {
+  const cwd = isolatedProject(t);
+  const { host, model } = fixture(cwd);
+  const path = "output";
+  const run = join(cwd, "run");
+  host.tools.push({ name: "write", parameters: { type: "object", properties: {} } });
+  host.executeTool = async (name, args) => {
+    if (name === "write") writeFileSync(args.path, args.content);
+    return { result: { content: [{ type: "text", text: readFileSync(args.path, "utf8") }] } };
+  };
+  const call = (name, args) => fauxAssistantMessage([fauxToolCall(name, args)], { stopReason: "toolUse" });
+  model.setResponses([
+    call("write", { path, content: "done" }),
+    fauxAssistantMessage("I wrote the file."),
+    call("read", { path }),
+    fauxAssistantMessage("I made no further edits."),
+    fauxAssistantMessage("Check the file."),
+    call("read", { path }),
+    fauxAssistantMessage('{"complete":true,"summary":"checked"}'),
+  ]);
+  const report = await boost(host, "Write output", "DeepCoder", run, new AbortController().signal, () => {});
+  assert.match(report, /Verification: checked/);
+  const { rounds } = JSON.parse(readFileSync(join(run, "run.json"), "utf8"));
+  assert.deepEqual(
+    rounds.map(({ role, tools, writes }) => [role, tools, writes]),
+    [
+      ["WorkerL0", ["write"], [path]],
+      ["ImprovementWorker", ["read"], []],
+    ],
+  );
+});
+
 test("A failed worker check still blocks a positive verifier verdict", async (t) => {
   const cwd = project(t);
   const { host, model } = fixture(cwd);
@@ -162,6 +194,61 @@ test("A failed worker check still blocks a positive verifier verdict", async (t)
   assert.match(result, /^BLOCKED: A verification command/);
 });
 
+test("Claude Bridge workers keep their tools on the initial request and the tool result", async (t) => {
+  const cwd = isolatedProject(t);
+  const { host, model } = fixture(cwd);
+  const seen = [];
+  const reply = (context, options) => {
+    seen.push([options.cacheRetention, context.messages.at(-1).role]);
+    return seen.length === 1
+      ? fauxAssistantMessage([fauxToolCall("read", {})], { stopReason: "toolUse" })
+      : fauxAssistantMessage("Checked");
+  };
+  model.setResponses([reply, reply]);
+  const worker = new Worker({
+    host,
+    model: { ...host.model, provider: "claude-bridge" },
+    directory: cwd,
+    role: "reader",
+    instructions: "Check",
+  });
+  const read = { name: "read", parameters: { type: "object", properties: {} }, run: async () => "actual" };
+  await worker.ask("Inspect", [read], new AbortController().signal);
+  assert.deepEqual(seen, [
+    [undefined, "user"],
+    [undefined, "toolResult"],
+  ]);
+});
+
+test("Workers use the selected model's thinking level instead of copying the parent level", async (t) => {
+  const cwd = project(t);
+  const { host, model } = fixture(cwd);
+  host.thinkingLevel = "low";
+  const child = { ...host.model, id: "child", reasoning: true };
+  const modelLevels = { [`${child.provider}/${child.id}`]: "high" };
+  const seen = [];
+  const reply = (_, options) => {
+    seen.push(options.reasoning);
+    return fauxAssistantMessage("Done");
+  };
+  model.setResponses([reply, reply, reply]);
+  for (const [scoped, role] of [[undefined, undefined], ["medium", undefined], ["medium", "off"]]) {
+    host.scopedModels = [{ model: child, thinkingLevel: scoped }];
+    const worker = new Worker({
+      host,
+      model: child,
+      modelLevels,
+      thinkingLevel: role,
+      role: "tester",
+      instructions: "Test",
+      directory: cwd,
+    });
+    await worker.ask("Check", [], new AbortController().signal);
+  }
+  assert.deepEqual(seen, ["high", "medium", undefined]);
+  assert.equal(host.thinkingLevel, "low");
+});
+
 test("Boost counts a masked write as denied even if another file passed verification", async (t) => {
   const cwd = project(t);
   const proof = new BoostEvidence(cwd);
@@ -192,6 +279,87 @@ test("Boost counts a masked write as denied even if another file passed verifica
   const [read] = proof.observe([{ name: "read", run: async () => "ok" }], true);
   await read.run({ path: "ok" }, signal);
   assert.match(proof.objection(true), /denied/);
+});
+
+test("Document review accepts a single fenced map with commentary and runs the stages itself", async (t) => {
+  const cwd = isolatedProject(t);
+  const { host, model } = fixture(cwd);
+  const run = project(t);
+  writeFileSync(join(cwd, "policy.md"), "Only three keys.\nA fourth key is allowed.\n");
+  host.executeTool = async (_, args) => ({ result: await host.tools[0].execute("read", args) });
+  const reads = [];
+  const dispatch = [];
+  let stages;
+  const response = (context) => {
+    const system = context.systemPrompt ?? JSON.stringify(context.messages.filter((m) => m.role === "system"));
+    const role = system.match(/Worker role: (\w+)\./)[1];
+    const last = context.messages.at(-1);
+    if (system.includes("invoke_subagent")) dispatch.push(role);
+    if (role === "teamwork") return fauxAssistantMessage('{"route":"document"}');
+    if (["teamwork_group", "teamwork_synthesizer", "teamwork_document"].includes(role))
+      return fauxAssistantMessage("Lines 1 and 2 conflict.");
+    if (last.role === "user") {
+      if (role === "teamwork_document_victory_auditor") {
+        const content = typeof last.content === "string" ? last.content : last.content[0].text;
+        stages = JSON.parse(content.split("Candidate:\n")[1].split("\n")[0]).stages;
+      }
+      reads.push(role);
+      return fauxAssistantMessage([fauxToolCall("read", { path: "policy.md" })], { stopReason: "toolUse" });
+    }
+    if (role === "teamwork_dependency") return fauxAssistantMessage('{"status":"READY","evidence":"policy.md"}');
+    if (role === "teamwork_ingestor")
+      return fauxAssistantMessage('```json\n{"segments":["policy.md entirety"],"missing":""}\n```\n\nBoth lines read.');
+    if (role === "teamwork_document_victory_auditor")
+      return fauxAssistantMessage('{"pass":true,"evidence":"Both lines checked."}');
+    return fauxAssistantMessage("Three versus four keys.");
+  };
+  model.setResponses(Array(20).fill(response));
+  const result = await teamwork(host, "[skip-interview] Review policy.md", run, new AbortController().signal, () => {});
+  assert.match(result, /Verified: Both lines checked/);
+  assert.deepEqual(dispatch, []);
+  assert.equal(reads.filter((name) => name === "teamwork_worker").length, 2);
+  const roster = JSON.parse(readFileSync(join(run, "roster.json"), "utf8"));
+  const readers = roster.filter((m) => m.role === "armed_worker@document_review").map((m) => m.id);
+  assert.deepEqual(stages.ranges[0].confirmedReaders, readers);
+  assert.equal(stages.ranges[0].last, 2);
+  assert.deepEqual(stages.recheckedByLead, []);
+});
+
+test("A no-shell Teamwork request withholds bash from delegated workers and the final auditor", async (t) => {
+  const cwd = isolatedProject(t);
+  const { host, model } = fixture(cwd);
+  host.tools.push(...["write", "bash"].map((name) => ({ name, parameters: { type: "object", properties: {} } })));
+  host.executeTool = async (name, args) => {
+    if (name === "write") writeFileSync(args.path, args.content);
+    else assert.equal(name, "read");
+    return { result: { content: [{ type: "text", text: readFileSync(args.path, "utf8") }] } };
+  };
+  const exposed = [];
+  const response = (context) => {
+    const prompt = context.systemPrompt ?? JSON.stringify(context.messages.filter((m) => m.role === "system"));
+    const role = prompt.match(/Worker role: (\w+)\./)[1];
+    if (context.tools.some((tool) => tool.name === "bash")) exposed.push(role);
+    const first = context.messages.at(-1).role === "user";
+    const call = (name, args) => fauxAssistantMessage([fauxToolCall(name, args)], { stopReason: "toolUse" });
+    const path = "result.txt";
+    if (role === "teamwork_legacy_orchestrator")
+      return first
+        ? call("invoke_subagent", { Subagents: [{ TypeName: "teamwork_worker", Prompt: "Write the result" }] })
+        : fauxAssistantMessage('{"status":"complete","report":"Written"}');
+    if (role === "teamwork_worker")
+      return first ? call("write", { path, content: "done" }) : fauxAssistantMessage("Written");
+    return first ? call("read", { path }) : fauxAssistantMessage('{"pass":true,"evidence":"Read the result"}');
+  };
+  model.setResponses(Array(6).fill(response));
+  const report = await teamwork(
+    host,
+    "[skip-interview] SWE Project: Write result.txt. No shell, verify via read.",
+    project(t),
+    new AbortController().signal,
+    () => {},
+  );
+  assert.match(report, /Verified: Read the result/);
+  assert.deepEqual(exposed, []);
 });
 
 test("Teamwork blocks delivery when an implementer claims a missing file is complete", async (t) => {
@@ -256,6 +424,37 @@ test("Learn rejects a skill that Pi cannot load", async (t) => {
   assert.ok(!existsSync(join(cwd, ".agents/skills/example/SKILL.md")));
 });
 
+test("Swarm exposes board tools before the provider captures its first tool list", async (t) => {
+  const { host } = fixture(isolatedProject(t));
+  const commands = new Map();
+  const hooks = new Map();
+  let active = [];
+  let first;
+  register({
+    registerCommand: (name, c) => commands.set(name, c.handler),
+    registerTool() {},
+    registerShortcut() {},
+    on: (name, f) => hooks.set(name, f),
+    getActiveTools: () => active,
+    setActiveTools: (names) => {
+      active = names;
+    },
+    appendEntry: (name, value) => host.sessionManager.appendCustomEntry(name, value),
+    sendMessage: () => {
+      first = [...active];
+    },
+    events: createEventBus(),
+  });
+  try {
+    await commands.get("swarm")("Read the ledger", host);
+    assert.deepEqual(first, ["swarm_run", "post_message", "read_board", "swarm_wait"]);
+    await commands.get("swarm")("stop", host);
+    assert.deepEqual(active, []);
+  } finally {
+    await hooks.get("session_shutdown")();
+  }
+});
+
 test("Swarm checks board tool availability before creating a worker", async (t) => {
   const cwd = isolatedProject(t);
   const { host } = fixture(cwd);
@@ -300,6 +499,60 @@ test("Swarm checks board tool availability before creating a worker", async (t) 
   }
 });
 
+test("Parking a swarm with work outstanding does not signal completion to Herdr", async (t) => {
+  const { host } = fixture(isolatedProject(t));
+  const events = createEventBus();
+  const hooks = new Map();
+  const tools = new Map();
+  let active = [];
+  register({
+    events,
+    on: (name, handler) => hooks.set(name, handler),
+    registerTool: (tool) => tools.set(tool.name, tool),
+    registerCommand() {},
+    registerShortcut() {},
+    getActiveTools: () => active,
+    setActiveTools: (names) => {
+      active = names;
+    },
+  });
+  const pointer = newSwarm(host, "pending");
+  host.sessionManager.appendCustomEntry("hive-swarm", pointer);
+  const saved = new Board(pointer.id);
+  const pending = (sessionId = host.sessionManager.getSessionId()) => {
+    const query = { sessionId, pending: false };
+    events.emit("background-work:query-pending", query);
+    return query.pending;
+  };
+  const call = (name, args) => tools.get(name).execute(name, args, undefined, undefined, host);
+  try {
+    await hooks.get("session_start")({}, host);
+    hooks.get("agent_start")();
+    saved.change((s) => {
+      makeMember(s, "iris", "coordinator", pointer.node, "demo/model", "Check", host.cwd, []).status = "working";
+    });
+    const wait = await call("swarm_wait", { since: 0 });
+    assert.equal(wait.terminate, true);
+    assert.equal(pending(), true);
+    assert.equal(pending("another-session"), false);
+    await hooks.get("agent_settled")({ aborted: false });
+    saved.change((s) => {
+      s.members[1].status = "waiting";
+      post(s, s.members[1], "@coordinator [done] Checked");
+    });
+    assert.equal(pending(), true);
+    hooks.get("agent_start")();
+    await call("read_board", {});
+    await call("post_message", { text: "[done] Verified" });
+    assert.equal(pending(), false);
+    await hooks.get("agent_settled")({ aborted: false });
+    assert.equal(pending(), false);
+  } finally {
+    await hooks.get("session_shutdown")();
+    saved.close();
+  }
+});
+
 test("A progress post cannot suppress the worker's final text result", async (t) => {
   const cwd = isolatedProject(t);
   const { host, model } = fixture(cwd);
@@ -307,7 +560,7 @@ test("A progress post cannot suppress the worker's final text result", async (t)
     fauxAssistantMessage([fauxToolCall("post_message", { text: "@coordinator working" })], { stopReason: "toolUse" }),
     fauxAssistantMessage("RESULT: 43"),
   ]);
-  const session = new Swarm({ sendMessage() {}, appendUsage() {} }, newSwarm(host, "local"));
+  const session = new Swarm({ sendMessage() {}, appendUsage() {}, getSettings: () => ({}) }, newSwarm(host, "local"));
   session.started();
   const done = Promise.withResolvers();
   const unwatch = session.watch(() => {

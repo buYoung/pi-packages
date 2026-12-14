@@ -13,8 +13,10 @@ import {
   SettingsList,
   stripTerminalSequences,
   truncateToWidth,
+  visibleWidth,
+  wrapTextWithAnsi,
 } from "@earendil-works/pi-tui";
-import { type Model, modelKey } from "../runtime/model.ts";
+import { type Model, type ModelLevels, modelKey, workerThinking } from "../runtime/model.ts";
 import {
   groups,
   preferences,
@@ -36,6 +38,7 @@ function label(model: Model) {
 function modelMenu(
   ctx: ExtensionCommandContext,
   current: Selection | undefined,
+  modelLevels: ModelLevels | undefined,
   select: (choice?: Selection) => void,
   back: () => void,
   title: (value?: string) => void,
@@ -52,11 +55,12 @@ function modelMenu(
       row.submenu = (_, close) => {
         title(label(model));
         const options = [
-          { value: "default", label: "Default" },
+          { value: "default", label: `Default (${workerThinking(ctx, model, modelLevels)})` },
           ...levels.map((level) => ({ value: level, label: level })),
         ];
         const list = new SelectList(options, options.length, getSelectListTheme());
-        list.setSelectedIndex(id === key ? options.findIndex((o) => o.value === current?.thinkingLevel) : 0);
+        const selected = id === key ? current?.thinkingLevel : undefined;
+        list.setSelectedIndex(options.findIndex((o) => o.value === (selected ?? "default")));
         list.onCancel = () => {
           title();
           close();
@@ -81,6 +85,26 @@ function modelMenu(
   return list;
 }
 
+const fallback = "Applies to roles without a model.";
+const descriptions: Record<Slot, string> = {
+  boost: fallback,
+  "boost.coordinator": "Flags unfinished work and risks.",
+  "boost.worker": "Implements or investigates the task.",
+  "boost.improvement": "Finds and fixes gaps in the first pass.",
+  "boost.verifier": "Checks changes or sources independently.",
+  swarm: fallback,
+  "swarm.worker": "Handles one part of the shared task.",
+  "swarm.helper": "Takes a subtask from another worker.",
+  "swarm.verifier": "Checks other workers' results.",
+  teamwork: fallback,
+  "teamwork.planning": "Clarifies the task and assigns work.",
+  "teamwork.work": "Investigates or implements a solution.",
+  "teamwork.review": "Runs tests and challenges assumptions.",
+  "teamwork.synthesis": "Combines findings into one answer.",
+};
+
+const descriptionWidth = Math.max(...Object.values(descriptions).map((text) => visibleWidth(text)));
+
 interface Row {
   label: string;
   group?: string;
@@ -99,6 +123,9 @@ function renderTree(rows: Row[], selected: number, value: (row: Row) => string, 
   const style = getSettingsListTheme();
   const lines: string[] = [];
   const column = Math.max(...rows.map((row) => row.label.length)) + 2;
+  const values = rows.map(value);
+  const valueWidth = Math.max(...values.map((text) => visibleWidth(text)));
+  const inline = visibleWidth(style.cursor) + column + 2 + valueWidth + 2 + descriptionWidth <= width;
   let active = 0;
   for (const [index, row] of rows.entries()) {
     if (row.group && row.group !== rows[index - 1]?.group) lines.push(`  ${row.group}`);
@@ -106,13 +133,26 @@ function renderTree(rows: Row[], selected: number, value: (row: Row) => string, 
     if (focused) active = lines.length;
     const prefix = focused ? style.cursor : "  ";
     const label = (row.slot ? "  " : "") + row.label;
-    lines.push(`${prefix}${style.label(label.padEnd(column), focused)}  ${style.value(value(row), focused)}`);
+    const model = values[index];
+    let line = `${prefix}${style.label(label.padEnd(column), focused)}  ${style.value(model, focused)}`;
+    if (inline && row.slot) {
+      line += " ".repeat(valueWidth - visibleWidth(model) + 2) + style.description(descriptions[row.slot]);
+    }
+    lines.push(line);
   }
-  const start = Math.max(0, Math.min(active - Math.floor(height / 2), lines.length - height));
-  return lines.slice(start, start + height).map((line) => truncateToWidth(line, width));
+  const slot = rows[selected].slot;
+  const detail =
+    !inline && slot
+      ? wrapTextWithAnsi(descriptions[slot], Math.max(1, width))
+          .slice(0, height - 1)
+          .map(style.description)
+      : [];
+  const visible = height - detail.length;
+  const start = Math.max(0, Math.min(active - Math.floor(visible / 2), lines.length - visible));
+  return [...lines.slice(start, start + visible), ...detail].map((line) => truncateToWidth(line, width));
 }
 
-export async function showModels(ctx: ExtensionCommandContext, signal: AbortSignal) {
+export async function showModels(ctx: ExtensionCommandContext, signal: AbortSignal, modelLevels?: ModelLevels) {
   if (!ctx.hasUI || ctx.mode !== "tui") throw new Error("Model settings require the interactive terminal.");
   signal.throwIfAborted();
   let config = preferences(ctx);
@@ -129,8 +169,8 @@ export async function showModels(ctx: ExtensionCommandContext, signal: AbortSign
       if (!slot) return scope;
       const choice = config.resolve(slot, scope);
       if (!choice) return "Auto";
-      const level = choice.thinkingLevel ? ` · ${choice.thinkingLevel}` : "";
-      return `${config.own(scope, slot) ? "" : "↳ "}${label(choice.model)}${level}`;
+      const level = workerThinking(ctx, choice.model, modelLevels, choice.thinkingLevel);
+      return `${config.own(scope, slot) ? "" : "↳ "}${label(choice.model)} · ${level}`;
     };
     const close = () => {
       picker = undefined;
@@ -146,6 +186,7 @@ export async function showModels(ctx: ExtensionCommandContext, signal: AbortSign
       picker = modelMenu(
         ctx,
         config.own(scope, slot),
+        modelLevels,
         (choice) => {
           if (signal.aborted) return;
           try {

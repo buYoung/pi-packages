@@ -141,6 +141,7 @@ export class Swarm {
   private timer?: ReturnType<typeof setInterval>;
   private queued = false;
   private busy = false;
+  private awaitingReply = false;
   private reconnectNotified = false;
   private paused = false;
   private latest = 0;
@@ -295,8 +296,25 @@ export class Swarm {
       }
     }
   }
+  hasPendingWork() {
+    if (this.lifetime.signal.aborted || this.paused) return false;
+    const { actor, node } = this.pointer;
+    const s = this.board.snapshot();
+    if (s.completed) return false;
+    const self = member(s, actor);
+    if (self.status === "killed") return false;
+    if (pending(s, self)) return true;
+    return s.members.some((m) => {
+      if (m.name === actor || m.status === "killed") return false;
+      if (m.node !== node && actor !== "coordinator") return false;
+      if (m.status === "working" || (this.awaitingReply && m.status === "waiting")) return true;
+      // A local worker may be queued but not yet marked as working.
+      return m.node === node && (this.workers.has(m.name) || !!pending(s, m, m.retryAfter));
+    });
+  }
   started() {
     if (this.lifetime.signal.aborted) return;
+    this.awaitingReply = false;
     this.paused = false;
     this.busy = true;
     this.board.change((s) => {
@@ -360,6 +378,7 @@ export class Swarm {
           mask: this.mask,
           model: modelOf(host, m.model),
           thinkingLevel: m.thinkingLevel,
+          modelLevels: this.pi.getSettings().modelThinkingLevels,
           record: usageFor(this.pi, swarmRun),
           cwd: m.cwd,
           directory: join(this.pointer.node, "swarm", this.pointer.id, "sessions"),
@@ -407,7 +426,10 @@ export class Swarm {
           const self = live(s, name);
           self.file = worker.session.getSessionFile();
           delete self.inFlight;
-          if (!s.completed && report && !sent.has(report.trim())) post(s, self, `@${reportTo(s, self).name} ${report}`);
+          if (!s.completed && report && !sent.has(report.trim())) {
+            const owner = reportTo(s, self).name;
+            post(s, self, address(report) === owner ? report : `@${owner} ${report}`);
+          }
         });
       })
       .catch((error) => {
@@ -625,6 +647,7 @@ export class Swarm {
           throw new Error("Unknown action.");
       }
     });
+    if (tool === "swarm_wait" && actor === this.pointer.actor) this.awaitingReply = true;
     if (stop.length) this.stopLocal(stop);
     for (const name of resume) this.launch(name, "Resume the interrupted task on the new model.");
     this.schedule();

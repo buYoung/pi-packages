@@ -7,6 +7,17 @@ import { string } from "./values.ts";
 
 export type Access = "read" | "test" | "write" | "files";
 
+// An explicit restriction can only narrow the host's tool grant.
+export function forbidsShell(task: string) {
+  return (
+    /\b(?:no|without|(?:never|do not|don['’]t) (?:use|run|invoke|execute)) (?:any |the )?(?:bash|shell)\b/i.test(
+      task,
+    ) ||
+    /\b(?:bash|shell)(?: commands?)? (?:is |are )?(?:forbidden|prohibited|not allowed)\b/i.test(task) ||
+    /(?:셸|쉘|bash)(?:\s*명령어?)?(?:을|를|은|는)?\s*(?:(?:사용|실행)\s*)?(?:금지|없이|하지\s*(?:마|말))/i.test(task)
+  );
+}
+
 export function inside(root: string, path: string) {
   const rel = relative(root, path);
   return rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);

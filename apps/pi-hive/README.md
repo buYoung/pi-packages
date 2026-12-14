@@ -76,11 +76,13 @@ Type a model name, ID or provider to search. The picker lists only models select
 
 New workers use project settings before global settings. Within each scope, a role overrides **Default**.
 
+For thinking levels, **Default** uses the level set for that model in `--models`, then Pi’s per-model setting, then the current session’s level.
+
 ## Execution and storage
 
 Pi records worker usage by workflow: `boost_run`, `swarm_run`, `teamwork_run` and `learn_run`. The first three are also model tools. `/learn` runs directly and does not expose a tool that can apply a proposal.
 
-Without overrides, workers keep their usual model and follow the session’s thinking level. On Gemini 4 Neon, Teamwork may use Hydrogen for routing and document review. For Neon only, start Pi with `--models google-ai-ultra/gemini-4-neon`.
+On Gemini 4 Neon, Teamwork may use Hydrogen for routing and document review. For Neon only, start Pi with `--models google-ai-ultra/gemini-4-neon`.
 
 Long worker conversations stay on disk. When a request approaches the model's context limit, Pi Hive omits older messages, keeping the active assignment and recent tool calls with their results.
 

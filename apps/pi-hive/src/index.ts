@@ -43,15 +43,20 @@ export default function register(pi: ExtensionAPI) {
   const endingBatch = new Set<string>();
   const added = new Set<string>();
   const message = (content: string) => pi.sendMessage({ customType: "hive", content, display: true });
-  const activate = (names: string[]) => {
+  const activate = (names: string[], fallback?: string[]): string[] => {
     const before = pi.getActiveTools();
     const extra = names.filter((name) => !before.includes(name));
     if (!extra.length) return extra;
     try {
       pi.setActiveTools([...before, ...extra]);
       const current = pi.getActiveTools();
-      if (names.some((name) => !current.includes(name)))
+      if (names.some((name) => !current.includes(name))) {
+        if (fallback?.every((name) => current.includes(name))) {
+          pi.setActiveTools(before);
+          return activate(fallback);
+        }
         throw new Error("Pi's tool selection excludes a required tool.");
+      }
     } catch (error) {
       pi.setActiveTools(before);
       throw error;
@@ -80,6 +85,21 @@ export default function register(pi: ExtensionAPI) {
     deactivate([...Object.values(runNames), ...boardNames]);
     lifetime = new AbortController();
     learning = active = false;
+    const sessionId = ctx.sessionManager.getSessionId();
+    // A parked Pi turn can still have a worker reply on its way.
+    const untrack = pi.events.on("background-work:query-pending", (query) => {
+      if (
+        swarm &&
+        query &&
+        typeof query === "object" &&
+        "sessionId" in query &&
+        query.sessionId === sessionId &&
+        "pending" in query &&
+        query.pending === false
+      )
+        query.pending = swarm.hasPendingWork();
+    });
+    lifetime.signal.addEventListener("abort", untrack, { once: true });
     const pointer = restore(ctx);
     if (!pointer || !ctx.isProjectTrusted()) return;
     let session: Swarm | undefined;
@@ -156,13 +176,13 @@ export default function register(pi: ExtensionAPI) {
     modelOf(ctx);
   }
   command("hive-model", "Configure worker models and thinking levels", (_args, ctx) =>
-    showModels(ctx, lifetime.signal),
+    showModels(ctx, lifetime.signal, pi.getSettings().modelThinkingLevels),
   );
   for (const mode of ["boost", "teamwork"] as const) {
     const runName = runNames[mode];
     const instruction =
       mode === "teamwork"
-        ? `Call ${runName} with route Teamwork. Do not solve the task yourself.`
+        ? `Call ${runName} with route Teamwork. Do not solve the task yourself or repeat a failed dispatch.`
         : `Tell the user your chosen route. Choose Solo for simple work or tasks outside coding and investigation, and solve those directly. Otherwise call ${runName} with route DeepCoder for implementation or DeepInvestigator for research, before any preliminary work.`;
     command(
       mode,
@@ -191,6 +211,9 @@ export default function register(pi: ExtensionAPI) {
           task: mask.text(task),
           history: mask.text(recent(ctx, true)),
         };
+        const context = pending.history
+          ? "Omit context unless an earlier user message is needed. Only use a verbatim excerpt of that message."
+          : "Omit context. There are no earlier user messages.";
         const extra = activate([runName]);
         teamTurn = mode === "teamwork";
         request = pending;
@@ -198,7 +221,7 @@ export default function register(pi: ExtensionAPI) {
           pi.sendMessage(
             {
               customType: `hive-${mode}-request`,
-              content: `/${mode} ${request.task}\n${instruction} Request ID: ${id}. If the task relies on prior user messages, supply only the relevant verbatim excerpts as context. Do not delegate by any other mechanism.`,
+              content: `/${mode} ${request.task}\n${instruction} Request ID: ${id}. Hive already has the full task. ${context} Do not delegate by any other mechanism.`,
               display: true,
             },
             { triggerTurn: true },
@@ -260,13 +283,22 @@ export default function register(pi: ExtensionAPI) {
         const dir = join(pending.root, pending.mode, pending.id);
         const record = usageFor(pi, runName);
         try {
+          const { modelThinkingLevels } = pi.getSettings();
           const report =
             route === "Teamwork"
-              ? await teamwork(ctx, task, dir, signal, progress, record, mask)
-              : await boost(ctx, task, route as "DeepCoder" | "DeepInvestigator", dir, signal, progress, record, mask, {
-                  files: input.files as string[] | undefined,
-                  checks: input.checks as string[] | undefined,
-                });
+              ? await teamwork(ctx, task, dir, signal, progress, record, mask, modelThinkingLevels)
+              : await boost(
+                  ctx,
+                  task,
+                  route as "DeepCoder" | "DeepInvestigator",
+                  dir,
+                  signal,
+                  progress,
+                  record,
+                  mask,
+                  { files: input.files as string[] | undefined, checks: input.checks as string[] | undefined },
+                  modelThinkingLevels,
+                );
           if (pending.mode === "boost" && report.startsWith("BLOCKED")) throw new Error(report);
           return output(report);
         } finally {
@@ -297,7 +329,7 @@ export default function register(pi: ExtensionAPI) {
   async function board(ctx: ExtensionContext, channel?: string) {
     const id = swarm?.pointer.id ?? restore(ctx)?.id;
     if (!id || !ctx.isProjectTrusted()) throw new Error("No active swarm.");
-    const report = await showBoard(ctx, id, sessionMask(pi, ctx), swarm, channel);
+    const report = await showBoard(ctx, id, sessionMask(pi, ctx), swarm, channel, pi.getSettings().modelThinkingLevels);
     if (report) message(report);
   }
   pi.registerShortcut("alt+w", {
@@ -328,11 +360,11 @@ export default function register(pi: ExtensionAPI) {
       throw new Error("Expected board [--channel <name>] or join <board-id>.");
     if (joinId && swarm) throw new Error("Already in a swarm.");
     if (!args) return board(ctx);
-    // Do not create, join or reopen a board until Pi accepts the necessary tools.
     const addressed = !joinId && args.startsWith("@") && (!swarm || swarm.pointer.actor === "coordinator");
-    const extra = activate(
-      joinId || addressed || (swarm && swarm.board.snapshot().members.length > 1) ? boardNames : [swarmRun],
-    );
+    // Providers can freeze the tool list on the first request. A limited session
+    // can still manage a new board, but add must recheck every tool.
+    const needsBoard = joinId || addressed || (swarm && swarm.board.snapshot().members.length > 1);
+    const extra = activate(boardNames, needsBoard ? undefined : [swarmRun]);
     try {
       const resumed = addressed ? resumeAddressed(ctx, args) : undefined;
       if (!swarm) {

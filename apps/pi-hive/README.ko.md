@@ -76,11 +76,13 @@ Posts에서 **Shift+Tab**을 누르면 Roster로 바로 이동합니다. **↑/�
 
 새 작업자는 프로젝트 설정을 전역 설정보다 먼저 적용합니다. 같은 범위에서는 역할별 설정이 **Default**보다 우선합니다.
 
+추론 수준을 **Default**로 두면 `--models`에서 해당 모델에 지정한 수준을 사용합니다. 지정하지 않았다면 Pi의 모델별 설정을, 이 설정도 없으면 현재 세션의 추론 수준을 따릅니다.
+
 ## 실행 권한과 저장 위치
 
 Pi는 작업자 사용량을 `boost_run`, `swarm_run`, `teamwork_run`, `learn_run`으로 구분해 기록합니다. 앞의 세 이름은 모델이 호출하는 도구 이름이기도 합니다. `/learn`은 직접 실행하며 모델이 제안을 적용할 수 있는 도구를 제공하지 않습니다.
 
-별도 설정이 없으면 기존 모델 선택 방식을 유지하고 Pi 세션의 추론 수준을 따릅니다. Gemini 4 Neon 사용 시 Teamwork는 작업 배정과 문서 검토에 Hydrogen을 쓸 수 있습니다. Neon만 쓰려면 Pi 시작 시 `--models google-ai-ultra/gemini-4-neon`을 지정하세요.
+Gemini 4 Neon 사용 시 Teamwork는 작업 배정과 문서 검토에 Hydrogen을 쓸 수 있습니다. Neon만 쓰려면 Pi 시작 시 `--models google-ai-ultra/gemini-4-neon`을 지정하세요.
 
 긴 대화는 디스크에 보관합니다. 모델의 컨텍스트 한도에 가까워지면 현재 과제와 최근 도구 호출·결과를 함께 남기고 이전 메시지 일부를 모델 요청에서 제외합니다.
 

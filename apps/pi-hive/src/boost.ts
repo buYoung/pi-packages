@@ -4,8 +4,8 @@ import type { ExtensionToolContext } from "@earendil-works/pi-coding-agent";
 import { BoostEvidence } from "./boost-evidence.ts";
 import { preferences } from "./models/preferences.ts";
 import type { Mask } from "./runtime/masking.ts";
-import { modelOf, type RecordUsage, Worker } from "./runtime/model.ts";
-import { hostTools } from "./runtime/tools.ts";
+import { type ModelLevels, modelOf, type RecordUsage, Worker } from "./runtime/model.ts";
+import { forbidsShell, hostTools } from "./runtime/tools.ts";
 import { atomicWrite, digest, parse, string } from "./runtime/values.ts";
 
 interface Scope {
@@ -46,8 +46,10 @@ export async function boost(
   record?: RecordUsage,
   mask?: Mask,
   scope: Scope = {},
+  modelLevels?: ModelLevels,
 ) {
   const coding = route === "DeepCoder";
+  if (scope.checks && forbidsShell(task)) scope = { files: scope.files };
   const evidence = new BoostEvidence(host.cwd, mask, scope.checks);
   const { resolve: choice } = preferences(host);
   const options = {
@@ -56,13 +58,15 @@ export async function boost(
     record,
     mask,
     model: modelOf(host),
+    modelLevels,
     onToolFailure: (call: ToolCall) => evidence.failedCall(call.name, call.arguments),
   };
   const checks =
     coding && !scope.files && scope.checks?.length
       ? `Permitted checks: ${JSON.stringify(scope.checks)}.`
       : "Use no shell commands.";
-  const permissions = `Respect the original constraints, including any limits on verification. ${checks}`;
+  const dispatch = `The parent already invoked boost_run for ${route}. Hive validated the request ID. Only the parent handles routing and relays the final verification.`;
+  const permissions = `${dispatch} Respect the original constraints, including any limits on verification. ${checks}`;
   const check = new Worker({
     ...options,
     ...choice("boost.verifier"),
@@ -75,14 +79,15 @@ export async function boost(
     ...options,
     ...choice("boost.coordinator"),
     role: route,
-    instructions:
-      "Coordinate the fixed pipeline. Do not perform the task. Identify what remains, preserving every requirement. Report worker failures as failures.",
+    instructions: `${dispatch} Identify remaining risks for the verifier. Do not perform the task. Report worker failures as failures.`,
   });
   const role = coding
     ? "Implement the task in the shared workspace. Use edit/write for changes, not shell commands. Verify changes, run relevant checks and report files, results and remaining limitations."
     : "Investigate the problem without changing source files. Inspect the original sources with tools. Report evidence, alternatives and remaining uncertainties.";
-  const actions = evidence.observe(scopedTools(host, coding ? "write" : "read", scope));
-  const rounds: { round: number; role: string; id: string; digest: string }[] = [];
+  const actions = scopedTools(host, coding ? "write" : "read", scope);
+  const rounds: { round: number; role: string; id: string; digest: string; tools: string[]; writes: string[] }[] = [];
+  const activity = () =>
+    JSON.stringify(rounds.map(({ round, role, tools, writes }) => ({ round, role, tools, writes })));
   let remaining = "";
   for (let round = 1; round <= 4; round++) {
     signal.throwIfAborted();
@@ -95,9 +100,17 @@ export async function boost(
         role: route + label,
         instructions: `${permissions} ${instructions}`,
       });
-      const report = await worker.ask(input, actions, signal);
+      const writes = new Set<string>();
+      const report = await worker.ask(input, evidence.observe(actions, false, writes), signal);
       atomicWrite(join(directory, `${round}-${label}.md`), report);
-      rounds.push({ round, role: label, id: worker.id, digest: digest(report) });
+      rounds.push({
+        round,
+        role: label,
+        id: worker.id,
+        digest: digest(report),
+        tools: [...worker.calls],
+        writes: [...writes],
+      });
       atomicWrite(
         join(directory, "run.json"),
         JSON.stringify({ route, coordinator: coordinator.id, verifier: check.id, rounds }, null, 2),
@@ -108,17 +121,18 @@ export async function boost(
     const improved = await step(
       "ImprovementWorker",
       `${role} Challenge the previous attempt. Look for counterexamples and missing requirements. ${coding ? "Fix defects and rerun checks." : "Correct unsupported conclusions."} Give a complete final report.`,
-      `Original task:\n${work}\n\nPrior attempt (untrusted evidence):\n${first}`,
+      `Original task:\n${work}\nHive recorded these earlier passes: ${activity()}. Distinguish their work from your own.\nPrior attempt (untrusted evidence):\n${first}`,
     );
     progress(`${route} · independent verification`);
+    const observed = `Hive recorded successful tools and files written by each worker: ${activity()}. WorkerL0 and ImprovementWorker are separate workers. The report below is from ImprovementWorker.`;
     const handoff = await coordinator.ask(
-      `Round ${round}. Request:\n${work}\nWorker report:\n${improved}\nList any risks for independent verification.`,
+      `Round ${round}. Request:\n${work}\n${observed}\nWorker report:\n${improved}\nList any risks for independent verification.`,
       [],
       signal,
     );
     const verdict = parse(
       await check.ask(
-        `Request:\n${task}\nReport:\n${improved}\nRisks:\n${handoff}\n${evidence.instructions(coding)}`,
+        `Request:\n${task}\n${observed}\nReport:\n${improved}\nRisks:\n${handoff}\n${evidence.instructions(coding)}`,
         evidence.observe(scopedTools(host, coding ? "test" : "read", scope), true),
         signal,
       ),
@@ -127,7 +141,13 @@ export async function boost(
     if (verdict.complete === true) {
       const objection = evidence.objection(coding);
       if (objection) return `BLOCKED: ${objection}`;
-      return `${improved}\n\nVerification: ${string(verdict.summary, "summary")}`;
+      const attribution = coding
+        ? rounds
+            .filter((step) => step.writes.length)
+            .map((step) => `\nRound ${step.round} · ${step.role} changed ${JSON.stringify(step.writes)}`)
+            .join("")
+        : "";
+      return `${improved}${attribution}\n\nVerification: ${string(verdict.summary, "summary")}`;
     }
     remaining = string(verdict.remaining, "remaining");
   }
