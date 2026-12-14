@@ -1,6 +1,6 @@
 {
   "name": "@buyong/pi-hive",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Boost, Swarm, Learn and Teamwork for Pi, with independent worker sessions and a persistent message board.",
   "license": "MIT",
   "engines": {

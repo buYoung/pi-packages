@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-14
+
 ### Improved
 
 - `/hive-model` explains each role and shows the default thinking level for the selected model.
