@@ -417,8 +417,12 @@ export class Swarm {
             return value;
           },
         }));
-        const tools = hostTools(host, m.files?.length ? "files" : "read", m.cwd, (path) =>
-          ownsFile(live(this.board.snapshot(), name), path),
+        const tools = hostTools(
+          host,
+          m.files?.length ? "files" : "read",
+          m.cwd,
+          (path) => ownsFile(live(this.board.snapshot(), name), path),
+          this.pi,
         );
         const report = await worker.ask(input, [...tools, ...actions], signal);
         signal.throwIfAborted();

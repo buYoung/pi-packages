@@ -256,7 +256,8 @@ export default function register(pi: ExtensionAPI) {
         ["id", "route"],
       ) as unknown as ToolDefinition["parameters"],
       defaultActive: false,
-      reachesTools: () => ["read", "bash", "edit", "write", "grep", "find", "ls", "web_search", "fetch_content"],
+      // Let Pi finish connecting MCP servers before workers snapshot their tools.
+      reachesTools: (input) => (mode === "boost" && Array.isArray(input.files) ? ["read", "edit", "write"] : "all"),
       exposure: "model-only",
       executionMode: "sequential",
       async execute(_id, params, abort, onUpdate, ctx) {
@@ -286,7 +287,7 @@ export default function register(pi: ExtensionAPI) {
           const { modelThinkingLevels } = pi.getSettings();
           const report =
             route === "Teamwork"
-              ? await teamwork(ctx, task, dir, signal, progress, record, mask, modelThinkingLevels)
+              ? await teamwork(ctx, task, dir, signal, progress, record, mask, modelThinkingLevels, pi)
               : await boost(
                   ctx,
                   task,
@@ -296,7 +297,11 @@ export default function register(pi: ExtensionAPI) {
                   progress,
                   record,
                   mask,
-                  { files: input.files as string[] | undefined, checks: input.checks as string[] | undefined },
+                  {
+                    files: input.files as string[] | undefined,
+                    checks: input.checks as string[] | undefined,
+                    registry: pi,
+                  },
                   modelThinkingLevels,
                 );
           if (pending.mode === "boost" && report.startsWith("BLOCKED")) throw new Error(report);
@@ -389,7 +394,7 @@ export default function register(pi: ExtensionAPI) {
       ...def,
       label: def.name,
       defaultActive: false,
-      reachesTools: () => ["read", "bash", "edit", "write", "grep", "find", "ls", "web_search", "fetch_content"],
+      reachesTools: () => "all",
       exposure: "model-only",
       executionMode: "sequential",
       parameters: def.parameters as unknown as ToolDefinition["parameters"],

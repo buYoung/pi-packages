@@ -2,6 +2,7 @@ import { lstatSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import type { ExtensionToolContext } from "@earendil-works/pi-coding-agent";
 import { hasMarker } from "./masking.ts";
+import { isMcp, readOnlyMcp, type ToolRegistry } from "./mcp.ts";
 import type { Action } from "./model.ts";
 import { string } from "./values.ts";
 
@@ -47,6 +48,7 @@ export function hostTools(
   access: Access,
   cwd = host.cwd,
   owns?: (path: string) => boolean,
+  registry?: ToolRegistry,
 ): Action[] {
   const allowed = new Set(["read", "grep", "find", "ls", "web_search", "fetch_content"]);
   if (access === "test" || access === "write") allowed.add("bash");
@@ -54,7 +56,13 @@ export function hostTools(
     allowed.add("edit");
     allowed.add("write");
   }
-  return host.tools
+  // MCP servers belong to the parent checkout, not to a worker's Git clone.
+  // Only ctx.tools grants nested access. The registry supplies metadata, never a grant.
+  const tools = host.tools;
+  if (registry && cwd === host.cwd && tools.some((tool) => isMcp(tool.name)) && host.isProjectTrusted()) {
+    for (const tool of registry.getAllTools()) if (readOnlyMcp(tool)) allowed.add(tool.name);
+  }
+  return tools
     .filter((tool) => allowed.has(tool.name))
     .map((tool) => ({
       name: tool.name,
@@ -63,6 +71,17 @@ export function hostTools(
       async run(raw, signal, masked) {
         signal.throwIfAborted();
         const args = { ...raw };
+        if (isMcp(tool.name)) {
+          // Reconnects and permission changes can replace a tool during a worker turn.
+          const current = registry?.getAllTools().find((item) => item.name === tool.name);
+          if (
+            !host.isProjectTrusted() ||
+            !current ||
+            !readOnlyMcp(current) ||
+            !host.tools.some((item) => item.name === tool.name)
+          )
+            throw new Error("This MCP tool is no longer available to the worker.");
+        }
         if (["edit", "write", "bash"].includes(tool.name) && (masked || hasMarker(JSON.stringify(args))))
           throw new Error("Cannot use a masked value in a mutation.");
         if (["read", "edit", "write", "ls", "grep", "find"].includes(tool.name)) {

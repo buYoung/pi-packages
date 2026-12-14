@@ -4,6 +4,7 @@ import type { ExtensionToolContext } from "@earendil-works/pi-coding-agent";
 import { BoostEvidence } from "./boost-evidence.ts";
 import { preferences } from "./models/preferences.ts";
 import type { Mask } from "./runtime/masking.ts";
+import type { ToolRegistry } from "./runtime/mcp.ts";
 import { type ModelLevels, modelOf, type RecordUsage, Worker } from "./runtime/model.ts";
 import { forbidsShell, hostTools } from "./runtime/tools.ts";
 import { atomicWrite, digest, parse, string } from "./runtime/values.ts";
@@ -11,13 +12,14 @@ import { atomicWrite, digest, parse, string } from "./runtime/values.ts";
 interface Scope {
   files?: string[];
   checks?: string[];
+  registry?: ToolRegistry;
 }
 
 // Narrow the tools before either pass or the verifier sees them. Pi still
 // handles approvals and executes every allowed call in the parent session.
 function scopedTools(host: ExtensionToolContext, access: "read" | "write" | "test", scope: Scope) {
   const files = scope.files && new Set(scope.files.map((path) => resolve(host.cwd, path)));
-  const tools = hostTools(host, access);
+  const tools = hostTools(host, access, host.cwd, undefined, files ? undefined : scope.registry);
   return tools
     .filter((tool) => {
       if (files) return ["read", "edit", "write"].includes(tool.name);
@@ -49,7 +51,7 @@ export async function boost(
   modelLevels?: ModelLevels,
 ) {
   const coding = route === "DeepCoder";
-  if (scope.checks && forbidsShell(task)) scope = { files: scope.files };
+  if (scope.checks && forbidsShell(task)) scope = { ...scope, checks: undefined };
   const evidence = new BoostEvidence(host.cwd, mask, scope.checks);
   const { resolve: choice } = preferences(host);
   const options = {

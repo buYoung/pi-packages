@@ -1,5 +1,6 @@
 import { relative, resolve } from "node:path";
 import { builtin, type Mask } from "./runtime/masking.ts";
+import { isMcp } from "./runtime/mcp.ts";
 import type { Action } from "./runtime/model.ts";
 import { covers, readPage as page, fileVersion as revision, type Span } from "./runtime/read-evidence.ts";
 
@@ -7,6 +8,18 @@ type Evidence = Map<string, Span[]>;
 const whole = { first: 1, last: Infinity };
 
 function source(name: string, input: Record<string, unknown>, cwd: string) {
+  if (isMcp(name)) {
+    // MCP queries may have nested filters. Keep array order, not JSON object key order.
+    return JSON.stringify([name, input], (_, value) =>
+      value && typeof value === "object" && !Array.isArray(value)
+        ? Object.fromEntries(
+            Object.keys(value)
+              .sort()
+              .map((key) => [key, value[key]]),
+          )
+        : value,
+    );
+  }
   if (name === "read" && typeof input.path === "string") return resolve(cwd, input.path);
   if (!["fetch_content", "web_search", "grep", "find"].includes(name)) return;
   const args = name === "grep" || name === "find" ? { ...input, path: resolve(cwd, String(input.path ?? ".")) } : input;

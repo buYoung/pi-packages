@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { ExtensionToolContext } from "@earendil-works/pi-coding-agent";
 import { preferences } from "../models/preferences.ts";
 import { builtin, type Mask, maskedError } from "../runtime/masking.ts";
+import type { ToolRegistry } from "../runtime/mcp.ts";
 import {
   type Action,
   type Model,
@@ -72,6 +73,7 @@ export class Team {
   private proofSlots = new InferenceSlots();
   private readonly choices: ReturnType<typeof preferences>;
   private readonly modelLevels?: ModelLevels;
+  private readonly registry?: ToolRegistry;
   private retired = new Map<string, Member>();
   constructor(
     host: ExtensionToolContext,
@@ -81,7 +83,9 @@ export class Team {
     record?: RecordUsage,
     mask?: Mask,
     modelLevels?: ModelLevels,
+    registry?: ToolRegistry,
   ) {
+    this.registry = registry;
     this.modelLevels = modelLevels;
     this.record = record;
     this.mask = mask ?? builtin;
@@ -339,7 +343,7 @@ When the assignment requires JSON, return exactly one JSON object without Markdo
           : options.owns
             ? "files"
             : member.role.access;
-      const actions = hostTools(this.host, access, member.cwd, options.owns)
+      const actions = hostTools(this.host, access, member.cwd, options.owns, this.registry)
         .filter((action) => !this.shellBlocked || action.name !== "bash")
         .map((action) => member.evidence.observe(action, member.cwd, this.mask));
       if (!options.direct) actions.push(...this.actions(member));

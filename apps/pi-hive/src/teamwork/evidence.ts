@@ -1,5 +1,6 @@
 import { resolve } from "node:path";
 import type { Mask } from "../runtime/masking.ts";
+import { isMcp } from "../runtime/mcp.ts";
 import type { Action } from "../runtime/model.ts";
 import { fileIn } from "../runtime/ownership.ts";
 import { covers, fileVersion, readPage, type Span } from "../runtime/read-evidence.ts";
@@ -83,7 +84,8 @@ export class Evidence {
           if (typeof result === "string" && /declaration uses ['`]?sorry\b|unsolved goals/i.test(result))
             this.unchecked.add(command);
         }
-        if (["grep", "find", "fetch_content", "web_search"].includes(action.name)) this.searched = true;
+        if (isMcp(action.name) || ["grep", "find", "fetch_content", "web_search"].includes(action.name))
+          this.searched = true;
         if (path) {
           const version = fileVersion(path);
           if (!version) this.invalid = true;

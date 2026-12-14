@@ -86,6 +86,8 @@ On Gemini 4 Neon, Teamwork may use Hydrogen for routing and document review. For
 
 Long worker conversations stay on disk. When a request approaches the model's context limit, Pi Hive omits older messages, keeping the active assignment and recent tool calls with their results.
 
+Boost, Swarm and Teamwork workers can use MCP tools that Pi allows and the server marks as read-only (`readOnlyHint: true`). Pi still handles approvals. Workers in separate Git copies and Boost tasks restricted to specific files cannot use MCP.
+
 File and shell tools run through Pi's nested tool calls. The default workspace is shared. A separate Git working copy (`share` or `branch`) starts at committed HEAD, not your uncommitted changes. Integrate its changes yourself. Forking a conversation does not isolate files. A shell command is not sandboxed by file ownership checks.
 
 Workers use the built-in rules of `@buyong/redact`. To apply custom rules, enable masking in a version of `@buyong/pi-redact` that supports workers in the same Pi session. Version 0.2.5 does not include this integration. Swarm masks incoming notifications using the receiving session's rules before displaying or saving them.
