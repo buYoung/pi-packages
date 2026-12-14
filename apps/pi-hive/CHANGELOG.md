@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-14
+
 ### New
 
 - Boost, Swarm and Teamwork workers can use read-only MCP tools.

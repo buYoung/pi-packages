@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-14
+
 ### 새로워진 것
 
 - Boost·Swarm·Teamwork 작업자가 읽기 전용 MCP 도구를 사용할 수 있습니다.
