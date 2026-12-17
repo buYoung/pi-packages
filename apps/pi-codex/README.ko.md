@@ -2,15 +2,11 @@
 
 [English](README.md) | **한국어**
 
-자동 승인 검토, Computer Use·Browser Use, OpenAI Fast 모드, 이미지 생성과 memory v2를 Pi 패키지 하나로 설치합니다. 개별 Codex 확장 5개(`@buyong/pi-codex-auto-review`, `@buyong/pi-codex-computer-use`, `@buyong/pi-codex-fast-mode`, `@buyong/pi-codex-image-gen`, `@buyong/pi-codex-memory`)와 `imagegen` 스킬을 포함하며, 각 구성 요소의 명령과 설정을 그대로 유지합니다.
-
-여러 기능을 함께 쓸 때 통합 패키지를 사용하세요. 하나만 필요하다면 아래 개별 안내를 따릅니다. 별도의 자동화·승인 엔진을 추가하거나 Codex Desktop·계정 접근을 제공하지는 않습니다.
+Codex 확장 6개와 `imagegen` 스킬을 함께 설치합니다. 확장 하나만 필요하면 아래 표에서 해당 기능의 설치 안내를 확인하세요.
 
 ## 설치 전 확인
 
-- Node.js 22.19 이상과 설정된 Pi 대화 공급자·모델
-- 전체 번들은 Pi 1.4.0 이상이 필요합니다. 메모리는 1.4.0 API를 사용하며 다른 구성 요소의 호환성 기준은 그대로 유지합니다.
-- 아래 표의 기능별 요구 사항(사용하지 않는 기능은 꺼 둘 수 있음)
+Node.js 22.19 이상과 Pi 1.10.0 이상이 필요합니다. Pi에서 사용할 모델과 공급자를 설정하세요.
 
 | 기능 | 추가 요구 사항 | 저장 설정이 없을 때의 초기 상태 |
 | --- | --- | --- |
@@ -19,8 +15,9 @@
 | [Fast 모드](https://github.com/buYoung/pi-packages/blob/main/apps/pi-codex-fast-mode/README.ko.md) | Fast 모드 허용 목록에 있는 `openai`·`openai-codex` 모델. Ultrafast에는 인증·엔드포인트 조건이 더 있습니다. | Standard. 가속을 선택하지 않은 상태입니다. |
 | [이미지 생성](https://github.com/buYoung/pi-packages/blob/main/apps/pi-codex-image-gen/README.ko.md) | Pi의 `openai-codex` 구독 로그인 | 로그인 없이는 도구·스킬 숨김 |
 | [Memory v2](https://github.com/buYoung/pi-packages/blob/main/apps/pi-codex-memory/README.ko.md) | Pi 1.4.0, 사용자가 선택한 추출·통합 모델 | 저장소별 조회, 같은 저장소의 worktree끼리 공유. `/codex-memory`에서 켜기 전까지 자동 생성은 꺼짐 |
+| [Persistent 모드](https://github.com/buYoung/pi-packages/blob/main/apps/pi-codex-persistent/README.ko.md) | GPT-6.3 Astra(Codex 로그인 또는 OpenAI API 키) | 꺼짐 |
 
-**통합 패키지와, 그 안에 들어 있는 개별 확장을 함께 활성화하지 마세요.** 도구·명령·이벤트 처리기가 중복 등록될 수 있습니다. 개별 확장을 이미 설치했다면 통합 패키지를 로드하기 전에 [전환 절차](#개별-패키지에서-전환)를 따르세요.
+위 확장 중 따로 설치한 것이 있다면 번들을 불러오기 전에 [해당 패키지를 제거](#개별-패키지에서-전환)하세요. 같은 확장을 두 번 불러오면 도구와 명령이 중복 등록될 수 있습니다.
 
 ## 게시된 릴리스 설치
 
@@ -36,11 +33,11 @@ pi
 
 ## 개별 패키지에서 전환
 
-1. `pi list`를 실행해 전역·프로젝트 설정에 위의 개별 패키지 5개가 있는지 확인합니다.
-2. `pi remove <source>`로 제거합니다. 프로젝트 항목은 `pi remove --local <source>`를 사용합니다.
-3. 원하는 범위에 통합 패키지를 설치하고 Pi를 재시작합니다.
+1. `pi list`를 실행해 아래 패키지 중 어떤 것이 설치되어 있는지 확인하세요.
+2. 목록에 표시된 설치 주소로 `pi remove <source>`를 실행하세요. 프로젝트에 설치했다면 `pi remove --local <source>`를 사용하세요.
+3. 번들을 설치하고 Pi를 다시 시작하세요. 각 확장의 설정은 그대로 유지됩니다.
 
-버전 문자열을 추측하지 말고 `pi list`가 보여 준 소스를 사용하세요. 구성 요소의 설정 경로는 바뀌지 않으므로 기존 선택을 전환 후에도 사용할 수 있습니다.
+대상 패키지: `@buyong/pi-codex-auto-review`, `@buyong/pi-codex-computer-use`, `@buyong/pi-codex-fast-mode`, `@buyong/pi-codex-image-gen`, `@buyong/pi-codex-memory`, `@buyong/pi-codex-persistent`.
 
 ## 기능 작업 전에 준비 상태 확인
 
@@ -59,6 +56,7 @@ Use bash to run exactly node --version and report the result. Do not install any
 | 앱·Chrome 조작 | `/computer-use-check`, 그다음 `/computer-use` | 누락된 요구 사항을 해결하고 Computer Use, Browser Use, 둘 다 중 필요한 기능만 켜 둡니다(처음에는 둘 다 켜져 있음). 연결된 런타임이 `mcp__cua_repl__js`를 제공하며 앱·출처 접근은 런타임 승인을 따릅니다. |
 | 더 빠른 서비스 등급 요청 | `/codex-fast`, 그다음 `/codex-fast status` | 등급을 선택한 뒤, 선택한 등급이 현재 모델에 적용되는지를 함께 확인합니다. 상태에 표시되는 마지막 요청의 등급은 서버가 실제로 그 등급으로 처리하거나 과금했다는 뜻이 아닙니다. |
 | 이미지 생성 | `/login openai-codex`, 그다음 `/codex-imagen` | 로그인하고 이미지 모델을 선택한 뒤 `image_gen` 사용을 요청합니다. 결과에 이미지가 들어 있습니다. 확장은 `<agentDir>/generated_images/` 아래에 PNG 저장도 시도하며, 저장에 실패해도 결과의 이미지는 남습니다. |
+| GPT-6.3 Astra로 장시간 작업 | `/persistent on` | `Persistent mode on.`이 표시되면 작업을 요청하세요. [사용 예시와 종료 방법](https://github.com/buYoung/pi-packages/blob/main/apps/pi-codex-persistent/README.ko.md#persistent-모드-사용하기) |
 
 Computer Use를 쓰지 않으면 `/computer-use`에서 Computer Use와 Browser Use를 모두 끄세요. 서비스 등급이나 이미지 모델을 선택해도 대화 모델은 바뀌지 않으며, 등급 적용은 대화 모델의 호환 조건을 따릅니다. 기존에 저장된 선택은 [설치 전 확인](#설치-전-확인) 표의 초기 상태보다 우선합니다.
 
@@ -88,7 +86,7 @@ pi -ne -e ./apps/pi-codex
 
 ## 패키지 구성과 릴리스 순서(관리자용)
 
-매니페스트는 확장 5개를 `workspace:*` 의존성으로 적고 `bundleDependencies`로 포장하며, 포장할 때 작업 공간의 버전을 기록합니다. `pi.extensions`·`pi.skills`는 원래 진입점·스킬 디렉터리를 가리킵니다. 개발 의존성, Pi 호스트와 Codex 비공개 런타임은 제외합니다.
+번들을 만들 때 `workspace:*`를 각 확장의 버전으로 바꾸고 `bundleDependencies`에 나열한 확장을 포함합니다. `pi.extensions`와 `pi.skills`는 각 확장의 진입 파일과 스킬 디렉터리를 가리킵니다. 개발 의존성, Pi 호스트 패키지, Codex 비공개 런타임은 포함하지 않습니다.
 
 바뀐 구성 요소를 먼저 릴리스한 뒤 통합 패키지를 릴리스하세요. 통합 패키지는 그 릴리스 태그 시점의 구성 요소 코드를 그대로 포장합니다. 구성 요소를 먼저 릴리스하지 않으면, 아직 릴리스하지 않은 변경이 그 구성 요소의 현재 버전 번호를 단 채 통합 패키지에 들어갑니다. 릴리스와 패키지별 Trusted Publishing은 [저장소 배포 절차](https://github.com/buYoung/pi-packages/blob/main/docs/releasing.ko.md)를 참고하세요.
 
