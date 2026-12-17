@@ -4,7 +4,7 @@
 
 ### 새로워진 것
 
-- GPT-6.3 Astra에서 `/persistent on`으로 현재 세션의 Persistent 모드를 켤 수 있습니다. 기본값은 꺼짐입니다(포함된 `@buyong/pi-codex-persistent`, Pi 1.10.0 이상).
+- 번들에 `@buyong/pi-codex-persistent`를 추가했습니다. Pi 1.10.0 이상에서 GPT-6.3 Astra를 선택한 뒤 `/persistent on`으로 켤 수 있습니다.
 
 ## [0.7.8] - 2026-12-12
 

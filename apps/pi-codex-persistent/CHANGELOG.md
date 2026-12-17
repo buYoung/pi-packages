@@ -4,4 +4,4 @@
 
 ### New
 
-- Enable Persistent mode for GPT-6.3 Astra with `/persistent on` and turn it off with `/persistent off`. The setting follows the current Pi session branch.
+- Added `/persistent` for long-running tasks with GPT-6.3 Astra. Pi saves the setting for each session branch.

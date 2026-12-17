@@ -17,13 +17,13 @@ Extensions and libraries for the [Pi coding agent](https://pi.dev). Each package
 | [`@buyong/pi-hive`](apps/pi-hive) | Boost and Teamwork delegation, a local Swarm board, and reviewable Learn proposals |
 | [`@buyong/pi-background-exec`](apps/pi-background-exec) | Background shell jobs that wake the agent on completion, with Herdr status support |
 | [`@buyong/pi-mcp-adapter`](apps/pi-mcp-adapter) | MCP adapter with configurable output limits and tool `_meta` support (Pi 1.4.0+) |
-| [`@buyong/pi-codex`](apps/pi-codex) | Bundle of the six Codex extensions below and the `imagegen` skill |
+| [`@buyong/pi-codex`](apps/pi-codex) | Six Codex extensions and the `imagegen` skill (Pi 1.10.0+) |
 | [`@buyong/pi-codex-auto-review`](apps/pi-codex-auto-review) | Automatic execution approval review inspired by Codex's "Approve for me" |
 | [`@buyong/pi-codex-computer-use`](apps/pi-codex-computer-use) | Codex Computer Use and Browser Use via the Codex Desktop runtime |
 | [`@buyong/pi-codex-fast-mode`](apps/pi-codex-fast-mode) | OpenAI Fast and Ultrafast service tiers |
 | [`@buyong/pi-codex-image-gen`](apps/pi-codex-image-gen) | Codex-compatible `image_gen` tool and `imagegen` skill |
 | [`@buyong/pi-codex-memory`](apps/pi-codex-memory) | Codex memory v2 extraction, consolidation, and recall (Pi 1.4.0+) |
-| [`@buyong/pi-codex-persistent`](apps/pi-codex-persistent) | Session-scoped Persistent mode for GPT-6.3 Astra (Pi 1.10.0+) |
+| [`@buyong/pi-codex-persistent`](apps/pi-codex-persistent) | `/persistent` for long-running tasks with GPT-6.3 Astra (Pi 1.10.0+) |
 | [`@buyong/pi-redact`](apps/pi-redact) | Masks credentials and private keys in tool results and model requests |
 
 ### Libraries

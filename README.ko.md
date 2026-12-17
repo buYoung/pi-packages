@@ -17,13 +17,13 @@
 | [`@buyong/pi-hive`](apps/pi-hive) | Boost·Teamwork 작업 위임, Swarm 로컬 게시판, Learn 규칙·스킬 변경 검토 |
 | [`@buyong/pi-background-exec`](apps/pi-background-exec) | 완료 시 에이전트를 깨우는 백그라운드 셸 작업과 Herdr 상태 연동 |
 | [`@buyong/pi-mcp-adapter`](apps/pi-mcp-adapter) | 출력 한도 설정과 도구 `_meta`를 지원하는 MCP 어댑터 (Pi 1.4.0+) |
-| [`@buyong/pi-codex`](apps/pi-codex) | 아래 Codex 확장 6개와 `imagegen` 스킬 통합 번들 |
+| [`@buyong/pi-codex`](apps/pi-codex/README.ko.md) | Codex 확장 6개와 `imagegen` 스킬을 묶은 패키지 (Pi 1.10.0+) |
 | [`@buyong/pi-codex-auto-review`](apps/pi-codex-auto-review) | Codex의 "Approve for me"를 참고한 자동 실행 승인 검토 |
 | [`@buyong/pi-codex-computer-use`](apps/pi-codex-computer-use) | Codex Desktop 런타임을 통한 Computer Use·Browser Use |
 | [`@buyong/pi-codex-fast-mode`](apps/pi-codex-fast-mode) | OpenAI Fast·Ultrafast 서비스 등급 |
 | [`@buyong/pi-codex-image-gen`](apps/pi-codex-image-gen) | Codex 호환 `image_gen` 도구와 `imagegen` 스킬 |
 | [`@buyong/pi-codex-memory`](apps/pi-codex-memory) | Codex memory v2 추출·통합·조회 (Pi 1.4.0+) |
-| [`@buyong/pi-codex-persistent`](apps/pi-codex-persistent) | GPT-6.3 Astra의 세션별 Persistent 모드 (Pi 1.10.0+) |
+| [`@buyong/pi-codex-persistent`](apps/pi-codex-persistent/README.ko.md) | GPT-6.3 Astra 장기 작업용 `/persistent` 명령 (Pi 1.10.0+) |
 | [`@buyong/pi-redact`](apps/pi-redact) | 도구 결과와 모델 요청의 인증 정보·개인 키 가림 |
 
 ### 라이브러리
