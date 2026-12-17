@@ -65,6 +65,7 @@ test("[review] only ambiguous actions call a separate tool-free current-model re
     expect(calls[0].context.tools).toStrictEqual([]);
     expect(calls[0].context.messages.length).toBe(1);
     expect(calls[0].options.timeoutMs).toBe(183);
+    expect(calls[0].options.sessionId).toBe(action.sessionId);
     expect(calls[0].context.messages[0].content).toMatch(/Run project tests/);
     expect(
         JSON.parse(calls[0].context.messages[0].content).untrustedAction.digest,
