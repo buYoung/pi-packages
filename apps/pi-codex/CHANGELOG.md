@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### New
+
+- Use `/persistent on` with GPT-6.3 Astra to enable Persistent mode for the current session. It is off by default (included `@buyong/pi-codex-persistent`, Pi 1.10.0 or later).
+
 ## [0.7.8] - 2026-12-12
 
 ### New

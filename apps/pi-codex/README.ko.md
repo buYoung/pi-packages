@@ -2,14 +2,14 @@
 
 [English](README.md) | **한국어**
 
-자동 승인 검토, Computer Use·Browser Use, OpenAI Fast 모드, 이미지 생성과 memory v2를 Pi 패키지 하나로 설치합니다. 개별 Codex 확장 5개(`@buyong/pi-codex-auto-review`, `@buyong/pi-codex-computer-use`, `@buyong/pi-codex-fast-mode`, `@buyong/pi-codex-image-gen`, `@buyong/pi-codex-memory`)와 `imagegen` 스킬을 포함하며, 각 구성 요소의 명령과 설정을 그대로 유지합니다.
+자동 승인 검토, Computer Use·Browser Use, OpenAI Fast 모드, 이미지 생성, memory v2와 Persistent 모드를 Pi 패키지 하나로 설치합니다. 개별 Codex 확장 6개(`@buyong/pi-codex-auto-review`, `@buyong/pi-codex-computer-use`, `@buyong/pi-codex-fast-mode`, `@buyong/pi-codex-image-gen`, `@buyong/pi-codex-memory`, `@buyong/pi-codex-persistent`)와 `imagegen` 스킬을 포함하며, 각 구성 요소의 명령과 설정을 그대로 유지합니다.
 
 여러 기능을 함께 쓸 때 통합 패키지를 사용하세요. 하나만 필요하다면 아래 개별 안내를 따릅니다. 별도의 자동화·승인 엔진을 추가하거나 Codex Desktop·계정 접근을 제공하지는 않습니다.
 
 ## 설치 전 확인
 
 - Node.js 22.19 이상과 설정된 Pi 대화 공급자·모델
-- 전체 번들은 Pi 1.4.0 이상이 필요합니다. 메모리는 1.4.0 API를 사용하며 다른 구성 요소의 호환성 기준은 그대로 유지합니다.
+- 전체 번들에는 Pi 1.10.0 이상이 필요합니다. 개별 확장의 요구 사항은 아래 표에서 확인하세요.
 - 아래 표의 기능별 요구 사항(사용하지 않는 기능은 꺼 둘 수 있음)
 
 | 기능 | 추가 요구 사항 | 저장 설정이 없을 때의 초기 상태 |
@@ -19,6 +19,7 @@
 | [Fast 모드](https://github.com/buYoung/pi-packages/blob/main/apps/pi-codex-fast-mode/README.ko.md) | Fast 모드 허용 목록에 있는 `openai`·`openai-codex` 모델. Ultrafast에는 인증·엔드포인트 조건이 더 있습니다. | Standard. 가속을 선택하지 않은 상태입니다. |
 | [이미지 생성](https://github.com/buYoung/pi-packages/blob/main/apps/pi-codex-image-gen/README.ko.md) | Pi의 `openai-codex` 구독 로그인 | 로그인 없이는 도구·스킬 숨김 |
 | [Memory v2](https://github.com/buYoung/pi-packages/blob/main/apps/pi-codex-memory/README.ko.md) | Pi 1.4.0, 사용자가 선택한 추출·통합 모델 | 저장소별 조회, 같은 저장소의 worktree끼리 공유. `/codex-memory`에서 켜기 전까지 자동 생성은 꺼짐 |
+| [Persistent 모드](https://github.com/buYoung/pi-packages/blob/main/apps/pi-codex-persistent/README.ko.md) | Pi 1.10.0, `openai-codex` 또는 `openai`의 GPT-6.3 Astra | 꺼짐. 현재 세션에서 `/persistent on`으로 켜고 `/persistent off`로 끕니다. |
 
 **통합 패키지와, 그 안에 들어 있는 개별 확장을 함께 활성화하지 마세요.** 도구·명령·이벤트 처리기가 중복 등록될 수 있습니다. 개별 확장을 이미 설치했다면 통합 패키지를 로드하기 전에 [전환 절차](#개별-패키지에서-전환)를 따르세요.
 
@@ -36,7 +37,7 @@ pi
 
 ## 개별 패키지에서 전환
 
-1. `pi list`를 실행해 전역·프로젝트 설정에 위의 개별 패키지 5개가 있는지 확인합니다.
+1. `pi list`를 실행해 전역·프로젝트 설정에 위의 개별 패키지 6개가 있는지 확인합니다.
 2. `pi remove <source>`로 제거합니다. 프로젝트 항목은 `pi remove --local <source>`를 사용합니다.
 3. 원하는 범위에 통합 패키지를 설치하고 Pi를 재시작합니다.
 
@@ -88,7 +89,7 @@ pi -ne -e ./apps/pi-codex
 
 ## 패키지 구성과 릴리스 순서(관리자용)
 
-매니페스트는 확장 5개를 `workspace:*` 의존성으로 적고 `bundleDependencies`로 포장하며, 포장할 때 작업 공간의 버전을 기록합니다. `pi.extensions`·`pi.skills`는 원래 진입점·스킬 디렉터리를 가리킵니다. 개발 의존성, Pi 호스트와 Codex 비공개 런타임은 제외합니다.
+매니페스트는 확장 6개를 `workspace:*` 의존성으로 적고 `bundleDependencies`로 포장하며, 포장할 때 작업 공간의 버전을 기록합니다. `pi.extensions`·`pi.skills`는 원래 진입점·스킬 디렉터리를 가리킵니다. 개발 의존성, Pi 호스트와 Codex 비공개 런타임은 제외합니다.
 
 바뀐 구성 요소를 먼저 릴리스한 뒤 통합 패키지를 릴리스하세요. 통합 패키지는 그 릴리스 태그 시점의 구성 요소 코드를 그대로 포장합니다. 구성 요소를 먼저 릴리스하지 않으면, 아직 릴리스하지 않은 변경이 그 구성 요소의 현재 버전 번호를 단 채 통합 패키지에 들어갑니다. 릴리스와 패키지별 Trusted Publishing은 [저장소 배포 절차](https://github.com/buYoung/pi-packages/blob/main/docs/releasing.ko.md)를 참고하세요.
 

@@ -2,14 +2,14 @@
 
 **English** | [한국어](README.ko.md)
 
-Install automatic approval review, Computer Use and Browser Use, OpenAI Fast mode, image generation, and memory v2 in one Pi package. The bundle includes the five individual Codex extensions (`@buyong/pi-codex-auto-review`, `@buyong/pi-codex-computer-use`, `@buyong/pi-codex-fast-mode`, `@buyong/pi-codex-image-gen`, and `@buyong/pi-codex-memory`) and the `imagegen` skill; each component keeps its own commands and settings.
+Install automatic approval review, Computer Use and Browser Use, OpenAI Fast mode, image generation, memory v2, and Persistent mode in one Pi package. The bundle includes the six individual Codex extensions (`@buyong/pi-codex-auto-review`, `@buyong/pi-codex-computer-use`, `@buyong/pi-codex-fast-mode`, `@buyong/pi-codex-image-gen`, `@buyong/pi-codex-memory`, and `@buyong/pi-codex-persistent`) and the `imagegen` skill; each component keeps its own commands and settings.
 
 Use the bundle when you want several of these features together. If you need only one, use its individual package guide below. The bundle adds no separate automation or approval engine and does not supply Codex Desktop or account access.
 
 ## Before installing
 
 - Node.js 22.19 or later and a configured Pi conversation provider/model.
-- Pi 1.4.0 or later for the complete bundle. Memory uses Pi 1.4.0 APIs; the other components retain their own compatibility requirements.
+- Pi 1.10.0 or later for the complete bundle. See the table for individual requirements.
 - The feature-specific requirements in the table. You can leave unused features off.
 
 | Feature | Additional requirement | Initial state without saved settings |
@@ -19,6 +19,7 @@ Use the bundle when you want several of these features together. If you need onl
 | [Fast mode](https://github.com/buYoung/pi-packages/blob/main/apps/pi-codex-fast-mode/README.md) | An `openai` or `openai-codex` model in Fast mode's allowlist; Ultrafast has extra authentication and endpoint requirements | Standard; no acceleration selected |
 | [Image generation](https://github.com/buYoung/pi-packages/blob/main/apps/pi-codex-image-gen/README.md) | Pi's `openai-codex` subscription login | Tool and skill hidden without login |
 | [Memory v2](https://github.com/buYoung/pi-packages/blob/main/apps/pi-codex-memory/README.md) | Pi 1.4.0; explicitly selected extraction/consolidation models | Repository-scoped recall, shared across its worktrees; generation off until enabled in `/codex-memory` |
+| [Persistent mode](https://github.com/buYoung/pi-packages/blob/main/apps/pi-codex-persistent/README.md) | Pi 1.10.0; GPT-6.3 Astra on `openai-codex` or `openai` | Off. Use `/persistent on` and `/persistent off` in the current session. |
 
 **Do not enable the bundle alongside the same individual extensions.** Tools, commands, and event handlers can register twice. If those packages are already installed, follow [migration](#switch-from-individual-packages) before loading the bundle.
 
@@ -36,7 +37,7 @@ An unversioned source selects the latest published release; append `@<version>` 
 
 ## Switch from individual packages
 
-1. Run `pi list` and find any of the five individual packages listed above in global or project settings.
+1. Run `pi list` and find any of the six individual packages listed above in global or project settings.
 2. Remove those entries with `pi remove <source>`, or `pi remove --local <source>` for a project entry.
 3. Install the bundle in the intended scope and restart Pi.
 
@@ -88,7 +89,7 @@ Rebuild after changing a component: the bundle loads its staged copies, not the 
 
 ## Package contents and release order (maintainers)
 
-The manifest lists the five extensions as `workspace:*` dependencies and packages them through `bundleDependencies`; packing writes their workspace versions. `pi.extensions` and `pi.skills` point to their original entry points and skill directory. Development dependencies, Pi hosts, and the private Codex runtime are excluded.
+The manifest lists the six extensions as `workspace:*` dependencies and packages them through `bundleDependencies`; packing writes their workspace versions. `pi.extensions` and `pi.skills` point to their original entry points and skill directory. Development dependencies, Pi hosts, and the private Codex runtime are excluded.
 
 Release changed components first, then the bundle. The bundle packs each component from this repository at the bundle's release tag, so an unreleased component change would ship inside the bundle under that component's current version. See the [repository release process](https://github.com/buYoung/pi-packages/blob/main/docs/releasing.md) for releases and package-specific Trusted Publishing.
 

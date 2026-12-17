@@ -12,6 +12,7 @@ const packageDirectories = {
     "@buyong/pi-codex-fast-mode": "apps/pi-codex-fast-mode",
     "@buyong/pi-codex-image-gen": "apps/pi-codex-image-gen",
     "@buyong/pi-codex-memory": "apps/pi-codex-memory",
+    "@buyong/pi-codex-persistent": "apps/pi-codex-persistent",
     "@buyong/redact": "packages/redact",
 };
 const requiredFiles = {
@@ -135,6 +136,17 @@ const requiredFiles = {
         "assets/prompts/consolidate.md", "assets/prompts/read.md", "README.md", "README.ko.md", "CHANGELOG.md",
         "LICENSE", "NOTICE",
     ],
+    "@buyong/pi-codex-persistent": [
+        "dist/index.js",
+        "dist/request.js",
+        "dist/timing.js",
+        "dist/clock.js",
+        "dist/prompts.js",
+        "README.md",
+        "README.ko.md",
+        "CHANGELOG.md",
+        "LICENSE",
+    ],
     "@buyong/redact": [
         "dist/index.js",
         "dist/index.d.ts",
@@ -211,6 +223,7 @@ async function verifyPackage(packageDirectory) {
             "@buyong/pi-codex-fast-mode",
             "@buyong/pi-codex-image-gen",
             "@buyong/pi-codex-memory",
+            "@buyong/pi-codex-persistent",
         ];
         assert.deepEqual(
             manifest.dependencies,

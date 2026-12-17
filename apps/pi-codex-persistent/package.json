@@ -1,0 +1,62 @@
+{
+    "name": "@buyong/pi-codex-persistent",
+    "version": "0.1.0",
+    "description": "Opt-in persistent reasoning for GPT-6.3 Astra in Pi with Codex and the OpenAI API.",
+    "license": "Apache-2.0",
+    "keywords": [
+        "pi-package",
+        "pi-extension",
+        "codex",
+        "openai",
+        "persistent-reasoning"
+    ],
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/buYoung/pi-packages.git",
+        "directory": "apps/pi-codex-persistent"
+    },
+    "homepage": "https://github.com/buYoung/pi-packages/tree/main/apps/pi-codex-persistent#readme",
+    "bugs": {
+        "url": "https://github.com/buYoung/pi-packages/issues"
+    },
+    "publishConfig": {
+        "access": "public",
+        "registry": "https://registry.npmjs.org/"
+    },
+    "type": "module",
+    "main": "dist/index.js",
+    "exports": {
+        ".": "./dist/index.js"
+    },
+    "pi": {
+        "extensions": [
+            "./dist/index.js"
+        ]
+    },
+    "scripts": {
+        "build": "tsc",
+        "typecheck": "tsc --noEmit",
+        "lint": "biome check .",
+        "prepack": "tsc && node ../../scripts/codex/check-package.mjs ."
+    },
+    "peerDependencies": {
+        "@earendil-works/pi-coding-agent": "*"
+    },
+    "devDependencies": {
+        "@biomejs/biome": "catalog:",
+        "@earendil-works/pi-coding-agent": "catalog:",
+        "@repo/typescript-config": "workspace:*",
+        "@types/node": "catalog:",
+        "typescript": "catalog:"
+    },
+    "engines": {
+        "node": ">=22.19.0"
+    },
+    "files": [
+        "dist/**/*.js",
+        "README.md",
+        "README.ko.md",
+        "CHANGELOG.md",
+        "LICENSE"
+    ]
+}

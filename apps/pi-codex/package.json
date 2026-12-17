@@ -1,7 +1,7 @@
 {
     "name": "@buyong/pi-codex",
     "version": "0.7.8",
-    "description": "Codex bundle for Pi: installs automatic approval review, Computer Use, Fast mode, image generation, and memory together.",
+    "description": "Codex bundle for Pi: installs automatic approval review, Computer Use, Fast mode, image generation, memory, and persistent reasoning together.",
     "license": "Apache-2.0",
     "keywords": [
         "pi-package",
@@ -28,7 +28,8 @@
             "./node_modules/@buyong/pi-codex-computer-use/dist/index.js",
             "./node_modules/@buyong/pi-codex-fast-mode/dist/index.js",
             "./node_modules/@buyong/pi-codex-image-gen/dist/index.js",
-            "./node_modules/@buyong/pi-codex-memory/dist/index.js"
+            "./node_modules/@buyong/pi-codex-memory/dist/index.js",
+            "./node_modules/@buyong/pi-codex-persistent/dist/index.js"
         ],
         "skills": [
             "./node_modules/@buyong/pi-codex-image-gen/skills"
@@ -45,14 +46,16 @@
         "@buyong/pi-codex-computer-use": "workspace:*",
         "@buyong/pi-codex-fast-mode": "workspace:*",
         "@buyong/pi-codex-image-gen": "workspace:*",
-        "@buyong/pi-codex-memory": "workspace:*"
+        "@buyong/pi-codex-memory": "workspace:*",
+        "@buyong/pi-codex-persistent": "workspace:*"
     },
     "bundleDependencies": [
         "@buyong/pi-codex-auto-review",
         "@buyong/pi-codex-computer-use",
         "@buyong/pi-codex-fast-mode",
         "@buyong/pi-codex-image-gen",
-        "@buyong/pi-codex-memory"
+        "@buyong/pi-codex-memory",
+        "@buyong/pi-codex-persistent"
     ],
     "peerDependencies": {
         "@earendil-works/pi-ai": "*",
