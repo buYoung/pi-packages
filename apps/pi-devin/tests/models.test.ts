@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { expect, test } from "vitest";
 import { clampThinkingLevel, getSupportedThinkingLevels } from "@earendil-works/pi-ai";
 import { parseModelCatalog } from "../src/core/models/catalog.ts";
-import { EFFECTIVE_THINKING_LEVELS, modelIDForUID, projectModelVariants, resolveBackendSelection } from "../src/core/models/variants.ts";
+import { EFFECTIVE_THINKING_LEVELS, modelIDForUID, projectModelVariants, resolveBackendSelection, restoreModelVariants } from "../src/core/models/variants.ts";
 import { FUSION_MODEL_ID, isFusionModelID } from "../src/pi/features/catalog/constants.ts";
 import { fusionChoices } from "../src/pi/features/catalog/fusion.ts";
 import { publicModelIDs } from "../src/pi/features/catalog/ids.ts";
@@ -27,6 +27,16 @@ function configsFor(...uids: string[]): JsonObject[] {
     return structuredClone(config);
   });
 }
+
+test("the cost tier survives the persistent catalog config round trip", () => {
+  const config = { ...configsFor("swe-2-medium")[0], modelCostTier: "MODEL_COST_TIER_FREE" };
+  const projected = runSync(projectModelVariants(runSync(parseModelCatalog({ clientModelConfigs: [config] }))));
+  const variant = projected.variants[0];
+  expect(variant.model.costTier).toBe("MODEL_COST_TIER_FREE");
+  expect(variant.config.modelCostTier).toBe("MODEL_COST_TIER_FREE");
+  const restored = runSync(restoreModelVariants([variant.config])).variants[0];
+  expect(restored.model.costTier).toBe("MODEL_COST_TIER_FREE");
+});
 
 test("classifies all 1174 fixture catalog entries, lists 73 groups and a single Fusion with readable names, and picks exact UIDs through group levels", () => {
   expect(projection.variants.length).toBe(1174);

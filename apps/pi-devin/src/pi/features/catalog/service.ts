@@ -2,7 +2,7 @@ import type { Credential as HostCredential, ModelsPublication, RefreshModelsCont
 import { Context, Deferred, Duration, Effect, Layer, Scheduler } from "effect";
 import { abortWith } from "../../../core/cancellation.ts";
 import { toDevinFailure } from "../../../core/errors.ts";
-import { modelIDForUID, projectModelVariants, resolveBackendSelection, type VariantProjection } from "../../../core/models/variants.ts";
+import { modelIDForUID, projectModelVariants, resolveBackendSelection, type EffectiveThinkingLevel, type VariantProjection } from "../../../core/models/variants.ts";
 import { endpoint } from "../../../core/protocol/endpoint.ts";
 import type { Credential } from "../../../core/types.ts";
 import { failWith } from "../../../core/validation.ts";
@@ -79,6 +79,23 @@ export const ModelCatalogLive = Layer.effect(ModelCatalog, Effect.gen(function* 
   const effectiveCredential = (credential: HostCredential | undefined, baseUrl?: string) => Effect.flatMap(fromHost(credential), (resolved) => resolved
     ? Effect.map(endpoint(baseUrl ?? resolved.apiServerURL), (apiServerURL): Credential | undefined => ({ ...resolved, apiServerURL })) : Effect.succeed(undefined));
   const accountOf = (credential: Credential) => Effect.map(accounts.get(credential), (record) => record?.ownerHash);
+
+  /** The exact public-ID-to-backend-variant rule used by inference. Keeping it here keeps status labels and requests in step. */
+  const resolvePublicSelection = (current: VariantProjection, modelID: string, level: EffectiveThinkingLevel) => Effect.gen(function* () {
+    let wanted = modelID;
+    if (isFusionModelID(modelID)) {
+      // Fusion lead requests use the same UID and thinking level as the selected lead group.
+      const fusion = models.find((model) => model.id === modelID)?.devin.fusion;
+      if (!fusion) return yield* failWith(`Fusion model unavailable: ${modelID}`);
+      wanted = fusion.leadID;
+    }
+    const target = publicModelIDs(current).targets.get(wanted);
+    if (!target) return yield* failWith(`Model or thinking level unavailable: ${modelID} (${level})`);
+    return yield* resolveBackendSelection(current, "group" in target ? target.group.id : modelIDForUID(target.variant.model.id), level);
+  });
+
+  const costStateOf = (tier: string | undefined) => tier === "MODEL_COST_TIER_FREE" ? "free" as const
+    : tier === "MODEL_COST_TIER_LOW" || tier === "MODEL_COST_TIER_MEDIUM" || tier === "MODEL_COST_TIER_HIGH" ? "paid" as const : "unknown" as const;
 
   /** Only a confirmed 401 of the same sign-in generation invalidates the credential. */
   const fetchCatalog = (credential: Credential) => Effect.gen(function* () {
@@ -168,18 +185,13 @@ export const ModelCatalogLive = Layer.effect(ModelCatalog, Effect.gen(function* 
       return Effect.flatMap(lifetime.current, (current) => current.guard(refresh(tracked)).pipe(abortWith(context.signal), Effect.ensuring(Effect.andThen(changes.publish,
         Effect.suspend(() => context.signal?.aborted || isRejected ? Effect.void : Deferred.succeed(firstRefresh, undefined))))));
     }),
-    resolve: (modelID, level, credential) => Effect.gen(function* () {
-      const current = yield* currentProjection(credential);
-      let wanted = modelID;
-      if (isFusionModelID(modelID)) {
-        // Fusion lead requests use the same UID and thinking level as the selected lead group.
-        const fusion = models.find((model) => model.id === modelID)?.devin.fusion;
-        if (!fusion) return yield* failWith(`Fusion model unavailable: ${modelID}`);
-        wanted = fusion.leadID;
-      }
-      const target = publicModelIDs(current).targets.get(wanted);
-      if (!target) return yield* failWith(`Model or thinking level unavailable: ${modelID} (${level})`);
-      return yield* resolveBackendSelection(current, "group" in target ? target.group.id : modelIDForUID(target.variant.model.id), level);
+    resolve: (modelID, level, credential) => Effect.flatMap(currentProjection(credential), (current) => resolvePublicSelection(current, modelID, level)),
+    selectionCost: (modelID, level) => Effect.suspend(() => {
+      if (!projection || !scope) return Effect.succeed("unknown" as const);
+      return resolvePublicSelection(projection, modelID, level).pipe(
+        Effect.map((selection) => costStateOf(selection.model.costTier)),
+        Effect.catch(() => Effect.succeed("unknown" as const)),
+      );
     }),
     resolveUID: (uid, credential) => Effect.gen(function* () {
       const current = yield* currentProjection(credential);
