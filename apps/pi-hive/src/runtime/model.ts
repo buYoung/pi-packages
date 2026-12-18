@@ -90,6 +90,7 @@ async function next(
   record?: RecordUsage,
   mask: Mask = builtin,
   level = clampThinkingLevel(model, ctx.thinkingLevel ?? "off"),
+  oneShot = false,
 ) {
   signal.throwIfAborted();
   const reply = await ctx.modelRegistry
@@ -103,8 +104,10 @@ async function next(
       {
         signal,
         sessionId: id,
-        // Claude Bridge reserves "none" for isolated, tool-free summaries.
-        cacheRetention: model.provider === "claude-bridge" && tools.length > 0 ? undefined : "none",
+        // A one-shot call keeps no provider state. A worker conversation keeps its prompt cache, except that
+        // Claude Bridge serves tool-free requests only through its isolated "none" summary path.
+        cacheRetention: oneShot || (model.provider === "claude-bridge" && tools.length === 0) ? "none" : undefined,
+        ...(oneShot ? { disableContinuation: true } : {}),
         reasoning: level === "off" ? undefined : level,
       },
     )
@@ -135,6 +138,8 @@ export async function answer(
     signal,
     record,
     mask,
+    undefined,
+    true,
   );
   if (reply.content.some((p) => p.type === "toolCall")) throw new Error("Expected a text response, not a tool call.");
   return mask.text(
@@ -145,8 +150,12 @@ export async function answer(
   );
 }
 
+// Claude Bridge runs a worker conversation's Claude Code session in the cwd announced here; no Pi session starts under a worker ID.
+export type WorkerEvents = Pick<ExtensionAPI["events"], "emit">;
+
 export interface WorkerOptions {
   host: ExtensionToolContext;
+  events?: WorkerEvents;
   directory: string;
   role: string;
   instructions: string;
@@ -190,6 +199,7 @@ export class Worker {
       for (const message of messages) this.session.appendMessage(mask.json(message));
     }
     this.id = this.session.getSessionId();
+    options.events?.emit("claude-bridge:session-cwd", { sessionId: this.id, cwd: this.session.getCwd() });
   }
 
   // Only time out model inference. Never replace a worker during a tool call or user approval.

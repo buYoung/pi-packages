@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Improved
+
+- Worker conversations use prompt caching. Before, every worker request turned caching off, so each of up to 80 turns sent its whole conversation uncached. Tool-free worker requests on Claude Bridge still use its separate summary path.
+
+### Fixed
+
+- Proposals and analyses from `answer` no longer join or change the conversation's provider state, for example a Devin run.
+- On Claude Bridge, a worker's Claude Code session runs in the worker's working directory, such as its private clone, instead of the process's working directory. Workers announce their directory on the `claude-bridge:session-cwd` event.
+
 ## [0.3.0] - 2026-12-14
 
 ### New

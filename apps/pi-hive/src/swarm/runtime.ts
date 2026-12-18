@@ -374,6 +374,7 @@ export class Swarm {
         });
         const worker = new Worker({
           host,
+          events: this.pi.events,
           role: name,
           mask: this.mask,
           model: modelOf(host, m.model),

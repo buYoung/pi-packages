@@ -9,7 +9,7 @@ import { BoostEvidence } from "../src/boost-evidence.ts";
 import { boost } from "../src/boost.ts";
 import register from "../src/index.ts";
 import { learn } from "../src/learn.ts";
-import { Worker } from "../src/runtime/model.ts";
+import { answer, Worker } from "../src/runtime/model.ts";
 import { hostTools } from "../src/runtime/tools.ts";
 import { Board, killWorkers, makeMember, post } from "../src/swarm/board.ts";
 import { assignFiles, ownsFile } from "../src/swarm/ownership.ts";
@@ -218,6 +218,40 @@ test("Claude Bridge workers keep their tools on the initial request and the tool
     [undefined, "user"],
     [undefined, "toolResult"],
   ]);
+});
+
+test("Worker conversations keep prompt caching; one-shot answers keep no provider state", async (t) => {
+  const cwd = isolatedProject(t);
+  const { host, model } = fixture(cwd);
+  const seen = [];
+  const reply = (_, options) => {
+    seen.push([options.cacheRetention, options.disableContinuation]);
+    return seen.length === 1
+      ? fauxAssistantMessage([fauxToolCall("read", {})], { stopReason: "toolUse" })
+      : fauxAssistantMessage("Done");
+  };
+  model.setResponses([reply, reply, reply]);
+  const worker = new Worker({ host, model: host.model, directory: cwd, role: "reader", instructions: "Check" });
+  const read = { name: "read", parameters: { type: "object", properties: {} }, run: async () => "actual" };
+  await worker.ask("Inspect", [read], new AbortController().signal);
+  await answer(host, "Summarize", new AbortController().signal);
+  assert.deepEqual(seen, [
+    [undefined, undefined],
+    [undefined, undefined],
+    ["none", true],
+  ]);
+});
+
+test("A worker announces the cwd its conversation runs in under its own session ID", (t) => {
+  const cwd = isolatedProject(t);
+  const clone = mkdtempSync(join(tmpdir(), "hive-clone-"));
+  t.after(() => rmSync(clone, { recursive: true, force: true }));
+  const { host } = fixture(cwd);
+  const events = createEventBus();
+  const announced = [];
+  events.on("claude-bridge:session-cwd", (data) => announced.push(data));
+  const worker = new Worker({ host, events, cwd: clone, model: host.model, directory: cwd, role: "reader", instructions: "Check" });
+  assert.deepEqual(announced, [{ sessionId: worker.id, cwd: clone }]);
 });
 
 test("Workers use the selected model's thinking level instead of copying the parent level", async (t) => {
