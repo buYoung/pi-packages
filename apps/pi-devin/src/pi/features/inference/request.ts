@@ -140,7 +140,7 @@ export const prepareRequest = (deps: InferenceDependencies, model: Model<DevinAP
     );
     const account = yield* deps.accounts.get(current);
     if (!account) return yield* failWith("The Devin account check was interrupted.");
-    yield* assertCanInfer(account.status);
+    yield* assertCanInfer(account.status, selected.model);
 
     const lease = yield* Effect.acquireRelease(deps.runs.acquire(account.ownerHash), (acquired) => acquired.release);
     const sent = withoutOldToolImages(context);
@@ -190,6 +190,7 @@ export const prepareRequest = (deps: InferenceDependencies, model: Model<DevinAP
           selected = yield* deps.catalog.resolveUID(actualUID, current);
           yield* toDevinTranscript(sent, selected.model); // A model change re-checks existing image and tool limits.
           yield* assertCacheRetention(selected);
+          yield* assertCanInfer(account.status, selected.model);
         }
         const outputLimit = yield* tokenCount((yield* object(finalPayload.configuration, "configuration")).maxTokens, "maxTokens");
         if (outputLimit < 1 || outputLimit > selected.model.maxOutputTokens) return yield* failWith("The payload hook output limit is outside the model range.");

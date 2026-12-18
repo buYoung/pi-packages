@@ -9,9 +9,18 @@ import { memoryUsageStore } from "../src/pi/features/settings/service.ts";
 import type { DevinProvider } from "../src/pi/adapters/pi/types.ts";
 import { makeTestProvider, type TestProvider } from "./extension-harness.ts";
 import { encodeResponse, errorStreamResponse, finalFrames, frameBytes, runSync, STATUS_METHOD, statusResponse, streamResponse, unaryResponse } from "./helpers.ts";
-import { extendedCacheCatalog, providerCredential, providerFixture, providerHostCredential } from "./provider-fixture.ts";
+import { extendedCacheCatalog, providerCatalog, providerCredential, providerFixture, providerHostCredential } from "./provider-fixture.ts";
 
 const context = (): Context => ({ systemPrompt: "Current Pi prompt", messages: [{ role: "user", content: "hello", timestamp: 1 }] });
+const zeroQuotaStatus = (): JsonObject => {
+  const body = statusResponse();
+  const user = body.userStatus as JsonObject;
+  user.planStatus = { ...(user.planStatus as JsonObject), dailyQuotaRemainingPercent: 0 };
+  return body;
+};
+const catalogWithCostTier = (uid: string, costTier?: string): JsonObject => ({
+  clientModelConfigs: (providerCatalog.clientModelConfigs as JsonObject[]).map((config) => config.modelUid === uid ? { ...config, ...(costTier ? { modelCostTier: costTier } : {}) } : config),
+});
 async function collect(stream: ReturnType<Awaited<ReturnType<typeof providerFixture>>["provider"]["streamSimple"]>) {
   const events: AssistantMessageEvent[] = []; for await (const event of stream) events.push(event);
   return { events, result: await stream.result() };
@@ -194,6 +203,45 @@ test("the account check runs before every request outside Pi's credential lock, 
     // Pi calls refresh under the shared auth.json lock once the check interval passes; a process that already checked does not wait on the network.
     await fixture.provider.auth.oauth!.refresh(providerHostCredential, new AbortController().signal);
     expect(statusCalls()).toBe(2);
+  } finally { fixture.shutdown(); }
+});
+
+test("a free-tier catalog model can run at zero quota, while paid or unknown-cost models stay blocked", async () => {
+  const runWithCatalog = async (catalog: JsonObject) => {
+    const fixture = await providerFixture({ status: zeroQuotaStatus(), catalog });
+    try {
+      const { result } = await collect(fixture.provider.streamSimple(fixture.model, normalizeContext(context()), { apiKey: providerCredential.sessionToken, reasoning: "medium" }));
+      return { result, chatCalls: fixture.chatCalls() };
+    } finally { fixture.shutdown(); }
+  };
+  const free = await runWithCatalog(catalogWithCostTier("swe-2-medium", "MODEL_COST_TIER_FREE"));
+  expect(free.result.stopReason).toBe("stop");
+  expect(free.chatCalls).toBe(1);
+  for (const catalog of [catalogWithCostTier("swe-2-medium", "MODEL_COST_TIER_HIGH"), catalogWithCostTier("swe-2-medium")]) {
+    const blocked = await runWithCatalog(catalog);
+    expect(blocked.result.stopReason).toBe("error");
+    expect(blocked.result.errorMessage).toMatch(/reported quota is 0/);
+    expect(blocked.chatCalls).toBe(0);
+  }
+});
+
+test("a payload hook cannot switch a free-tier selection to a paid model at zero quota", async () => {
+  const catalog = {
+    clientModelConfigs: (providerCatalog.clientModelConfigs as JsonObject[]).map((config) => ({
+      ...config,
+      ...(config.modelUid === "swe-2-medium" ? { modelCostTier: "MODEL_COST_TIER_FREE" } : {}),
+      ...(config.modelUid === "swe-2-high" ? { modelCostTier: "MODEL_COST_TIER_HIGH" } : {}),
+    })),
+  };
+  const fixture = await providerFixture({ status: zeroQuotaStatus(), catalog });
+  try {
+    const { result } = await collect(fixture.provider.streamSimple(fixture.model, normalizeContext(context()), {
+      apiKey: providerCredential.sessionToken, reasoning: "medium",
+      onPayload: (value) => ({ ...(value as JsonObject), chatModelUid: "swe-2-high" }),
+    }));
+    expect(result.stopReason).toBe("error");
+    expect(result.errorMessage).toMatch(/reported quota is 0/);
+    expect(fixture.chatCalls()).toBe(0);
   } finally { fixture.shutdown(); }
 });
 

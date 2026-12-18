@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Improved
+
+- The TUI status line shows `Free tier` instead of quota bars when the exact variant selected by the current model and thinking level is marked as free tier in the account catalog. Fusion, paid variants, unknown costs and an unloaded catalog keep the existing quota display; `/devin` still shows the account quota.
+
+### Fixed
+
+- Models the account catalog marks as free tier can still run when the reported daily or weekly quota is 0. Paid and unknown-cost models are still refused before sending, including when a payload hook changes the model.
+
 ## [0.1.19] - 2026-12-10
 
 ### Fixed

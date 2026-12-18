@@ -93,6 +93,7 @@ function sanitizedConfig(info: JsonObject, model: ModelInfo, familyName: string,
   return {
     modelUid: model.id, label: model.name, disabled: model.isDisabled, maxTokens: model.contextWindow,
     supportsImages: model.supportsImages,
+    ...(model.costTier !== undefined ? { modelCostTier: model.costTier } : {}),
     // The recommended flag must survive offline restore so the list filter gives the same result.
     ...(model.isRecommended ? { isRecommended: true } : {}),
     modelInfo: {

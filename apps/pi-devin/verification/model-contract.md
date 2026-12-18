@@ -16,7 +16,7 @@ For the 315 UIDs, the real shared `chatRequest()` and protobuf codec were wired 
 
 ## Model costs
 
-Pi's required cost numbers use a 0 placeholder, with `cost unknown` in the name and `costsUnknown: true` in the model metadata. **0 is not free and not a real USD cost.** Credit multipliers or tiers are not converted to USD/token. 04's usage/diagnostics and the final README must keep this distinction too.
+Pi's required cost numbers use a 0 placeholder, with `cost unknown` in the name and `costsUnknown: true` in the model metadata. **0 is not free and not a real USD cost.** Credit multipliers or tiers are not converted to USD/token. Separately, the catalog's `MODEL_COST_TIER_FREE` is the zero-quota admission signal for that variant; paid and unknown-cost variants stay blocked. This admission rule is not a USD price conversion. The same flag is the only input to the TUI status line's `Free tier` label for the exact selected variant; numeric zero cost, remaining quota and model names never imply it, and Fusion gets no aggregate label. 04's usage/diagnostics and the final README must keep this distinction too.
 
 ## Per-account and per-endpoint cache
 

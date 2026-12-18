@@ -213,7 +213,7 @@ export function makeTestSidekickTool(pi: ExtensionAPI, catalog: TestSidekickCata
   const unused = () => Effect.die("Not used by the sidekick.");
   const catalogService: ModelCatalogShape = {
     models: Effect.sync(() => catalog.models), fusionChoices: Effect.sync(() => catalog.fusionChoices),
-    filter: unused, refresh: unused, resolve: unused, resolveUID: unused, unsupported: unused(), exactLevel: unused,
+    filter: unused, refresh: unused, resolve: unused, resolveUID: unused, selectionCost: unused, unsupported: unused(), exactLevel: unused,
     rebuild: unused(), currentScope: unused(), invalidate: unused(),
   };
   const runtime = ManagedRuntime.make(SidekicksLive.pipe(Layer.provide(Layer.mergeAll(

@@ -1,6 +1,7 @@
 import { Effect } from "effect";
 import { expect, test } from "vitest";
 import { analyticsEvent, initializeClient } from "../src/cli/initialization.ts";
+import { assertCanInfer } from "../src/core/auth/access.ts";
 import { getModelByUID, selectModel } from "../src/core/client.ts";
 import { NodePlatformLayer } from "../src/core/services/platform.ts";
 import type { JsonObject, ModelInfo } from "../src/core/types.ts";
@@ -151,15 +152,29 @@ test("analytics event path, API key, device hash and map keys reach the final pr
   expect(calls).toBe(1);
 });
 
-test("follow-up calls stop when the account, quota or REST destination is not verified", async () => {
-  for (const failure of ["owner", "quota", "endpoint", "permission"]) {
+test("zero quota admission depends on the selected model's cost tier", async () => {
+  for (const field of ["dailyQuotaRemainingPercent", "weeklyQuotaRemainingPercent"]) {
+    const status = {
+      canUseCli: true,
+      dailyQuotaRemainingPercent: field === "dailyQuotaRemainingPercent" ? 0 : 100,
+      weeklyQuotaRemainingPercent: field === "weeklyQuotaRemainingPercent" ? 0 : 100,
+    };
+    await expect(run(assertCanInfer(status, { ...model, costTier: "MODEL_COST_TIER_FREE" }))).resolves.toBeUndefined();
+    await expect(run(assertCanInfer(status, { ...model, costTier: "MODEL_COST_TIER_HIGH" }))).rejects.toThrow(/reported quota is 0/);
+    await expect(run(assertCanInfer(status, model))).rejects.toThrow(/reported quota is 0/);
+  }
+});
+
+test("follow-up calls stop when the account, CLI permission or REST destination is not verified", async () => {
+  for (const failure of ["owner", "endpoint", "permission"]) {
     let calls = 0;
     const client = devinClient(credential, { fingerprint: fingerprint(), fetch: async () => {
       calls++;
       const body = statusResponse(failure === "endpoint" ? "https://unexpected.invalid" : undefined);
-      const plan = object(object(body.userStatus, "user").planStatus, "plan");
-      if (failure === "quota") plan.dailyQuotaRemainingPercent = 0;
-      if (failure === "permission") object(object(plan.planInfo, "info").devinInfo, "devin").canUseCli = false;
+      if (failure === "permission") {
+        const plan = object(object(body.userStatus, "user").planStatus, "plan");
+        object(object(plan.planInfo, "info").devinInfo, "devin").canUseCli = false;
+      }
       return unaryResponse(STATUS_METHOD, body);
     } });
     await expect(run(initializeClient(client, { expectedOwnerHash: failure === "owner" ? "different" : undefined }))).rejects.toThrow();
