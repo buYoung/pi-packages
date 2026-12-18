@@ -174,7 +174,7 @@ it("falls back to a fresh rebuild when the branch link points to a missing file"
 it("binds on session_start/tree and releases on session_shutdown through production registration", () => withSessions(({ workspace, manager }) => {
 	const handlers = new Map();
 	const runtime = createBridgeHarness();
-	const pi = { registerProvider() {}, on(event, handler) { const all = handlers.get(event) ?? []; all.push(handler); handlers.set(event, all); },
+	const pi = { registerProvider() {}, events: { on: () => () => {}, emit() {} }, on(event, handler) { const all = handlers.get(event) ?? []; all.push(handler); handlers.set(event, all); },
 		appendEntry(type, data) { manager.appendCustomEntry(type, data); } };
 	const context = { cwd: workspace.cwd, mode: "rpc", sessionManager: manager, modelRegistry: { getProvider: () => ({}) }, ui: undefined };
 	registerBridge(pi, runtime);

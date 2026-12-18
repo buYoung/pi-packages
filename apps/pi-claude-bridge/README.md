@@ -70,6 +70,10 @@ The model list comes from pi-ai's Anthropic catalog. When pi-ai adds a new Claud
 
 Pi, or a summary extension you installed, starts compaction and branch summaries. When a `claude-bridge` model does the summarizing, the bridge serves only that model request; it does not take over the summary or cancel it when it fails. Pi sends its own summary requests, such as compaction and branch summaries, with `cacheRetention: "none"`. Only requests with that marker run in a separate Claude Code process, in the requesting Pi session's working directory, and their results include the token usage Claude Code reports. A request that is already cancelled starts no process, and a cancellation during the run is returned as a cancellation rather than an error. When a summary changes the history, the bridge rebuilds the Claude Code session as it does for other history changes.
 
+Extensions mark their own requests that are not the conversation, such as automatic reviews or memory extraction, with `disableContinuation: true`. The bridge runs each of them in a separate Claude Code session in the requesting Pi session's working directory, with the request's own system prompt and tools, and deletes that session afterwards. Such a request never resumes or changes the Pi session's Claude Code conversation, even when it carries that session's ID.
+
+An extension that runs its own conversations under their own session IDs, such as Hive workers, announces each conversation's working directory with `pi.events.emit("claude-bridge:session-cwd", { sessionId, cwd })`. The bridge runs that conversation's Claude Code session there until the announcing Pi session ends. Without it, the conversation runs in the process's working directory.
+
 ## Configuration
 
 Configuration lives in `~/.pi/agent/claude-bridge.json` (global) or in the project's Pi config directory, usually `.pi/claude-bridge.json` (project; merged over global).

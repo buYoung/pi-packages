@@ -12,6 +12,7 @@ import { ToolBridge } from "../tool-bridge/service.js";
 import { StreamEvents } from "./stream-events.js";
 import { Configuration } from "../../configuration/service.js";
 import type { QueryContext } from "./state.js";
+import { isSessionRegistered } from "../../adapters/pi/session-cwd.js";
 import { deleteSession } from "cc-session-io";
 
 export function createQueryCompletion({ lifetimeScope, consumer, queries, sessions, diagnostics, client, plans, tools, events, configuration }: QueryCompletionDependencies): QueryCompletionServices {
@@ -66,6 +67,18 @@ export function createQueryCompletion({ lifetimeScope, consumer, queries, sessio
 	function startProviderQuery(input: ProviderQueryCompletionInput): Effect.Effect<void, unknown> {
 		return Effect.gen(function* () {
 			const { queryOptions, promptStream, queryCtx, customToolNameToPi, model, options, isReentrant, syncResult, cwd, cliModel, context, initialPromptAck } = input;
+			// Only a query that resumed, rebuilt or will adopt its session's mirror may mark it. A
+			// query that preserved the mirror or ran on a throwaway session leaves it as it was.
+			const usesMirror = !syncResult.preserveSharedSession && !syncResult.isEphemeral;
+			/** A throwaway session belongs to this query alone; nothing resumes it afterwards. */
+			const deleteEphemeralSessions = (capturedSessionId?: string) => {
+				if (!syncResult.isEphemeral) return;
+				for (const id of new Set([syncResult.sessionId, capturedSessionId])) {
+					if (!id) continue;
+					try { deleteSession(id, cwd, configuration.claudeConfigDir()); }
+					catch (error) { diagnostics.debug(`provider: could not delete ephemeral session ${id.slice(0, 8)}:`, error); }
+				}
+			};
 			// 3. Start SDK query and claim it for this context
 			let wasAborted = false;
 			const sdkQuery = yield* fromSync(() => client.invokeQuery({ prompt: promptStream.stream, options: queryOptions }, "provider")).pipe(
@@ -125,6 +138,11 @@ export function createQueryCompletion({ lifetimeScope, consumer, queries, sessio
 						queryCtx.activeQuery = null;
 						queries.activeQueryContexts.delete(queryCtx);
 					}
+					// No session_shutdown releases the top-level context of an ID that no pi session in
+					// this process owns (a Hive worker's), so it goes with its query.
+					if (queryCtx.activeQuery === null && queryCtx.piSessionId !== null && !isSessionRegistered(queryCtx.piSessionId) && queries.isTopLevelContext(queryCtx)) {
+						queries.releaseSessionQueryContext(queryCtx.piSessionId);
+					}
 					queries.withdrawHooksIfIdle();
 					try { sdkQuery.close(); } catch {}
 					if (queryCtx.execution === execution) queryCtx.execution = null;
@@ -151,8 +169,9 @@ export function createQueryCompletion({ lifetimeScope, consumer, queries, sessio
 					if (wasAborted || runSignal?.aborted) {
 						// The killed subprocess may flush a late record into this session's
 						// JSONL — its own mirror's next sync must rebuild and rotate.
-						const state = sessions.sessionStateFor(queryCtx.piSessionId);
+						const state = usesMirror ? sessions.sessionStateFor(queryCtx.piSessionId) : null;
 						if (state) sessions.setSessionStateFor(queryCtx.piSessionId, { ...state, needsRebuild: true, forceRotate: true });
+						deleteEphemeralSessions(capturedSessionId);
 						diagnostics.debug(`provider: abort detected, marked sharedSession needsRebuild + forceRotate`);
 						if (queryCtx.turnOutput) {
 							queryCtx.turnOutput.stopReason = "aborted";
@@ -170,7 +189,10 @@ export function createQueryCompletion({ lifetimeScope, consumer, queries, sessio
 					// --- Capture session ID ---
 					// This query's own mirror — a reentrant subagent completing does not
 					// reassign the parent's conversation to the child's CC file.
-					if (syncResult.preserveSharedSession) {
+					if (syncResult.isEphemeral) {
+						deleteEphemeralSessions(capturedSessionId);
+						diagnostics.debug(`provider: query done, deleted its throwaway session ${capturedSessionId?.slice(0, 8) ?? "none"}`);
+					} else if (syncResult.preserveSharedSession) {
 						const state = sessions.sessionStateFor(queryCtx.piSessionId);
 						if (capturedSessionId && capturedSessionId !== state?.sessionId) {
 							deleteSession(capturedSessionId, cwd, configuration.claudeConfigDir());
@@ -215,16 +237,17 @@ export function createQueryCompletion({ lifetimeScope, consumer, queries, sessio
 						return;
 					}
 					if (isAborted) {
-						const state = sessions.sessionStateFor(queryCtx.piSessionId);
+						const state = usesMirror ? sessions.sessionStateFor(queryCtx.piSessionId) : null;
 						if (state) sessions.setSessionStateFor(queryCtx.piSessionId, { ...state, needsRebuild: true, forceRotate: true });
 						queryCtx.heldRateLimit = undefined;
 					} else {
 						// Keep the known CC id as the rebuild source, without advancing the
 						// failed turn's cursor. Abort/discard paths still own forceRotate;
 						// an exception in one session must not erase a sibling's mirror.
-						const state = sessions.sessionStateFor(queryCtx.piSessionId);
+						const state = usesMirror ? sessions.sessionStateFor(queryCtx.piSessionId) : null;
 						if (state) sessions.setSessionStateFor(queryCtx.piSessionId, { ...state, needsRebuild: true });
 					}
+					deleteEphemeralSessions();
 					promptStream.fail(error instanceof Error ? error : new Error(String(error)));
 					if (queryCtx.turnOutput) {
 						queryCtx.turnOutput.stopReason = isAborted ? "aborted" : "error";
