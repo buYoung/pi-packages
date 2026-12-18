@@ -24,6 +24,8 @@ export type StreamSimpleFunction = (
 export interface AccountStreamDependencies {
   router: AccountRouter;
   binding: SessionAccountBinding;
+  /** The binding of the session that makes a call (by `sessionId`); defaults to `binding` for every call. */
+  bindingFor?: (sessionId: string | undefined) => SessionAccountBinding;
   /** Defaults to the API implementation Pi registered for the model's `api`. */
   delegate?: StreamSimpleFunction;
   /** Waits before resending after a concurrency limit; rejects when `signal` aborts. Replaced in tests. */
@@ -133,10 +135,12 @@ function abortedEvents(model: Model<Api>) {
  * `start` are passed through unchanged.
  */
 export function createAccountStreamSimple(dependencies: AccountStreamDependencies): StreamSimpleFunction {
-  const { router, binding, delegate = registeredApiStream, wait = defaultWait, random = Math.random } = dependencies;
+  const { router, delegate = registeredApiStream, wait = defaultWait, random = Math.random } = dependencies;
+  const bindingFor = dependencies.bindingFor ?? (() => dependencies.binding);
   return (model, context, options) =>
     lazyStream(model, async () => {
       const signal = options?.signal;
+      const binding = bindingFor(options?.sessionId);
       const excludedIds = new Set<string>();
       const acquire = (): Promise<AccountAcquisition> =>
         router.acquire({ primaryKey: options?.apiKey, binding, modelId: model.id, excludedIds, signal });

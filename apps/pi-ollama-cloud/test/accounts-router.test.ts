@@ -302,6 +302,11 @@ describe("account router failures", () => {
     const { accounts } = await instance.listAccounts("key-default");
     await instance.reportFailure(account(accounts, "default"), { kind: "forbidden" }, { modelId: "big:cloud" });
     expect(await acquiredId(instance, binding, "big:cloud")).toBe("work");
+    // Another account serves only that model; the session keeps its account and records no move.
+    expect(binding.accountId).toBe("default");
+    expect(await acquiredId(instance, binding, "small:cloud")).toBe("default");
+    expect(binding.appendEntry).toHaveBeenCalledTimes(1);
+    expect(binding.notifier).not.toHaveBeenCalled();
     const other = session("s2");
     await instance.setDisabled("work", true);
     expect(await acquiredId(instance, other, "small:cloud")).toBe("personal");

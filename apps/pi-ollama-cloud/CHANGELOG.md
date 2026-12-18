@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- A model that the session's account refuses, such as a separate review model, no longer moves the whole session to another account. Another account serves only the requests for that model, and the session keeps its account for every other model.
+- Sessions that share one model runtime, such as in-process subagents, each keep their own account. Before, every session's requests used the account of the session that loaded Ollama Cloud last.
+
 ## [0.15.9] - 2026-12-06
 
 ### Improved
