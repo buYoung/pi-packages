@@ -65,6 +65,10 @@ test("[review] only ambiguous actions call a separate tool-free current-model re
     expect(calls[0].context.tools).toStrictEqual([]);
     expect(calls[0].context.messages.length).toBe(1);
     expect(calls[0].options.timeoutMs).toBe(183);
+    // The review routes with the conversation's session but stays out of its provider state.
+    expect(calls[0].options.sessionId).toBe(action.sessionId);
+    expect(calls[0].options.cacheRetention).toBe("none");
+    expect(calls[0].options.disableContinuation).toBe(true);
     expect(calls[0].context.messages[0].content).toMatch(/Run project tests/);
     expect(
         JSON.parse(calls[0].context.messages[0].content).untrustedAction.digest,
