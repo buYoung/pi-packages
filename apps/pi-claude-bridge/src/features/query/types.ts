@@ -46,6 +46,7 @@ export interface QueryRegistryServices {
 	readonly enlistReleaseHook: () => void;
 	readonly hasQueryInFlightForSession: (piSessionId: string | null | undefined) => boolean;
 	readonly isSessionQueryActive: (piSessionId: string | null | undefined) => boolean;
+	readonly isTopLevelContext: (context: QueryContext) => boolean;
 	readonly markRunnerShutdown: () => void;
 	readonly registerActiveQuery: (context: QueryContext) => void;
 	readonly releaseSessionQueryContext: (piSessionId: string | null | undefined) => void;

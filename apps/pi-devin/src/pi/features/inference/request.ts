@@ -142,7 +142,10 @@ export const prepareRequest = (deps: InferenceDependencies, model: Model<DevinAP
     if (!account) return yield* failWith("The Devin account check was interrupted.");
     yield* assertCanInfer(account.status);
 
-    const lease = yield* Effect.acquireRelease(deps.runs.acquire(account.ownerHash), (acquired) => acquired.release);
+    // A caller that keeps no continuation state (a review, a background summary, a subagent) is a side request, not the conversation.
+    const isSideRequest = requestOptions.disableContinuation === true;
+    const lease = yield* Effect.acquireRelease(isSideRequest ? deps.runs.acquireSide(account.ownerHash) : deps.runs.acquire(account.ownerHash),
+      (acquired) => acquired.release);
     const sent = withoutOldToolImages(context);
     const transcript = yield* toDevinTranscript(sent, selected.model);
     if (isFusionModelID(model.id)) transcript.systemPrompt = [transcript.systemPrompt, FUSION_LEAD_GUIDANCE].filter(Boolean).join("\n\n");

@@ -13,7 +13,7 @@ import { loadConfig } from "../adapters/storage/configuration.js";
 import { readDetectedPlan } from "../adapters/storage/configuration.js";
 import { PROVIDER_ID } from "../features/session/convert.js";
 import { applyLongContext } from "../features/models/policy.js";
-import { forgetSessionCwd } from "../adapters/pi/session-cwd.js";
+import { contextLiveness, forgetEndedSessions, forgetNestedSessionCwd, forgetSessionCwd, isSessionRegistered, rememberNestedSessionCwd, SESSION_CWD_CHANNEL } from "../adapters/pi/session-cwd.js";
 import { rememberSessionCwd } from "../adapters/pi/session-cwd.js";
 import { rememberSummarySession } from "../adapters/pi/session-cwd.js";
 import { bindSessionLinks } from "../features/session/continuity.js";
@@ -64,12 +64,14 @@ export function registerBridge(pi: ExtensionAPI, { streamSimple, diagnostics, co
 	};
 
 	// Reset shared session on pi session lifecycle events
-	const clearSession = (event: string) => {
-		diagnostics.debug(`${event}: clearing ${sessions.sharedSessions.size} shared session${sessions.sharedSessions.size === 1 ? "" : "s"}`);
-		// Whole map: children never emit session_shutdown (only runtime teardown
-		// and /reload do), so there is no per-entry removal to do here — the
-		// top-level transition takes every mirror with it.
-		sessions.clear();
+	const clearSession = (event: string, sessionId: string) => {
+		// This session's mirror, and those of IDs no pi session in this process runs: nested
+		// conversations (Hive workers), sessions whose shutdown another instance saw, and children
+		// disposed without session_shutdown (only runtime teardown and /reload emit it). Other
+		// running sessions keep theirs; their next turn would otherwise rebuild its Claude Code session.
+		forgetEndedSessions();
+		const removed = sessions.retainSessions((id) => id !== sessionId && isSessionRegistered(id));
+		diagnostics.debug(`${event}: clearing ${removed} shared session${removed === 1 ? "" : "s"}, keeping ${sessions.sharedSessions.size} of other sessions`);
 
 		// Clear the global streamSimple if this instance registered it.
 		// This allows /reload to work — the old instance clears the flag so
@@ -87,11 +89,20 @@ export function registerBridge(pi: ExtensionAPI, { streamSimple, diagnostics, co
 			ctx.ui.notify("AskClaude has been removed. Use the claude-bridge model provider instead.", "warning");
 			g[REMOVED_TOOL_NOTICE_KEY] = true;
 		}
-		rememberSessionCwd(ctx.sessionManager.getSessionId(), ctx.cwd);
+		rememberSessionCwd(ctx.sessionManager.getSessionId(), ctx.cwd, contextLiveness(ctx));
 		bindCurrentSession(ctx);
 		if (event.reason === "new" || event.reason === "resume" || event.reason === "fork") {
-			clearSession(`session_start:${event.reason}`);
+			clearSession(`session_start:${event.reason}`, ctx.sessionManager.getSessionId());
 		}
+	});
+	// Nested conversations announced on this session's bus end with it.
+	const nestedSessions = new Set<string>();
+	pi.events.on(SESSION_CWD_CHANNEL, (data) => {
+		if (!data || typeof data !== "object") return;
+		const { sessionId, cwd } = data as { sessionId?: unknown; cwd?: unknown };
+		if (typeof sessionId !== "string" || !sessionId || typeof cwd !== "string" || !cwd) return;
+		rememberNestedSessionCwd(sessionId, cwd);
+		nestedSessions.add(sessionId);
 	});
 	pi.on("session_before_compact", (event, ctx) => {
 		rememberSummarySession(event.signal, ctx.sessionManager.getSessionId());
@@ -173,10 +184,12 @@ export function registerBridge(pi: ExtensionAPI, { streamSimple, diagnostics, co
 		releaseSessionLinks?.();
 		releaseSessionLinks = undefined;
 		forgetSessionCwd(ctx.sessionManager.getSessionId());
+		for (const sessionId of nestedSessions) forgetNestedSessionCwd(sessionId);
+		nestedSessions.clear();
 		queries.reportLeaks("session_shutdown");
 		// Only the ending session's top-level query state, in whichever instance serves it.
 		instances.sponsorReleaseSessionQueries(ctx.sessionManager.getSessionId());
-		clearSession("session_shutdown");
+		clearSession("session_shutdown", ctx.sessionManager.getSessionId());
 		// Pi discards this runner now: quit, reload and session replacement each load a
 		// fresh module instance. An idle instance leaves the process-wide hook registries
 		// so they do not grow by one per transition. Query state still serving another

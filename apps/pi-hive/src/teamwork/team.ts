@@ -14,6 +14,7 @@ import {
   type RecordUsage,
   Unresponsive,
   Worker,
+  type WorkerEvents,
 } from "../runtime/model.ts";
 import { forbidsShell, hostTools } from "../runtime/tools.ts";
 import { atomicWrite, bounded, choices, object, schema, string, strings, text } from "../runtime/values.ts";
@@ -74,6 +75,7 @@ export class Team {
   private readonly choices: ReturnType<typeof preferences>;
   private readonly modelLevels?: ModelLevels;
   private readonly registry?: ToolRegistry;
+  private readonly events?: WorkerEvents;
   private retired = new Map<string, Member>();
   constructor(
     host: ExtensionToolContext,
@@ -84,8 +86,10 @@ export class Team {
     mask?: Mask,
     modelLevels?: ModelLevels,
     registry?: ToolRegistry,
+    events?: WorkerEvents,
   ) {
     this.registry = registry;
+    this.events = events;
     this.modelLevels = modelLevels;
     this.record = record;
     this.mask = mask ?? builtin;
@@ -121,6 +125,7 @@ export class Team {
     const choice = model && configured && modelKey(configured.model) !== modelKey(baseModel) ? undefined : configured;
     const worker = new Worker({
       host: this.host,
+      events: this.events,
       model: choice?.model ?? (model ? baseModel : roleModel(this.host, item, baseModel)),
       thinkingLevel: choice?.thinkingLevel,
       modelLevels: this.modelLevels,

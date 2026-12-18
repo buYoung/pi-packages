@@ -74,7 +74,7 @@ function observeSyncPaths(harness: Harness): string[] {
 	const paths: string[] = [];
 	const debug = harness.runtime.debug;
 	harness.runtime.debug = (...args: unknown[]) => {
-		const match = typeof args[0] === "string" ? /^syncResult: path=(clean-start preserve-shared|clean-start|reuse|rebuild)\b/.exec(args[0]) : null;
+		const match = typeof args[0] === "string" ? /^syncResult: path=(ephemeral clean-start|ephemeral|clean-start preserve-shared|clean-start|reuse|rebuild)\b/.exec(args[0]) : null;
 		if (match) paths.push(match[1]);
 		debug(...args);
 	};

@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import { QueryContext } from "../src/features/query/state.js";
 import { createQueryRegistry } from "../src/features/query/registry.js";
 import { createInstanceRegistry } from "../src/adapters/pi/instance-registry.js";
+import { forgetSessionCwd, isSessionRegistered, rememberSessionCwd, SESSION_CWD_CHANNEL, sessionCwdFor } from "../src/adapters/pi/session-cwd.js";
 import { createBridgeHarness } from "../tools/verify/bridge-runtime.js";
 import { registerBridge } from "../tools/verify/bridge-runtime.js";
 
@@ -61,6 +62,7 @@ function registeredRuntime() {
 	const handlers = new Map();
 	registerBridge({
 		registerProvider() {},
+		events: { on: () => () => {}, emit() {} },
 		on(event, handler) {
 			const list = handlers.get(event) ?? [];
 			list.push(handler);
@@ -135,6 +137,8 @@ describe("query registry hooks after runner shutdown", () => {
 
 	it("waits for another session's idle context to be released after query completion", async () => {
 		const instance = registeredRuntime();
+		// A child Pi session that started in this process, so only its own shutdown releases it.
+		rememberSessionCwd("child", process.cwd());
 		const turn = heldTurn(instance.runtime, "child");
 		try {
 			instance.shutdown("owner");
@@ -142,7 +146,7 @@ describe("query registry hooks after runner shutdown", () => {
 			expectHooks(instance.runtime, true);
 			instance.runtime.sponsorReleaseSessionQueries("child");
 			expectHooks(instance.runtime, false);
-		} finally { await turn.finish(); instance.cleanup(); }
+		} finally { await turn.finish(); instance.cleanup(); forgetSessionCwd("child"); }
 	});
 
 	it("waits for the final reentrant query after the top-level query has settled", async () => {
@@ -295,7 +299,7 @@ describe("per-session query state", () => {
 	it("session_shutdown releases the ending session through production registration", () => {
 		const handlers = new Map();
 		const pi = {
-			registerProvider() {}, appendEntry() {},
+			registerProvider() {}, appendEntry() {}, events: { on: () => () => {}, emit() {} },
 			on(event, handler) { const all = handlers.get(event) ?? []; all.push(handler); handlers.set(event, all); },
 		};
 		// The instance whose handlers see the event is not the one serving the calls.
@@ -319,5 +323,60 @@ describe("per-session query state", () => {
 		} finally {
 			serving.activeQueryContexts.delete(live);
 		}
+	});
+});
+
+describe("session transitions", () => {
+	function registeredWithBus() {
+		const handlers = new Map();
+		const listeners = new Map();
+		const pi = {
+			registerProvider() {}, appendEntry() {},
+			events: { on: (channel, listener) => { listeners.set(channel, listener); return () => listeners.delete(channel); }, emit: (channel, data) => listeners.get(channel)?.(data) },
+			on(event, handler) { const all = handlers.get(event) ?? []; all.push(handler); handlers.set(event, all); },
+		};
+		const runtime = createBridgeHarness();
+		registerBridge(pi, runtime);
+		const shutdown = (sessionId) => {
+			for (const handler of handlers.get("session_shutdown") ?? []) handler({ type: "session_shutdown" }, { sessionManager: { getSessionId: () => sessionId } });
+		};
+		return { pi, runtime, shutdown };
+	}
+	const mirror = (sessionId) => ({ sessionId, cursor: 2, cwd: process.cwd() });
+
+	it("a session's shutdown keeps the mirrors of the other sessions still running, and only theirs", () => {
+		const { runtime, shutdown } = registeredWithBus();
+		let isChildRunning = true;
+		rememberSessionCwd("pi-ending", process.cwd(), () => true);
+		rememberSessionCwd("pi-running", process.cwd(), () => true);
+		rememberSessionCwd("pi-child", process.cwd(), () => isChildRunning);
+		try {
+			runtime.setSharedSession("pi-ending", mirror("cc-ending"));
+			runtime.setSharedSession("pi-running", mirror("cc-running"));
+			runtime.setSharedSession("pi-child", mirror("cc-child"));
+			runtime.setSharedSession("hive-worker", mirror("cc-worker"));
+			// Disposed without session_shutdown, as an in-process child is.
+			isChildRunning = false;
+			shutdown("pi-ending");
+			expect(runtime.getSharedSession("pi-ending")).toBe(null);
+			expect(runtime.getSharedSession("hive-worker"), "no pi session runs under a nested conversation's ID").toBe(null);
+			expect(runtime.getSharedSession("pi-child"), "a disposed child keeps nothing").toBe(null);
+			expect(isSessionRegistered("pi-child")).toBe(false);
+			expect(runtime.getSharedSession("pi-running")?.sessionId).toBe("cc-running");
+		} finally {
+			forgetSessionCwd("pi-ending");
+			forgetSessionCwd("pi-running");
+			forgetSessionCwd("pi-child");
+			runtime.clearSessions();
+		}
+	});
+
+	it("a nested conversation runs in the cwd announced on its session's bus until that session ends", () => {
+		const { pi, shutdown } = registeredWithBus();
+		const clone = "/tmp/hive-clone";
+		pi.events.emit(SESSION_CWD_CHANNEL, { sessionId: "hive-worker", cwd: clone });
+		expect(sessionCwdFor("hive-worker")).toBe(clone);
+		shutdown("pi-host");
+		expect(sessionCwdFor("hive-worker")).toBe(process.cwd());
 	});
 });

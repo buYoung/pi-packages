@@ -34,7 +34,7 @@ const { testBridge } = await import("../tools/verify/fixture-entry.js");
 const {
 	activeQueryContexts, armStaleContexts, contextForToolResults, discardRewrittenQuery,
 	historyRewrittenBySession, isQueryAbandoned, markRebuildForSession,
-	getSharedSession, resetSharedSession, setSharedSession,
+	getSharedSession, resetSharedSession, setSharedSession, sessionQueryContexts,
 } = testBridge;
 
 /** A query parked mid-turn: CC asked for a tool and is waiting on the answer. */
@@ -57,6 +57,8 @@ function parkedQuery(toolCallId = "call_1", piSessionId = "pi-parent") {
 	});
 	c.promptStream = { fail: (error) => { events.push(`fail:${error.message}`); } };
 	activeQueryContexts.add(c);
+	// The session's own turn: its top-level context, the one a rewrite of its history concerns.
+	sessionQueryContexts.set(piSessionId, c);
 	return { c, sdkQuery, events };
 }
 
@@ -65,6 +67,7 @@ const toolResults = [{ toolCallId: "call_1", content: [{ type: "text", text: "fi
 beforeEach(() => {
 	resetSharedSession();
 	activeQueryContexts.clear();
+	sessionQueryContexts.clear();
 	historyRewrittenBySession.clear();
 });
 

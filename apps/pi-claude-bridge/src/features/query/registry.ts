@@ -42,6 +42,13 @@ export function createQueryRegistry({ diagnostics, instances }: QueryRegistryDep
 		return c;
 	}
 
+	/** Whether `context` is its pi session's top-level context: the only one whose deliveries
+	 *  move that session's cursor and whose queries a rewrite of that session's history concerns.
+	 *  Reentrant and ephemeral contexts serve other conversations under the same ID. */
+	function isTopLevelContext(context: QueryContext): boolean {
+		return context.piSessionId !== null && sessionQueryContexts.get(queryStateKey(context.piSessionId)) === context;
+	}
+
 	/** Whether this session's top-level query is still running — the reentrancy test.
 	 *  Completion clears activeQuery before ending the stream, so pi's next call in
 	 *  the same session is not mistaken for reentry while cleanup is still pending. */
@@ -130,6 +137,7 @@ export function createQueryRegistry({ diagnostics, instances }: QueryRegistryDep
 		enlistReleaseHook,
 		hasQueryInFlightForSession,
 		isSessionQueryActive,
+		isTopLevelContext,
 		markRunnerShutdown,
 		registerActiveQuery,
 		releaseSessionQueryContext,
