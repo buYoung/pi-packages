@@ -7,6 +7,17 @@
 - In Pi's interactive UI, the main model can start Boost or Swarm when your latest message names it, such as “use swarm to …”.
 - Boost, Swarm and Teamwork workers can work in an existing Git worktree of the same repository.
 
+### Improved
+
+- One coordinator wake covers every board post that arrived since the previous wake, so a report split into several posts wakes the coordinator once. Untruncated notices advance the read cursor without asking for `read_board`; truncated notices list the batched post numbers and keep them unread.
+- Workers use fewer tokens. They make independent tool calls in one response, and Swarm workers can park without first reading the board. A woken Swarm worker receives only posts that mention it or reach its channels, sends no second report after posting `[done]` or `[blocked]` (including multi-mention and tagged reports), and receives a wrap-up warning five turns before the tool-turn limit. The coordinator gives new tasks to new workers and mentions a worker only when it must act. Terminating, switching the model of, or completing the board for a waiting worker also ends its Claude Bridge query.
+
+### Fixed
+
+- Workers on providers other than Claude Bridge, such as OpenAI Codex, reuse their prompt cache across calls.
+- Failed Swarm workers (such as after rate limits) no longer wake each other in loops on `[blocked]` posts or broadcasts; they wait for a direct recovery mention from their manager or a model switch, and finishing with a text report resets `mentions_only` to true.
+- Failed worker turns no longer append repeated user prompts or model changes to the worker session file on disk, and context trimming accounts for non-ASCII token density and prior measured prompt usage before requests overflow the context window.
+
 ## [0.3.0] - 2026-12-14
 
 ### New

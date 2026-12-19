@@ -1,5 +1,15 @@
 # Changelog
 
+## UNRELEASED
+
+### Improved
+
+- Model requests now always use Claude Code's one-hour prompt cache. Before, Claude Code switched to a five-minute cache when a subscription went over its usage limits, and always used five minutes with an API key, Bedrock, Vertex, or Foundry. One-hour cache writes cost more than five-minute ones; to use five minutes, set `CLAUDE_CODE_PROMPT_CACHE_TTL=5m`. Summary requests keep Claude Code's default.
+
+### Fixed
+
+- A session forked from another session that is waiting for a tool result no longer takes over that session's Claude Code query. The fork's copied history ends with the same tool result, so the bridge sent the fork's request to the waiting query, and the original session's next turn started with only its newest message instead of its full history.
+
 ## 0.14.12 — 2026-12-12
 
 ### Fixed

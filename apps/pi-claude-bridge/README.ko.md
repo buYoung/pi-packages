@@ -105,6 +105,7 @@ Pi의 도구는 Claude Code에 연결되며, Pi에서는 평소처럼 사용합�
 - **권한:** 공급자는 Claude Code를 `dontAsk` 권한 모드로 실행하고 브리지의 MCP 서버만 미리 허용합니다. 브리지는 전체 권한 우회 모드를 요청하지 않으며, 그 모드에 필요한 `IS_SANDBOX` 값도 넣지 않습니다. 도구 호출과 작업 디렉터리 밖 `@file` 확장은 macOS에서 확인했고, 컨테이너에서 uid 0으로 실행하는 경우는 검증하지 않았습니다.
 - **환경 변수:** 브리지는 부모 Claude Code의 세션 표식을 자식 환경에서 지우고 SDK 진입점을 씁니다. 비필수 트래픽을 막는 변수는 Claude Code 자식 프로세스에만 설정하므로 Pi의 `bash` 도구와 다른 확장의 환경은 바뀌지 않습니다. 인증·서버 연결 변수는 그대로 전달하며, 그래서 export한 Anthropic 변수가 자식 프로세스의 동작을 바꿉니다([알려진 문제](#알려진-문제) 참고).
 - **Claude Code 설정:** 요약 쿼리도 공급자 쿼리처럼 Claude Code의 기본 설정 소스를 읽으므로, Claude Code 사용자 설정의 `env`와 설정한 `apiKeyHelper`가 적용됩니다. Claude Code의 지침 파일은 제외하고, Claude는 Pi가 보낸 문맥을 받습니다.
+- **프롬프트 캐시 TTL:** 공급자 쿼리는 `settings.promptCacheTtl: "1h"`를 설정해 구독이 사용 한도를 넘거나 API 키·Bedrock·Vertex·Foundry로 요청할 때도 1시간 프롬프트 캐시를 유지합니다. 1시간 캐시는 5분 캐시보다 쓰기 비용이 높으므로, 5분 캐시를 쓰려면 `CLAUDE_CODE_PROMPT_CACHE_TTL=5m`을 설정하세요. 요약 쿼리는 Claude Code의 기본값을 그대로 씁니다.
 - **요금제 안내:** `provider.plan`이 없고 Claude Code 로그인으로 요금제를 판별하지 못했을 때(예: Team)만 다음 브리지 요청에서 TUI에 안내를 표시합니다. 기록된 `startupNoticeShown`으로 같은 안내를 반복하지 않습니다.
 
 ## 다른 확장과의 호환성

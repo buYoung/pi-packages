@@ -58,7 +58,10 @@ export function createProviderStream({ sessions, queries, configuration, diagnos
 
 			let activeQuery = queries.isSessionQueryActive(piSessionId);
 			const allResults = queries.activeQueryContexts.size > 0 ? tools.extractAllToolResults(context) : [];
-			let resultCtx = allResults.length > 0 ? queries.contextForToolResults(allResults) : undefined;
+			// Only this session's queries: a fork's copied history ends with its source's
+			// parked tool result, which must not reach the source's query. Unmatched, the
+			// fork goes on to a fresh query of its own below.
+			let resultCtx = allResults.length > 0 ? queries.contextForToolResults(allResults, piSessionId) : undefined;
 
 			// pi rewrote its history while this query sat parked at a tool boundary, so the
 			// query answers about a conversation that no longer exists. Discard it and let

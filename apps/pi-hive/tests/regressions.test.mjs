@@ -10,6 +10,7 @@ import { BoostEvidence } from "../src/boost-evidence.ts";
 import { boost } from "../src/boost.ts";
 import register from "../src/index.ts";
 import { learn } from "../src/learn.ts";
+import { workerContext } from "../src/runtime/context.ts";
 import { Worker } from "../src/runtime/model.ts";
 import { hostTools } from "../src/runtime/tools.ts";
 import { linkedWorktree } from "../src/runtime/workspace.ts";
@@ -219,6 +220,32 @@ test("Claude Bridge workers keep their tools on the initial request and the tool
   assert.deepEqual(seen, [
     [undefined, "user"],
     [undefined, "toolResult"],
+  ]);
+});
+
+test("Workers on other providers keep prompt caching across their calls", async (t) => {
+  const cwd = isolatedProject(t);
+  const { host, model } = fixture(cwd);
+  const seen = [];
+  const reply = (_context, options) => {
+    seen.push([options.cacheRetention, options.sessionId]);
+    return seen.length === 1
+      ? fauxAssistantMessage([fauxToolCall("read", {})], { stopReason: "toolUse" })
+      : fauxAssistantMessage("Checked");
+  };
+  model.setResponses([reply, reply]);
+  const worker = new Worker({
+    host,
+    model: { ...host.model, provider: "openai-codex" },
+    directory: cwd,
+    role: "reader",
+    instructions: "Check",
+  });
+  const read = { name: "read", parameters: { type: "object", properties: {} }, run: async () => "actual" };
+  await worker.ask("Inspect", [read], new AbortController().signal);
+  assert.deepEqual(seen, [
+    [undefined, worker.id],
+    [undefined, worker.id],
   ]);
 });
 
@@ -609,6 +636,28 @@ test("Swarm masks incoming notices for the receiving session", async (t) => {
   }
 });
 
+test("One coordinator wake covers every post that arrived since the last wake", async (t) => {
+  const cwd = isolatedProject(t);
+  const { host } = fixture(cwd);
+  const notices = [];
+  const session = new Swarm({ sendMessage: (m) => notices.push(m.content) }, newSwarm(host, "local"));
+  try {
+    session.board.change((state) => {
+      const guest = makeMember(state, "guest", "coordinator", "other", "local", "fixture", cwd, []);
+      post(state, guest, "@coordinator [done 1/2] part one");
+      post(state, guest, "@coordinator [done 2/2] part two");
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    session.started();
+    session.settled(false);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(notices.length, 1);
+    assert.match(notices[0], /part one[\s\S]*part two/);
+  } finally {
+    await session.close();
+  }
+});
+
 test("Swarm grants only assigned files and never forwards a different path or shell", async (t) => {
   const cwd = project(t);
   const { state, worker } = board(cwd);
@@ -655,6 +704,117 @@ test("A misspelled follow-up cannot start a replacement swarm or reopen a finish
     assert.equal(saved.snapshot().completed, false);
   } finally {
     saved.close();
+  }
+});
+
+// A local swarm whose worker gives the faux replies in order. Records each model request.
+function localSwarm(t, replies) {
+  const { host, model } = fixture(isolatedProject(t));
+  const requests = [];
+  model.setResponses(
+    replies.map((reply) => (context, options) => {
+      requests.push({ messages: context.messages, signal: options.signal });
+      return reply;
+    }),
+  );
+  const session = new Swarm({ sendMessage() {}, appendUsage() {}, getSettings: () => ({}) }, newSwarm(host, "local"));
+  session.started();
+  const call = (tool, args) => session.execute("coordinator", tool, args, host, new AbortController().signal);
+  const add = () => call("swarm_run", { action: "add", name: "worker", brief: "Check" });
+  // Resolves once the worker has sent `count` model requests and waits again.
+  const idle = (count) =>
+    new Promise((resolve) => {
+      const unwatch = session.watch(() => {
+        const worker = session.board.snapshot().members[1];
+        if (requests.length >= count && worker?.status === "waiting") {
+          unwatch();
+          resolve(worker);
+        }
+      });
+    });
+  return { session, requests, call, add, idle };
+}
+
+const toolUse = (name, args) => fauxAssistantMessage([fauxToolCall(name, args)], { stopReason: "toolUse" });
+
+test("A worker parks without a sequence at its last read post", async (t) => {
+  const { session, requests, add, idle } = localSwarm(t, [toolUse("swarm_wait", {}), fauxAssistantMessage("Fallback")]);
+  try {
+    const parked = idle(1);
+    await add();
+    const worker = await parked;
+    assert.equal(requests.length, 1);
+    assert.equal(worker.waitSince, worker.lastRead);
+    assert.deepEqual(
+      session.board.read().posts.filter((p) => p.agent === "worker"),
+      [],
+    );
+  } finally {
+    await session.close();
+  }
+});
+
+test("A mentions-only worker wakes with posts addressed to it, not its own or unrelated posts", async (t) => {
+  const { session, requests, call, add, idle } = localSwarm(t, [
+    toolUse("swarm_wait", { since: 1 }),
+    fauxAssistantMessage("Checked"),
+  ]);
+  try {
+    const parked = idle(1);
+    await add();
+    await parked;
+    const woke = idle(2);
+    session.board.change((s) => {
+      const [coordinator, worker] = s.members;
+      post(s, coordinator, "@worker check the ledger");
+      post(s, coordinator, "Unrelated status for the user");
+      post(s, worker, "Own progress note");
+    });
+    await call("swarm_run", { action: "status" });
+    await woke;
+    const mail = requests[1].messages.findLast((m) => m.role === "user").content;
+    const page = JSON.parse(mail.slice(mail.indexOf("{")));
+    assert.deepEqual(
+      page.messages.map((p) => p.text),
+      ["@worker check the ledger"],
+    );
+    // The cursor still moves past the posts left out of the mail.
+    assert.equal(page.last_read_seq, 4);
+  } finally {
+    await session.close();
+  }
+});
+
+test("Killing a parked worker ends its model request", async (t) => {
+  const { session, requests, call, add, idle } = localSwarm(t, [toolUse("swarm_wait", { since: 1 })]);
+  try {
+    const parked = idle(1);
+    await add();
+    await parked;
+    assert.equal(requests[0].signal.aborted, false);
+    await call("swarm_run", { action: "kill", name: "worker" });
+    assert.equal(requests[0].signal.aborted, true);
+  } finally {
+    await session.close();
+  }
+});
+
+test("A worker that posted [done] to its manager sends no second report", async (t) => {
+  const { session, add, idle } = localSwarm(t, [
+    toolUse("post_message", { text: "@coordinator [done] Checked 43" }),
+    fauxAssistantMessage("RESULT: 43"),
+  ]);
+  try {
+    const finished = idle(2);
+    await add();
+    await finished;
+    const results = session.board
+      .read()
+      .posts.filter((p) => p.agent === "worker")
+      .map((p) => p.text);
+    assert.deepEqual(results, ["@coordinator [done] Checked 43"]);
+  } finally {
+    await session.close();
   }
 });
 
@@ -978,6 +1138,266 @@ test("linkedWorktree validates repository worktrees, excludes MCP in other workt
       ),
       /Only the coordinator may choose a worktree/,
     );
+  } finally {
+    await session.close();
+  }
+});
+
+test("Failed non-mentions-only workers do not wake each other on blocked posts and recover cleanly", async (t) => {
+  const cwd = isolatedProject(t);
+  const { host, model } = fixture(cwd);
+  const backup = { ...host.model, id: "backup", name: "backup" };
+  host.modelRegistry.getAvailable = () => [host.model, backup];
+  const counts = { alpha: 0, beta: 0 };
+  const roleOf = (context) => context.systemPrompt.match(/Worker role: (\w+)\./)[1];
+  const errReply = (message) => fauxAssistantMessage([], { stopReason: "error", errorMessage: message });
+  let failNext = false;
+  model.setResponses(
+    Array(20).fill((context) => {
+      const role = roleOf(context);
+      counts[role]++;
+      if (counts[role] === 1) return toolUse("swarm_wait", { mentions_only: false });
+      if (failNext && counts[role] === 2) return errReply("429 quota exceeded");
+      return fauxAssistantMessage(`@coordinator [done] ${role} ok`);
+    }),
+  );
+  const session = new Swarm({ sendMessage() {}, appendUsage() {}, getSettings: () => ({}) }, newSwarm(host, "storm"));
+  session.started();
+  const call = (tool, args) => session.execute("coordinator", tool, args, host, new AbortController().signal);
+  const waitUntil = (pred) =>
+    new Promise((resolve) => {
+      const check = () => {
+        if (!pred()) return false;
+        unwatch();
+        resolve();
+        return true;
+      };
+      const unwatch = session.watch(() => check());
+      check();
+    });
+  try {
+    await call("swarm_run", { action: "add", name: "alpha", brief: "Check alpha" });
+    await call("swarm_run", { action: "add", name: "beta", brief: "Check beta" });
+    await waitUntil(() => {
+      const members = session.board.snapshot().members;
+      return counts.alpha === 1 && counts.beta === 1 && members.slice(1).every((m) => m.status === "waiting");
+    });
+
+    // Both fail on the next wake and post [blocked]. Neither may wake the other.
+    failNext = true;
+    await call("post_message", { text: "@all run check" });
+    await waitUntil(() => {
+      const members = session.board.snapshot().members.slice(1);
+      return members.every((m) => m.status === "waiting" && m.error);
+    });
+    // Broadcasts and peer chatter while errored must not wake failed workers.
+    await call("post_message", { text: "@all status update while blocked" });
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    assert.deepEqual(counts, { alpha: 2, beta: 2 });
+
+    // Failed turns must not bloat the worker session file on disk.
+    for (const name of ["alpha", "beta"]) {
+      const file = session.board.snapshot().members.find((m) => m.name === name).file;
+      const entries = SessionManager.open(file).getBranch();
+      const userMessages = entries.filter((e) => e.type === "message" && e.message.role === "user");
+      assert.equal(userMessages.length, 1, `${name} kept only the successful initial turn on disk`);
+    }
+
+    // Direct coordinator mention recovers alpha; action: "model" recovers beta.
+    failNext = false;
+    await call("post_message", { text: "@alpha retry now" });
+    await call("swarm_run", { action: "model", name: "beta", model: `${backup.provider}/${backup.id}` });
+    await waitUntil(() => {
+      const members = session.board.snapshot().members.slice(1);
+      return counts.alpha >= 3 && counts.beta >= 3 && members.every((m) => m.status === "waiting" && !m.error);
+    });
+    // Neither worker re-wakes on stale [blocked] posts after recovery.
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    assert.deepEqual(counts, { alpha: 3, beta: 3 });
+  } finally {
+    await session.close();
+  }
+});
+
+test("workerContext accounts for Korean token density and calibrates proportionally against measured usage", () => {
+  const userMsg = (content) => ({ role: "user", content, timestamp: 1 });
+  const assistantMsg = (text, input = 0) => ({
+    role: "assistant",
+    content: [{ type: "text", text }],
+    usage: { input, output: 10, cacheRead: 0, cacheWrite: 0 },
+    timestamp: 2,
+  });
+
+  // 2400 Korean chars look like ~600 tokens under chars/4, but need ~3600 tokens in practice.
+  const koreanOld = userMsg("가".repeat(2400));
+  const task = userMsg("짧은 작업");
+  const trimmed = workerContext([koreanOld, assistantMsg("응답"), task], task, "prompt", [], 3000, 500);
+  assert.deepEqual(trimmed.messages, [task]);
+  assert.match(trimmed.prompt, /Earlier context was omitted/);
+
+  // High measured usage on an older turn calibrates costs proportionally without falsely rejecting a short assignment.
+  const old = userMsg("a".repeat(2000));
+  const reply = assistantMsg("ok", 2400);
+  const current = userMsg("short follow-up");
+  const calibrated = workerContext([old, reply, current], current, "prompt", [], 2000, 400);
+  assert.deepEqual(calibrated.messages, [current]);
+  assert.match(calibrated.prompt, /Earlier context was omitted/);
+});
+
+test("Worker warns 5 turns before the tool-turn limit and omits failed turns from disk", async (t) => {
+  const cwd = isolatedProject(t);
+  const { host, model } = fixture(cwd);
+  const seenPrompts = [];
+  const err = fauxAssistantMessage([], { stopReason: "error", errorMessage: "429 rate limited" });
+  const responses = [err];
+  for (let i = 0; i < 75; i++) {
+    responses.push((context) => {
+      seenPrompts.push(context.messages.filter((m) => m.role === "user").map((m) => m.content));
+      return toolUse("read", { path: "note.txt" });
+    });
+  }
+  responses.push((context) => {
+    seenPrompts.push(context.messages.filter((m) => m.role === "user").map((m) => m.content));
+    return fauxAssistantMessage("Wrapped up cleanly");
+  });
+  model.setResponses(responses);
+
+  const worker = new Worker({ host, model: host.model, directory: cwd, role: "runner", instructions: "Work" });
+  const read = { name: "read", parameters: { type: "object", properties: {} }, run: async () => "ok" };
+
+  await assert.rejects(worker.ask("First attempt", [read], new AbortController().signal), /429/);
+  assert.deepEqual(worker.session.getBranch(), [], "failed turn writes neither user message nor model_change");
+
+  const final = await worker.ask("Long run", [read], new AbortController().signal);
+  assert.equal(final, "Wrapped up cleanly");
+  assert.equal(seenPrompts.length, 76);
+  assert.equal(
+    seenPrompts.slice(0, 75).some((texts) => texts.some((txt) => String(txt).includes("Tool-turn limit approaching"))),
+    false,
+  );
+  assert.ok(seenPrompts[75].some((txt) => String(txt).includes("Tool-turn limit approaching (5 turns left)")));
+});
+
+test("Multi-mention and tagged [done] reports to the manager suppress duplicate auto-reports", async (t) => {
+  const { session, add, idle } = localSwarm(t, [
+    toolUse("post_message", { text: "@ver-peer @coordinator [done W2-1] Checked 43" }),
+    fauxAssistantMessage("RESULT: 43"),
+  ]);
+  try {
+    const finished = idle(2);
+    await add();
+    await finished;
+    const results = session.board
+      .read()
+      .posts.filter((p) => p.agent === "worker")
+      .map((p) => p.text);
+    assert.deepEqual(results, ["@ver-peer @coordinator [done W2-1] Checked 43"]);
+  } finally {
+    await session.close();
+  }
+});
+
+test("Model switch and board completion abort parked workers, while normal completion clears parked state", async (t) => {
+  // Case 1: switching a parked worker's model aborts its parked signal.
+  {
+    const { host, model } = fixture(isolatedProject(t));
+    const other = { ...host.model, id: "other-model", name: "other-model" };
+    host.modelRegistry.getAvailable = () => [host.model, other];
+    const signals = [];
+    model.setResponses([
+      (_context, options) => {
+        signals.push(options.signal);
+        return toolUse("swarm_wait", { since: 1 });
+      },
+    ]);
+    const session = new Swarm({ sendMessage() {}, appendUsage() {}, getSettings: () => ({}) }, newSwarm(host, "m"));
+    session.started();
+    const call = (tool, args) => session.execute("coordinator", tool, args, host, new AbortController().signal);
+    const parked = new Promise((resolve) => {
+      const unwatch = session.watch(() => {
+        const worker = session.board.snapshot().members[1];
+        if (signals.length >= 1 && worker?.status === "waiting") {
+          unwatch();
+          resolve();
+        }
+      });
+    });
+    try {
+      await call("swarm_run", { action: "add", name: "worker", brief: "Wait" });
+      await parked;
+      assert.equal(signals[0].aborted, false);
+      await call("swarm_run", { action: "model", name: "worker", model: `${other.provider}/${other.id}` });
+      assert.equal(signals[0].aborted, true);
+    } finally {
+      await session.close();
+    }
+  }
+
+  // Case 2: coordinator [done] aborts parked workers.
+  {
+    const { session, requests, call, add, idle } = localSwarm(t, [toolUse("swarm_wait", { since: 1 })]);
+    try {
+      const parked = idle(1);
+      await add();
+      await parked;
+      assert.equal(requests[0].signal.aborted, false);
+      await call("post_message", { text: "[done] All finished" });
+      assert.equal(requests[0].signal.aborted, true);
+    } finally {
+      await session.close();
+    }
+  }
+
+  // Case 3: waking a parked worker and returning text removes the old parked handle.
+  {
+    const { session, requests, call, add, idle } = localSwarm(t, [
+      toolUse("swarm_wait", { since: 1 }),
+      fauxAssistantMessage("Final answer"),
+    ]);
+    try {
+      const parked = idle(1);
+      await add();
+      await parked;
+      const done = idle(2);
+      await call("post_message", { text: "@worker finish now" });
+      await done;
+      await call("swarm_run", { action: "kill", name: "worker" });
+      assert.equal(requests[0].signal.aborted, false);
+    } finally {
+      await session.close();
+    }
+  }
+});
+
+test("Untruncated coordinator notices advance lastRead, while truncated notices keep unread posts for read_board", async (t) => {
+  const cwd = isolatedProject(t);
+  const { host } = fixture(cwd);
+  const notices = [];
+  const session = new Swarm({ sendMessage: (m) => notices.push(m.content) }, newSwarm(host, "notices"));
+  try {
+    session.board.change((state) => {
+      const guest = makeMember(state, "guest", "coordinator", "other", "local", "fixture", cwd, []);
+      post(state, guest, "@coordinator [done] short result");
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(notices.length, 1);
+    assert.doesNotMatch(notices[0], /read_board/);
+    assert.equal(session.board.snapshot().members[0].lastRead, 1);
+    assert.deepEqual(session.board.snapshot().members[0].seen, []);
+
+    session.started();
+    session.settled(false);
+    session.board.change((state) => {
+      const guest = state.members[1];
+      post(state, guest, `@coordinator [done 1/2] ${"x".repeat(1300)}`);
+      post(state, guest, `@coordinator [done 2/2] ${"y".repeat(1300)}`);
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(notices.length, 2);
+    assert.match(notices[1], /truncated; use read_board for full posts/);
+    assert.match(notices[1], /Posts #2\(guest\), #3\(guest\):/);
+    assert.equal(session.board.snapshot().members[0].nudged, 3);
+    assert.equal(session.board.snapshot().members[0].lastRead, 1);
   } finally {
     await session.close();
   }
