@@ -42,7 +42,7 @@ export type QueryEndReason = "completed" | "failed" | "aborted" | "discarded";
 
 export interface QueryRegistryServices {
 	readonly activeQueryContexts: Set<QueryContext>;
-	readonly contextForToolResults: (results: McpResult[]) => QueryContext | undefined;
+	readonly contextForToolResults: (results: McpResult[], piSessionId?: string | null) => QueryContext | undefined;
 	readonly enlistReleaseHook: () => void;
 	readonly hasQueryInFlightForSession: (piSessionId: string | null | undefined) => boolean;
 	readonly isSessionQueryActive: (piSessionId: string | null | undefined) => boolean;
