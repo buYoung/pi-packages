@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import { buildProviderLaunchSettings, buildSummaryLaunchSettings } from "../src/adapters/claude/launch-settings.js";
+import { buildProviderQueryOptions, buildSummaryQueryOptions } from "../src/adapters/claude/query-options.js";
 
 test("provider launches with only bridge MCP pre-approved and always-strict config", () => {
 	const options = buildProviderLaunchSettings({ strictMcpConfig: false });
@@ -30,4 +31,14 @@ test("launch policy preserves executable and provider memory choices", () => {
 	expect(summary.pathToClaudeCodeExecutable).toBe("/fixture/claude");
 	expect(provider.settings.autoMemoryEnabled).toBe(true);
 	expect(summary.settings.autoMemoryEnabled).toBe(false);
+});
+
+test("provider pins a one-hour prompt cache while the child env override still reaches Claude Code", () => {
+	const input = { model: { id: "claude-haiku-5-5", reasoning: false }, cliModel: "claude-haiku-5-5", cwd: "/fixture", baseEnv: { CLAUDE_CODE_PROMPT_CACHE_TTL: "5m" } };
+	const provider = buildProviderQueryOptions(input);
+	const summary = buildSummaryQueryOptions(input);
+	expect(provider.settings.promptCacheTtl).toBe("1h");
+	expect(provider.env.CLAUDE_CODE_PROMPT_CACHE_TTL).toBe("5m");
+	expect(Object.hasOwn(summary.settings, "promptCacheTtl")).toBe(false);
+	expect(summary.env.CLAUDE_CODE_PROMPT_CACHE_TTL).toBe("5m");
 });

@@ -220,6 +220,32 @@ test("Claude Bridge workers keep their tools on the initial request and the tool
   ]);
 });
 
+test("Workers on other providers keep prompt caching across their calls", async (t) => {
+  const cwd = isolatedProject(t);
+  const { host, model } = fixture(cwd);
+  const seen = [];
+  const reply = (_context, options) => {
+    seen.push([options.cacheRetention, options.sessionId]);
+    return seen.length === 1
+      ? fauxAssistantMessage([fauxToolCall("read", {})], { stopReason: "toolUse" })
+      : fauxAssistantMessage("Checked");
+  };
+  model.setResponses([reply, reply]);
+  const worker = new Worker({
+    host,
+    model: { ...host.model, provider: "openai-codex" },
+    directory: cwd,
+    role: "reader",
+    instructions: "Check",
+  });
+  const read = { name: "read", parameters: { type: "object", properties: {} }, run: async () => "actual" };
+  await worker.ask("Inspect", [read], new AbortController().signal);
+  assert.deepEqual(seen, [
+    [undefined, worker.id],
+    [undefined, worker.id],
+  ]);
+});
+
 test("Workers use the selected model's thinking level instead of copying the parent level", async (t) => {
   const cwd = project(t);
   const { host, model } = fixture(cwd);
@@ -607,6 +633,28 @@ test("Swarm masks incoming notices for the receiving session", async (t) => {
   }
 });
 
+test("One coordinator wake covers every post that arrived since the last wake", async (t) => {
+  const cwd = isolatedProject(t);
+  const { host } = fixture(cwd);
+  const notices = [];
+  const session = new Swarm({ sendMessage: (m) => notices.push(m.content) }, newSwarm(host, "local"));
+  try {
+    session.board.change((state) => {
+      const guest = makeMember(state, "guest", "coordinator", "other", "local", "fixture", cwd, []);
+      post(state, guest, "@coordinator [done 1/2] part one");
+      post(state, guest, "@coordinator [done 2/2] part two");
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    session.started();
+    session.settled(false);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(notices.length, 1);
+    assert.match(notices[0], /part one[\s\S]*part two/);
+  } finally {
+    await session.close();
+  }
+});
+
 test("Swarm grants only assigned files and never forwards a different path or shell", async (t) => {
   const cwd = project(t);
   const { state, worker } = board(cwd);
@@ -653,6 +701,117 @@ test("A misspelled follow-up cannot start a replacement swarm or reopen a finish
     assert.equal(saved.snapshot().completed, false);
   } finally {
     saved.close();
+  }
+});
+
+// A local swarm whose worker gives the faux replies in order. Records each model request.
+function localSwarm(t, replies) {
+  const { host, model } = fixture(isolatedProject(t));
+  const requests = [];
+  model.setResponses(
+    replies.map((reply) => (context, options) => {
+      requests.push({ messages: context.messages, signal: options.signal });
+      return reply;
+    }),
+  );
+  const session = new Swarm({ sendMessage() {}, appendUsage() {}, getSettings: () => ({}) }, newSwarm(host, "local"));
+  session.started();
+  const call = (tool, args) => session.execute("coordinator", tool, args, host, new AbortController().signal);
+  const add = () => call("swarm_run", { action: "add", name: "worker", brief: "Check" });
+  // Resolves once the worker has sent `count` model requests and waits again.
+  const idle = (count) =>
+    new Promise((resolve) => {
+      const unwatch = session.watch(() => {
+        const worker = session.board.snapshot().members[1];
+        if (requests.length >= count && worker?.status === "waiting") {
+          unwatch();
+          resolve(worker);
+        }
+      });
+    });
+  return { session, requests, call, add, idle };
+}
+
+const toolUse = (name, args) => fauxAssistantMessage([fauxToolCall(name, args)], { stopReason: "toolUse" });
+
+test("A worker parks without a sequence at its last read post", async (t) => {
+  const { session, requests, add, idle } = localSwarm(t, [toolUse("swarm_wait", {}), fauxAssistantMessage("Fallback")]);
+  try {
+    const parked = idle(1);
+    await add();
+    const worker = await parked;
+    assert.equal(requests.length, 1);
+    assert.equal(worker.waitSince, worker.lastRead);
+    assert.deepEqual(
+      session.board.read().posts.filter((p) => p.agent === "worker"),
+      [],
+    );
+  } finally {
+    await session.close();
+  }
+});
+
+test("A mentions-only worker wakes with posts addressed to it, not its own or unrelated posts", async (t) => {
+  const { session, requests, call, add, idle } = localSwarm(t, [
+    toolUse("swarm_wait", { since: 1 }),
+    fauxAssistantMessage("Checked"),
+  ]);
+  try {
+    const parked = idle(1);
+    await add();
+    await parked;
+    const woke = idle(2);
+    session.board.change((s) => {
+      const [coordinator, worker] = s.members;
+      post(s, coordinator, "@worker check the ledger");
+      post(s, coordinator, "Unrelated status for the user");
+      post(s, worker, "Own progress note");
+    });
+    await call("swarm_run", { action: "status" });
+    await woke;
+    const mail = requests[1].messages.findLast((m) => m.role === "user").content;
+    const page = JSON.parse(mail.slice(mail.indexOf("{")));
+    assert.deepEqual(
+      page.messages.map((p) => p.text),
+      ["@worker check the ledger"],
+    );
+    // The cursor still moves past the posts left out of the mail.
+    assert.equal(page.last_read_seq, 4);
+  } finally {
+    await session.close();
+  }
+});
+
+test("Killing a parked worker ends its model request", async (t) => {
+  const { session, requests, call, add, idle } = localSwarm(t, [toolUse("swarm_wait", { since: 1 })]);
+  try {
+    const parked = idle(1);
+    await add();
+    await parked;
+    assert.equal(requests[0].signal.aborted, false);
+    await call("swarm_run", { action: "kill", name: "worker" });
+    assert.equal(requests[0].signal.aborted, true);
+  } finally {
+    await session.close();
+  }
+});
+
+test("A worker that posted [done] to its manager sends no second report", async (t) => {
+  const { session, add, idle } = localSwarm(t, [
+    toolUse("post_message", { text: "@coordinator [done] Checked 43" }),
+    fauxAssistantMessage("RESULT: 43"),
+  ]);
+  try {
+    const finished = idle(2);
+    await add();
+    await finished;
+    const results = session.board
+      .read()
+      .posts.filter((p) => p.agent === "worker")
+      .map((p) => p.text);
+    assert.deepEqual(results, ["@coordinator [done] Checked 43"]);
+  } finally {
+    await session.close();
   }
 });
 
