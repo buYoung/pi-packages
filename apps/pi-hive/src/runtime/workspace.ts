@@ -43,7 +43,7 @@ export async function linkedWorktree(ctx: ExtensionContext, path: unknown, signa
       return undefined;
     }
   };
-  const requested = real(resolve(ctx.cwd, path));
+  const requested = real(resolve(ctx.cwd, path.trim()));
   let stdout = "";
   try {
     ({ stdout } = await run("git", ["-c", "core.hooksPath=/dev/null", "worktree", "list", "--porcelain", "-z"], {

@@ -83,6 +83,7 @@ export default function register(pi: ExtensionAPI) {
     teamTurn = false;
     request = undefined;
     swarmStart = undefined;
+    consumed = undefined;
     userRun = false;
     const previous = swarm;
     swarm = undefined;
@@ -430,11 +431,11 @@ export default function register(pi: ExtensionAPI) {
           throw new Error("Use a verbatim excerpt from a previous user message.");
         const task = pending.task + (context ? `\nEarlier user context:\n${context}` : "");
         // Validate before the request is spent, so a wrong path can be corrected.
+        const epoch = lifetime;
+        const worktreeSignal = abort ? AbortSignal.any([abort, epoch.signal]) : epoch.signal;
         const cwd =
-          input.worktree === undefined
-            ? undefined
-            : await linkedWorktree(ctx, input.worktree, abort ?? lifetime.signal);
-        if (request !== pending) throw new Error("No matching explicit request.");
+          input.worktree === undefined ? undefined : await linkedWorktree(ctx, input.worktree, worktreeSignal);
+        if (epoch !== lifetime || request !== pending) throw new Error("No matching explicit request.");
         request = undefined;
         return run(ctx, route as Route, task, join(pending.root, pending.mode, pending.id), mask, abort, onUpdate, {
           files: input.files as string[] | undefined,
@@ -475,10 +476,14 @@ export default function register(pi: ExtensionAPI) {
       const route = input.route;
       if (route !== "DeepCoder" && route !== "DeepInvestigator") throw new Error("Wrong route for this request.");
       const task = string(input.task, "task").trim();
+      const epoch = lifetime;
       const latest = latestRequest(ctx, "Boost", /\bboost\b/i);
       const mask = sessionMask(pi, ctx);
-      const cwd =
-        input.worktree === undefined ? undefined : await linkedWorktree(ctx, input.worktree, abort ?? lifetime.signal);
+      const worktreeSignal = abort ? AbortSignal.any([abort, epoch.signal]) : epoch.signal;
+      const cwd = input.worktree === undefined ? undefined : await linkedWorktree(ctx, input.worktree, worktreeSignal);
+      if (epoch !== lifetime) throw new Error("Session changed.");
+      if (latestRequest(ctx, "Boost", /\bboost\b/i).id !== latest.id)
+        throw new Error("The user's latest message changed.");
       consumed = latest.id;
       // The user's own wording keeps its constraints and shell limits without becoming the requirement.
       return run(ctx, route, mask.text(task), join(stateRoot(ctx), "boost", randomUUID()), mask, abort, onUpdate, {
