@@ -278,10 +278,14 @@ export class Swarm {
       if (!hit) continue;
       if (m.name === actor) {
         if (this.busy) continue;
-        this.notify(`#${hit.seq} from ${hit.agent}: ${hit.text}`, s);
+        // One wake covers every post that arrived since the last one, such as a multi-part report.
+        const hits = [hit];
+        for (let more = pending(s, m, hit.seq); more; more = pending(s, m, more.seq)) hits.push(more);
+        this.notify(hits.map((p) => `#${p.seq} from ${p.agent}: ${p.text}`).join("\n"), s);
         this.busy = true;
+        const last = hits[hits.length - 1].seq;
         this.board.change((next) => {
-          live(next, actor).nudged = hit.seq;
+          live(next, actor).nudged = last;
         });
       } else if (!this.workers.has(m.name)) {
         if (this.host) this.launch(m.name);

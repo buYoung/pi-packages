@@ -635,6 +635,28 @@ test("Swarm masks incoming notices for the receiving session", async (t) => {
   }
 });
 
+test("One coordinator wake covers every post that arrived since the last wake", async (t) => {
+  const cwd = isolatedProject(t);
+  const { host } = fixture(cwd);
+  const notices = [];
+  const session = new Swarm({ sendMessage: (m) => notices.push(m.content) }, newSwarm(host, "local"));
+  try {
+    session.board.change((state) => {
+      const guest = makeMember(state, "guest", "coordinator", "other", "local", "fixture", cwd, []);
+      post(state, guest, "@coordinator [done 1/2] part one");
+      post(state, guest, "@coordinator [done 2/2] part two");
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    session.started();
+    session.settled(false);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(notices.length, 1);
+    assert.match(notices[0], /part one[\s\S]*part two/);
+  } finally {
+    await session.close();
+  }
+});
+
 test("Swarm grants only assigned files and never forwards a different path or shell", async (t) => {
   const cwd = project(t);
   const { state, worker } = board(cwd);
