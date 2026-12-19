@@ -113,14 +113,15 @@ export function createQueryRegistry({ diagnostics, instances }: QueryRegistryDep
 	 *  reaches only that session's queries, top-level or reentrant: a forked session
 	 *  copies its source's history, which ends with the source's parked tool call and
 	 *  its result, and an unscoped match handed the fork the source's query — its pi
-	 *  stream, its Claude Code stdin and its cursor. Calls without a session id cannot
-	 *  be told apart and keep matching every query. */
+	 *  stream, its Claude Code stdin and its cursor. Calls without a session id
+	 *  (`null`) match only unattributed queries (`"(none)"`), never a named session's
+	 *  query; omitting `piSessionId` (`undefined`) keeps single-argument callers working. */
 	function contextForToolResults(results: McpResult[], piSessionId?: string | null): QueryContext | undefined {
 		for (const result of results) {
 			const id = result.toolCallId;
 			if (!id) continue;
 			for (const queryCtx of activeQueryContexts) {
-				if (piSessionId != null && queryCtx.piSessionId !== piSessionId) continue;
+				if (piSessionId !== undefined && queryCtx.piSessionId !== piSessionId) continue;
 				const execution = queryCtx.execution;
 				if (!execution || execution.phase !== "active" || execution.query !== queryCtx.activeQuery) continue;
 				if (queryCtx.pendingToolCalls.has(id) || queryCtx.pendingResults.has(id) || queryCtx.turnToolCallIds.includes(id)) {

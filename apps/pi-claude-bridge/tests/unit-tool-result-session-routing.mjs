@@ -57,11 +57,32 @@ const user = (text) => ({ role: "user", content: text, timestamp: clock++ });
 const toolResult = (id) => ({ role: "toolResult", toolCallId: id, toolName: "read", content: [{ type: "text", text: "file" }], isError: false, timestamp: clock++ });
 
 const settle = () => new Promise((r) => setTimeout(r, 20));
-const tools = [{ name: "read", description: "Read a fixture file.", parameters: { type: "object", properties: { path: { type: "string" } }, required: ["path"] } }];
-const callWithTool = (sessionId, messages) => streamSimple(model, { messages, tools }, { sessionId });
+const readTool = { name: "read", description: "Read a fixture file.", parameters: { type: "object", properties: { path: { type: "string" } }, required: ["path"] } };
+const editTool = { name: "edit", description: "Edit a fixture file.", parameters: { type: "object", properties: { path: { type: "string" } }, required: ["path"] } };
+const writeTool = { name: "write", description: "Write a fixture file.", parameters: { type: "object", properties: { path: { type: "string" } }, required: ["path"] } };
+const tools = [readTool];
+const callWithTool = (sessionId, messages, callTools = tools) =>
+	streamSimple(model, { messages, tools: callTools }, sessionId === undefined ? {} : { sessionId });
 const settled = async (sessionId) => {
 	for (let i = 0; i < 400 && [...testBridge.activeQueryContexts].some((c) => c.piSessionId === sessionId); i++) await new Promise((r) => setTimeout(r, 5));
 	expect([...testBridge.activeQueryContexts].some((c) => c.piSessionId === sessionId), `${sessionId} settled`).toBeFalsy();
+};
+
+const listMcpTools = async (server) => {
+	let reply;
+	const transport = {
+		start: async () => {},
+		close: async () => {},
+		send: async (message) => { if (message.id === 1) reply = message.result; },
+	};
+	await server.instance.connect(transport);
+	try {
+		transport.onmessage({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} });
+		for (let i = 0; i < 100 && !reply; i++) await new Promise((r) => setTimeout(r, 2));
+		return (reply?.tools ?? []).map((t) => t.name);
+	} finally {
+		await server.instance.close();
+	}
 };
 
 beforeEach(() => {
@@ -71,7 +92,7 @@ beforeEach(() => {
 	setQuery(({ options }) => {
 		const script = scripts.shift();
 		if (!script) throw new Error("no fake script queued");
-		calls.push({ label: script.label, resume: options.resume });
+		calls.push({ label: script.label, resume: options.resume, server: options.mcpServers?.["custom-tools"] });
 		let closed = false, markClosed;
 		const closing = new Promise((r) => { markClosed = r; });
 		const gen = (async function* () {
@@ -126,5 +147,62 @@ describe("tool result routing", () => {
 		await settled(A);
 		expect(getSharedSession(A).sessionId).toBe("cc-A");
 		expect(getSharedSession(A).cursor).toBe(5);
+	});
+
+	it("a writable swarm fork with a new user brief starts its own query with its own write tools", async () => {
+		const A = "pi-plan", F = "pi-impl";
+		const first = user("plan the change");
+
+		const g = gate();
+		scripts.push({ label: "A parks read-only", steps: [init("cc-plan"), ...toolUse("toolu_wait"), g.wait, result("plan done")] });
+		const parked = await callWithTool(A, [first], [readTool]).result();
+		expect(parked.stopReason).toBe("toolUse");
+		const source = [...testBridge.activeQueryContexts].find((c) => c.piSessionId === A);
+
+		// Swarm forks the parked read-only session, appends the new assignment brief, and grants edit/write tools.
+		scripts.push({ label: "impl fork", steps: [init("cc-impl"), result("implemented")] });
+		const fork = callWithTool(
+			F,
+			[first, parked, toolResult("toolu_wait"), user("implement the approved plan")],
+			[readTool, editTool, writeTool],
+		);
+		await settle();
+
+		expect(source.currentPiStream, "the writable fork does not claim the read-only source's query").not.toBe(fork);
+		expect(calls.at(-1).label).toBe("impl fork");
+		expect(await listMcpTools(calls.at(-1).server)).toEqual(["read", "edit", "write"]);
+		expect((await fork.result()).stopReason).toBe("stop");
+		await settled(F);
+
+		const finishing = callWithTool(A, [first, parked, toolResult("toolu_wait")], [readTool]).result();
+		g.open();
+		expect((await finishing).stopReason).toBe("stop");
+		await settled(A);
+	});
+
+	it("an unattributed call without a session id does not hijack a named session's parked query", async () => {
+		const A = "pi-named";
+		const first = user("first");
+
+		const g = gate();
+		scripts.push({ label: "A parks", steps: [init("cc-named"), ...toolUse("toolu_named"), g.wait, result("named done")] });
+		const parked = await callWithTool(A, [first]).result();
+		expect(parked.stopReason).toBe("toolUse");
+		const source = [...testBridge.activeQueryContexts].find((c) => c.piSessionId === A);
+
+		scripts.push({ label: "unattributed", steps: [init("cc-anon"), result("anon answer")] });
+		const anon = callWithTool(undefined, [first, parked, toolResult("toolu_named")]);
+		await settle();
+
+		expect(source.currentPiStream, "unattributed call must not hijack named session").not.toBe(anon);
+		expect(source.pendingResults.has("toolu_named")).toBe(false);
+		expect(calls.at(-1).label).toBe("unattributed");
+		expect((await anon.result()).stopReason).toBe("stop");
+		await settled(null);
+
+		const finishing = callWithTool(A, [first, parked, toolResult("toolu_named")]).result();
+		g.open();
+		expect((await finishing).stopReason).toBe("stop");
+		await settled(A);
 	});
 });
