@@ -640,7 +640,7 @@ test("usage: a confirmed free variant hides quota bars, while thinking changes a
     signal: new AbortController().signal, publish: async (value) => { value.update?.(); return true; } });
   try {
     // A catalog refresh redraws a bound session: the label does not wait for inference or another model selection.
-    const earlyModel = { provider: "devin", id: "swe-2" } as DevinModel;
+    const earlyModel = { provider: "devin", api: "devin-connect", id: "swe-2" } as DevinModel;
     runSync(extension.usageStatus.bind({ mode: "tui", model: earlyModel, thinkingLevel: "medium",
       sessionManager: { getBranch: () => [] }, ui: { theme: plainTheme, setStatus: (key: string, text: string | undefined) => {
         if (key === USAGE_STATUS_KEY) statuses.push(text);
@@ -650,12 +650,12 @@ test("usage: a confirmed free variant hides quota bars, while thinking changes a
     const model = extension.models().find((entry) => entry.id === "swe-2")!;
     const fusion = extension.models().find((entry) => entry.id === FUSION_MODEL_ID)!;
     runSync(usageStore.write(model.devin.scope, { billingStrategy: "BILLING_STRATEGY_QUOTA", dailyRemainingPercent: 73, weeklyRemainingPercent: 91, fetchedAtMs: 1 }));
-    const context = (selected: DevinModel, thinkingLevel: "medium" | "high") => ({ mode: "tui", model: selected, thinkingLevel,
+    const context = (selected: DevinModel, thinkingLevel: "off" | "medium" | "high") => ({ mode: "tui", model: selected, thinkingLevel,
       sessionManager: { getBranch: () => [] }, ui: { theme: plainTheme, setStatus: (key: string, text: string | undefined) => {
         if (key === USAGE_STATUS_KEY) statuses.push(text);
       } } });
     const select = (selected: DevinModel, thinkingLevel: "medium" | "high") => handlers.get("model_select")!({ type: "model_select", model: selected }, context(selected, thinkingLevel));
-    const thinking = (selected: DevinModel, thinkingLevel: "medium" | "high") => handlers.get("thinking_level_select")!({ type: "thinking_level_select", level: thinkingLevel }, context(selected, thinkingLevel));
+    const thinking = (selected: DevinModel, thinkingLevel: "off" | "medium" | "high") => handlers.get("thinking_level_select")!({ type: "thinking_level_select", level: thinkingLevel }, context(selected, thinkingLevel));
 
     select(model, "medium");
     expect(statuses.at(-1)).toBe("devin · Free tier · ↑0 ↓0");
@@ -663,6 +663,13 @@ test("usage: a confirmed free variant hides quota bars, while thinking changes a
     expect(statuses.at(-1)).toBe("devin day ▕███████░░░▏73% week ▕█████████░▏91% · ↑0 ↓0");
     thinking(model, "medium");
     expect(statuses.at(-1)).toBe("devin · Free tier · ↑0 ↓0");
+    // A stale "off" reaches inference as no reasoning option and resolves to the clamped level, so the label must too.
+    thinking(model, "off");
+    expect(statuses.at(-1)).toBe("devin · Free tier · ↑0 ↓0");
+    // A Pi virtual model may reuse the provider and a catalog ID but routes elsewhere, so it never gets the label.
+    const virtual = { provider: "devin", api: "pi-virtual", id: "swe-2-medium" } as unknown as DevinModel;
+    select(virtual, "medium");
+    expect(statuses.at(-1)).toBe("devin day ▕███████░░░▏73% week ▕█████████░▏91% · ↑0 ↓0");
     // Fusion never gets one overall label: its lead and sidekick can resolve to different variants.
     select(fusion, "medium");
     expect(statuses.at(-1)).toBe("devin day ▕███████░░░▏73% week ▕█████████░▏91% · ↑0 ↓0");

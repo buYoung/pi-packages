@@ -1,9 +1,10 @@
+import { clampThinkingLevel } from "@earendil-works/pi-ai";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Context, Effect, Layer } from "effect";
 import { ExtensionConfig } from "../../config.ts";
 import { Accounts } from "../../features/accounts/service.ts";
 import { ModelCatalog } from "../../features/catalog/service.ts";
-import { isFusionModelID } from "../../features/catalog/constants.ts";
+import { DEVIN_API, isFusionModelID } from "../../features/catalog/constants.ts";
 import { DisplaySettings } from "../../features/settings/service.ts";
 import { UsageChanges } from "../../features/usage/changes.ts";
 import { sessionUsage, usageStatusText } from "../../features/usage/report.ts";
@@ -55,9 +56,12 @@ export const UsageStatusLive = Layer.effect(UsageStatus, Effect.gen(function* ()
     const isShown = model?.provider === "devin" && (yield* settings.read).showUsageStatus;
     let text: string | undefined;
     if (isShown && model) {
+      // Pi sends "off" as no reasoning option, which inference resolves to the model's clamped level.
+      const level = context.thinkingLevel === "off" ? clampThinkingLevel(model, "off") : context.thinkingLevel;
       // Fusion has separate lead and sidekick variants, so one overall free-tier label would be wrong.
-      const cost = isFusionModelID(model.id) || context.thinkingLevel === undefined ? "unknown" as const
-        : yield* catalog.selectionCost(model.id, context.thinkingLevel);
+      // A Pi virtual model can reuse this provider and a catalog ID while routing elsewhere.
+      const cost = model.api !== DEVIN_API || isFusionModelID(model.id) || level === undefined ? "unknown" as const
+        : yield* catalog.selectionCost(model.id, level);
       text = usageStatusText(yield* accountUsage, sessionUsage(branchWith(context, pendingMessage)), (tone, segment) => context.ui.theme.fg(tone, segment), cost);
     }
     context.ui.setStatus(USAGE_STATUS_KEY, text);

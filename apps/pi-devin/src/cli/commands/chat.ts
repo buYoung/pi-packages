@@ -52,7 +52,7 @@ export function chatCommand(run: CommandRun): Effect.Effect<void, DevinFailure, 
       run.progress.modelId = selected.id;
       Object.assign(run.report, { model: selected.id, status: initialized.status, auxiliary: initialized.auxiliary, selectedModel: selected, imageCount: images.length, sessionId: state.id });
       yield* output.emit("session", { id: state.id, resumed: Boolean(values.resume) });
-      yield* output.emit("selected_model", { ...selected, note: "The default output limit is the model maximum. costTier decides only zero-quota admission; USD cost is not guaranteed." });
+      yield* output.emit("selected_model", { ...selected, note: "The default output limit is the model maximum. costTier decides only zero-quota admission; free use and USD cost are not guaranteed." });
       const analyticsId = values["no-analytics"] ? undefined : yield* files.installationId;
       const analytics = analyticsBatch(run);
       const eventOptions = { installationId: analyticsId ?? "", model: selected.id };
@@ -68,6 +68,7 @@ export function chatCommand(run: CommandRun): Effect.Effect<void, DevinFailure, 
         onResult: (stage, result) => recordResult(run, stage, result),
         onText: (delta) => streamText(run, delta),
         onWarning,
+        admit: (model) => assertCanInfer(initialized.status, model),
         onCheckpoint: (current) => sessions.save(current),
         onTool: (name, isError) => Effect.gen(function* () {
           yield* output.emit("tool_result", { name, isError });

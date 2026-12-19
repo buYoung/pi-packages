@@ -1,10 +1,11 @@
 import type { Credential as HostCredential, ModelsPublication, RefreshModelsContext } from "@earendil-works/pi-ai";
 import { Context, Deferred, Duration, Effect, Layer, Scheduler } from "effect";
+import { isFreeTier } from "../../../core/auth/access.ts";
 import { abortWith } from "../../../core/cancellation.ts";
 import { toDevinFailure } from "../../../core/errors.ts";
 import { modelIDForUID, projectModelVariants, resolveBackendSelection, type EffectiveThinkingLevel, type VariantProjection } from "../../../core/models/variants.ts";
 import { endpoint } from "../../../core/protocol/endpoint.ts";
-import type { Credential } from "../../../core/types.ts";
+import type { Credential, ModelInfo } from "../../../core/types.ts";
 import { failWith } from "../../../core/validation.ts";
 import { ExtensionConfig } from "../../config.ts";
 import { Accounts } from "../accounts/service.ts";
@@ -94,8 +95,8 @@ export const ModelCatalogLive = Layer.effect(ModelCatalog, Effect.gen(function* 
     return yield* resolveBackendSelection(current, "group" in target ? target.group.id : modelIDForUID(target.variant.model.id), level);
   });
 
-  const costStateOf = (tier: string | undefined) => tier === "MODEL_COST_TIER_FREE" ? "free" as const
-    : tier === "MODEL_COST_TIER_LOW" || tier === "MODEL_COST_TIER_MEDIUM" || tier === "MODEL_COST_TIER_HIGH" ? "paid" as const : "unknown" as const;
+  const costStateOf = (model: ModelInfo) => isFreeTier(model, now()) ? "free" as const
+    : model.costTier === "MODEL_COST_TIER_LOW" || model.costTier === "MODEL_COST_TIER_MEDIUM" || model.costTier === "MODEL_COST_TIER_HIGH" ? "paid" as const : "unknown" as const;
 
   /** Only a confirmed 401 of the same sign-in generation invalidates the credential. */
   const fetchCatalog = (credential: Credential) => Effect.gen(function* () {
@@ -189,7 +190,7 @@ export const ModelCatalogLive = Layer.effect(ModelCatalog, Effect.gen(function* 
     selectionCost: (modelID, level) => Effect.suspend(() => {
       if (!projection || !scope) return Effect.succeed("unknown" as const);
       return resolvePublicSelection(projection, modelID, level).pipe(
-        Effect.map((selection) => costStateOf(selection.model.costTier)),
+        Effect.map((selection) => costStateOf(selection.model)),
         Effect.catch(() => Effect.succeed("unknown" as const)),
       );
     }),

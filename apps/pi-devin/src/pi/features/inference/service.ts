@@ -1,4 +1,5 @@
 import { Context, Effect, FiberSet, Layer } from "effect";
+import { ExtensionConfig } from "../../config.ts";
 import { Accounts } from "../accounts/service.ts";
 import { CredentialGuard } from "../auth/guard.ts";
 import { ModelCatalog } from "../catalog/service.ts";
@@ -20,7 +21,7 @@ export class Inference extends Context.Service<Inference, InferenceShape>()("pi-
 export const InferenceLive = Layer.effect(Inference, Effect.gen(function* () {
   const deps: InferenceDependencies = {
     images: yield* ImageCompressor, auth: yield* AuthState, guard: yield* CredentialGuard, catalog: yield* ModelCatalog, accounts: yield* Accounts,
-    clients: yield* DevinClients, runs: yield* Runs, lifetime: yield* ProviderLifetime,
+    clients: yield* DevinClients, runs: yield* Runs, lifetime: yield* ProviderLifetime, now: (yield* ExtensionConfig).now,
   };
   const requests = yield* FiberSet.make<void, never>();
   return {

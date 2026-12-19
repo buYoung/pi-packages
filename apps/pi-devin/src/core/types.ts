@@ -89,6 +89,8 @@ export interface ModelInfo {
   /** Variant that the catalog marks as Recommended. */
   isRecommended?: boolean;
   costTier?: string;
+  /** End of the promotion the catalog reports as active for this variant, in ms since the epoch. */
+  promoEndsAtMs?: number;
   creditMultiplier?: number;
   pricingType?: string;
 }

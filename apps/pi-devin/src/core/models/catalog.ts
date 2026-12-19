@@ -5,12 +5,22 @@ import { failWith, object, requiredString, tokenCount } from "../validation.ts";
 
 export interface ModelCatalog { raw: JsonObject; models: ModelInfo[]; defaultModelUid?: string }
 
+const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** End of a promotion the catalog reports as active (`promoStatus`), in ms since the epoch. */
+function promoEndsAtMs(value: unknown): number | undefined {
+  if (!isObject(value) || value.isActive !== true || !isObject(value.endDate)) return undefined;
+  const seconds = Number(value.endDate.seconds);
+  return Number.isSafeInteger(seconds) && seconds > 0 ? seconds * 1000 : undefined;
+}
+
 function parseModel(value: unknown): Effect.Effect<ModelInfo, DevinError> {
   return Effect.gen(function* () {
     const config = yield* object(value, "ClientModelConfig");
     const info = yield* object(config.modelInfo, "modelInfo");
     const features = yield* object(info.modelFeatures ?? {}, "modelFeatures");
     const family = yield* object(config.modelFamilyMetadata ?? {}, "modelFamilyMetadata");
+    const promoEnd = promoEndsAtMs(config.promoStatus);
     return {
       id: yield* requiredString(config.modelUid, "modelUid"),
       name: yield* requiredString(config.label, "label"),
@@ -27,6 +37,7 @@ function parseModel(value: unknown): Effect.Effect<ModelInfo, DevinError> {
       isDefaultInFamily: config.isDefaultModelInFamily === true || family.isDefaultModelInFamily === true,
       isRecommended: config.isRecommended === true,
       costTier: Predicate.isString(config.modelCostTier) ? config.modelCostTier : undefined,
+      ...(promoEnd !== undefined ? { promoEndsAtMs: promoEnd } : {}),
       creditMultiplier: Predicate.isNumber(config.creditMultiplier) ? config.creditMultiplier : undefined,
       pricingType: Predicate.isString(config.pricingType) ? config.pricingType : undefined,
     };

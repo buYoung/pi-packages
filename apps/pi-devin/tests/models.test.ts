@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "vitest";
 import { clampThinkingLevel, getSupportedThinkingLevels } from "@earendil-works/pi-ai";
+import { assertCanInfer } from "../src/core/auth/access.ts";
 import { parseModelCatalog } from "../src/core/models/catalog.ts";
 import { EFFECTIVE_THINKING_LEVELS, modelIDForUID, projectModelVariants, resolveBackendSelection, restoreModelVariants } from "../src/core/models/variants.ts";
 import { FUSION_MODEL_ID, isFusionModelID } from "../src/pi/features/catalog/constants.ts";
@@ -36,6 +37,18 @@ test("the cost tier survives the persistent catalog config round trip", () => {
   expect(variant.config.modelCostTier).toBe("MODEL_COST_TIER_FREE");
   const restored = runSync(restoreModelVariants([variant.config])).variants[0];
   expect(restored.model.costTier).toBe("MODEL_COST_TIER_FREE");
+});
+
+test("a free tier whose catalog promotion has ended is not confirmed free, also after the stored round trip", () => {
+  const status = { canUseCli: true, dailyQuotaRemainingPercent: 0, weeklyQuotaRemainingPercent: 100 };
+  const restored = (endDate: JsonObject) => {
+    const config = { ...configsFor("swe-2-medium")[0], modelCostTier: "MODEL_COST_TIER_FREE", promoStatus: { isActive: true, endDate } };
+    const variant = runSync(projectModelVariants(runSync(parseModelCatalog({ clientModelConfigs: [config] })))).variants[0];
+    return runSync(restoreModelVariants([variant.config])).variants[0].model;
+  };
+  expect(() => runSync(assertCanInfer(status, restored({ seconds: "1000" })))).toThrow(/reported quota is 0/);
+  // A zero end date names no end, so the free tier stays.
+  expect(runSync(assertCanInfer(status, restored({ seconds: "0" })))).toBeUndefined();
 });
 
 test("classifies all 1174 fixture catalog entries, lists 73 groups and a single Fusion with readable names, and picks exact UIDs through group levels", () => {
