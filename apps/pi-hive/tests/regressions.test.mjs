@@ -220,6 +220,32 @@ test("Claude Bridge workers keep their tools on the initial request and the tool
   ]);
 });
 
+test("Workers on other providers keep prompt caching across their calls", async (t) => {
+  const cwd = isolatedProject(t);
+  const { host, model } = fixture(cwd);
+  const seen = [];
+  const reply = (_context, options) => {
+    seen.push([options.cacheRetention, options.sessionId]);
+    return seen.length === 1
+      ? fauxAssistantMessage([fauxToolCall("read", {})], { stopReason: "toolUse" })
+      : fauxAssistantMessage("Checked");
+  };
+  model.setResponses([reply, reply]);
+  const worker = new Worker({
+    host,
+    model: { ...host.model, provider: "openai-codex" },
+    directory: cwd,
+    role: "reader",
+    instructions: "Check",
+  });
+  const read = { name: "read", parameters: { type: "object", properties: {} }, run: async () => "actual" };
+  await worker.ask("Inspect", [read], new AbortController().signal);
+  assert.deepEqual(seen, [
+    [undefined, worker.id],
+    [undefined, worker.id],
+  ]);
+});
+
 test("Workers use the selected model's thinking level instead of copying the parent level", async (t) => {
   const cwd = project(t);
   const { host, model } = fixture(cwd);
