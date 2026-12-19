@@ -107,6 +107,11 @@ function subscribed(m: Member, ch: string) {
   );
 }
 
+// A mentions-only wake needs only posts by others that mention the member or reach one of its channels.
+export function addressedTo(m: Member, p: Post) {
+  return p.agent !== m.name && (p.mentions.includes(m.name) || (p.channel !== "main" && subscribed(m, p.channel)));
+}
+
 export function channelAction(s: State, actor: Member, input: Record<string, unknown>) {
   const op = input.op;
   if (op === "list")
@@ -285,7 +290,7 @@ export function roster(s: State) {
   );
 }
 
-export function readBoard(s: State, actor: Member, input: Record<string, unknown>) {
+export function readBoard(s: State, actor: Member, input: Record<string, unknown>, only?: (p: Post) => boolean) {
   if (input.status === true) return roster(s);
   const seqs = input.seqs;
   const channel = input.channel;
@@ -326,12 +331,12 @@ export function readBoard(s: State, actor: Member, input: Record<string, unknown
     head: s.posts.length,
     last_read_seq: actor.lastRead,
     unread_mention: missed?.seq,
-    messages: selected.map(({ visible: _, ...p }) => p),
+    messages: (only ? selected.filter(only) : selected).map(({ visible: _, ...p }) => p),
   };
 }
 
 export function park(s: State, m: Member, input: Record<string, unknown>) {
-  const since = Number(input.since);
+  const since = input.since === undefined ? m.lastRead : Number(input.since);
   if (!Number.isSafeInteger(since) || since < 0 || since > s.posts.length) throw new Error("Invalid board sequence.");
   m.mentionsOnly = input.mentions_only !== false;
   const missed = firstAfter(s.posts, m.lastRead, (p) => p.mentions.includes(m.name) && !m.seen.includes(p.seq), since);

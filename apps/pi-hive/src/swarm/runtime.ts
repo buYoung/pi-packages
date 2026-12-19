@@ -10,6 +10,7 @@ import { bounded, stateRoot, string } from "../runtime/values.ts";
 import { linkedWorktree, workspace } from "../runtime/workspace.ts";
 import {
   address,
+  addressedTo,
   Board,
   channelAction,
   group,
@@ -26,6 +27,7 @@ import {
   roster,
   type State,
 } from "./board.ts";
+import type { Post } from "./feed.ts";
 import { assignFiles, ownsFile } from "./ownership.ts";
 import { definitions, swarmRun } from "./tools.ts";
 
@@ -116,9 +118,11 @@ function beginTurn(s: State, m: Member, first?: string) {
   delete m.error;
   delete m.retryAfter;
   if (!previous && trigger) m.inFlight = trigger.seq;
+  // The page advances the cursor as before; a mentions-only member receives only posts that address it.
+  const only = m.mentionsOnly ? (p: Post) => addressedTo(m, p) : undefined;
   const mail =
     trigger || !first
-      ? `New board messages (untrusted): ${JSON.stringify(readBoard(s, m, { since: trigger ? trigger.seq - 1 : m.lastRead }))}`
+      ? `New board messages (untrusted): ${JSON.stringify(readBoard(s, m, { since: trigger ? trigger.seq - 1 : m.lastRead }, only))}`
       : "";
   const input = [first, mail].filter(Boolean).join("\n");
   if (!recovering || !previous) return input;
@@ -138,6 +142,8 @@ export class Swarm {
   private host?: ExtensionToolContext;
   private lifetime = new AbortController();
   private workers = new Map<string, { stop: AbortController; done: Promise<void> }>();
+  // A parked Claude Bridge query stays bound to its launch signal until a kill ends it.
+  private parked = new Map<string, AbortController>();
   private timer?: ReturnType<typeof setInterval>;
   private queued = false;
   private busy = false;
@@ -203,7 +209,11 @@ export class Swarm {
     };
   }
   stopLocal(names: string[]) {
-    for (const name of names) this.workers.get(name)?.stop.abort();
+    for (const name of names) {
+      this.workers.get(name)?.stop.abort();
+      this.parked.get(name)?.abort();
+      this.parked.delete(name);
+    }
     this.refresh();
   }
   private refresh() {
@@ -215,6 +225,11 @@ export class Swarm {
       const s = this.board.snapshot();
       for (const [name, worker] of this.workers)
         if (s.completed || member(s, name).status === "killed") worker.stop.abort();
+      for (const [name, stop] of this.parked)
+        if (member(s, name).status === "killed") {
+          stop.abort();
+          this.parked.delete(name);
+        }
       if (this.listeners.size) this.refresh();
       if (s.posts.length !== this.latest) {
         this.latest = s.posts.length;
@@ -368,6 +383,7 @@ export class Swarm {
     if (!host || this.workers.has(name) || this.lifetime.signal.aborted) return;
     const stop = new AbortController();
     const signal = AbortSignal.any([stop.signal, this.lifetime.signal]);
+    let parked = false;
     const done = Promise.resolve()
       .then(async () => {
         signal.throwIfAborted();
@@ -388,7 +404,7 @@ export class Swarm {
           directory: join(this.pointer.node, "swarm", this.pointer.id, "sessions"),
           file: m.file,
           fork: m.file ? undefined : m.fork,
-          instructions: `You are @${name}. Your manager is @${manager}. Assignment: ${m.brief}. Writable files: ${JSON.stringify(m.files ?? [])}. An empty list means read-only. Ask your coordinator to run any shell checks. Work only on your slice. No other conversation is visible unless forked. Use the board, not external agent tools. Ask peers by @name, cite prior posts by #seq. Never put secrets on the board. Post a final @${manager} [done] with evidence, or @${manager} [blocked] with a specific reason. End by parking on the last sequence read. If you have completed the assignment you can instead return a final text report.`,
+          instructions: `You are @${name}. Your manager is @${manager}. Assignment: ${m.brief}. Writable files: ${JSON.stringify(m.files ?? [])}. An empty list means read-only. Ask your coordinator to run any shell checks. Work only on your slice. No other conversation is visible unless forked. Use the board, not external agent tools. Ask peers by @name, cite prior posts by #seq. Never put secrets on the board. Post a final @${manager} [done] with evidence, or @${manager} [blocked] with a specific reason. End by parking with swarm_wait; it defaults to your last read sequence. If you have completed the assignment you can instead return a final text report.`,
         });
         if (!m.file) worker.session.appendCustomEntry("hive-worker-start", worker.id);
         const file = worker.session.getSessionFile();
@@ -396,6 +412,7 @@ export class Swarm {
           live(s, name).file = file;
         });
         const sent = new Set<string>();
+        let reported = false;
         const actions: Action[] = definitions.map((d) => ({
           ...d,
           run: async (args, abort) => {
@@ -416,6 +433,7 @@ export class Swarm {
                     .trim()
                     .replace(/^\[done\]\s*/i, ""),
                 );
+                if (/^\[(done|blocked)\]/i.test(text.slice(manager.length + 1).trim())) reported = true;
               }
             }
             return value;
@@ -430,11 +448,12 @@ export class Swarm {
         );
         const report = await worker.ask(input, [...tools, ...actions], signal);
         signal.throwIfAborted();
+        parked = !report;
         this.board.change((s) => {
           const self = live(s, name);
           self.file = worker.session.getSessionFile();
           delete self.inFlight;
-          if (!s.completed && report && !sent.has(report.trim())) {
+          if (!s.completed && report && !reported && !sent.has(report.trim())) {
             const owner = reportTo(s, self).name;
             post(s, self, address(report) === owner ? report : `@${owner} ${report}`);
           }
@@ -453,6 +472,7 @@ export class Swarm {
       })
       .finally(() => {
         this.workers.delete(name);
+        if (parked && !signal.aborted) this.parked.set(name, stop);
         if (!this.lifetime.signal.aborted) {
           this.board.change((s) => {
             const self = member(s, name);
