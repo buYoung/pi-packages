@@ -103,8 +103,9 @@ async function next(
       {
         signal,
         sessionId: id,
-        // Claude Bridge reserves "none" for isolated, tool-free summaries.
-        cacheRetention: model.provider === "claude-bridge" && tools.length > 0 ? undefined : "none",
+        // Claude Bridge reserves "none" for isolated, tool-free summaries. Other providers keep their
+        // default prompt caching so a worker's later calls reuse its earlier context.
+        cacheRetention: model.provider === "claude-bridge" && tools.length === 0 ? "none" : undefined,
         reasoning: level === "off" ? undefined : level,
       },
     )
