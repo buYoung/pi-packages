@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### 새로워진 것
+
+- Pi의 대화형 화면에서 “swarm을 사용해서 …”처럼 메시지에 Boost나 Swarm을 언급하면 주 모델이 직접 시작할 수 있습니다.
+- Boost·Swarm·Teamwork 작업자가 같은 저장소의 기존 git worktree에서 일할 수 있습니다.
+
 ## [0.3.0] - 2026-12-14
 
 ### 새로워진 것

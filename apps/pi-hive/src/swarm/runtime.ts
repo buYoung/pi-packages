@@ -7,7 +7,7 @@ import { builtin, type Mask, maskedError } from "../runtime/masking.ts";
 import { type Action, modelKey, modelOf, usageFor, Worker } from "../runtime/model.ts";
 import { hostTools } from "../runtime/tools.ts";
 import { bounded, stateRoot, string } from "../runtime/values.ts";
-import { workspace } from "../runtime/workspace.ts";
+import { linkedWorktree, workspace } from "../runtime/workspace.ts";
 import {
   address,
   Board,
@@ -470,6 +470,10 @@ export class Swarm {
     const brief = string(args.brief, "brief");
     if (args.files !== undefined && actor !== "coordinator")
       throw new Error("Only the coordinator may grant file access.");
+    if (args.worktree !== undefined && actor !== "coordinator")
+      throw new Error("Only the coordinator may choose a worktree.");
+    if (args.worktree !== undefined && args.workspace !== undefined && args.workspace !== "inherit")
+      throw new Error("Use either worktree or workspace.");
     const tasks = (args.tasks ?? []) as string[];
     const n = Number(args.n ?? (tasks.length || 1));
     if (!Number.isSafeInteger(n) || n < 1 || n > 16 || (tasks.length && tasks.length !== n))
@@ -480,7 +484,7 @@ export class Swarm {
     const choice = preferences(ctx).resolve(`swarm.${role}`);
     const requested = args.model === undefined ? undefined : string(args.model, "model");
     const model = modelKey(requested ? modelOf(ctx, requested) : (choice?.model ?? modelOf(ctx, owner.model)));
-    const base = owner.cwd;
+    const base = args.worktree === undefined ? owner.cwd : await linkedWorktree(ctx, args.worktree, signal);
     const launch = Array.from({ length: n }, (_, i) => ({
       name: n > 1 || tasks.length ? `${name}-${i + 1}` : name,
       brief: tasks.length ? `${brief}\nAssigned slice: ${string(tasks[i], "task")}` : brief,

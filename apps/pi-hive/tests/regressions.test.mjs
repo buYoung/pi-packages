@@ -666,3 +666,68 @@ test("A coordinator's done post parks workers; only an explicit kill terminates 
   assert.equal(worker.status, "killed");
   assert.equal(coordinator.status, "waiting");
 });
+
+test("swarm_start lets the turn end normally so Claude Bridge does not resume a query without the board tools", async (t) => {
+  const { host } = fixture(isolatedProject(t));
+  host.mode = "tui";
+  const tools = new Map();
+  const hooks = new Map();
+  let active = [];
+  register({
+    events: createEventBus(),
+    on: (name, handler) => hooks.set(name, handler),
+    registerTool: (tool) => tools.set(tool.name, tool),
+    registerCommand() {},
+    registerShortcut() {},
+    getActiveTools: () => active,
+    setActiveTools: (names) => {
+      active = names;
+    },
+    getAllTools: () => [...tools.values()].map(({ name }) => ({ name })),
+  });
+  try {
+    await hooks.get("session_start")({}, host);
+    await hooks.get("before_agent_start")({ messageType: "user", prompt: "use swarm to check" }, host);
+    host.sessionManager.appendMessage({ role: "user", content: "use swarm to check", timestamp: Date.now() });
+    const result = await tools.get("swarm_start").execute("id", { task: "Check" }, undefined, undefined, host);
+    assert.equal(result.terminate, undefined);
+  } finally {
+    await hooks.get("session_shutdown")();
+  }
+});
+
+test("A queued swarm start whose run never begins does not block commands", async (t) => {
+  const { host } = fixture(isolatedProject(t));
+  host.mode = "tui";
+  host.hasUI = false;
+  const tools = new Map();
+  const hooks = new Map();
+  const commands = new Map();
+  const sent = [];
+  let active = [];
+  register({
+    events: createEventBus(),
+    on: (name, handler) => hooks.set(name, handler),
+    registerTool: (tool) => tools.set(tool.name, tool),
+    registerCommand: (name, command) => commands.set(name, command.handler),
+    registerShortcut() {},
+    getActiveTools: () => active,
+    setActiveTools: (names) => {
+      active = names;
+    },
+    getAllTools: () => [...tools.values()].map(({ name }) => ({ name })),
+    sendMessage: (message) => sent.push(message.customType),
+  });
+  try {
+    await hooks.get("session_start")({}, host);
+    await hooks.get("before_agent_start")({ messageType: "user", prompt: "use swarm to check" }, host);
+    host.sessionManager.appendMessage({ role: "user", content: "use swarm to check", timestamp: Date.now() });
+    await tools.get("swarm_start").execute("id", { task: "Check" }, undefined, undefined, host);
+    await hooks.get("agent_settled")({ aborted: false }, host);
+    // Pi never starts the queued run, so before_agent_start does not fire.
+    await commands.get("boost")("Check README", host);
+    assert.deepEqual(sent, ["hive-swarm-request", "hive-boost-request"]);
+  } finally {
+    await hooks.get("session_shutdown")();
+  }
+});
