@@ -225,15 +225,27 @@ export function post(s: State, actor: Member, body: string, channel = actor.chan
   return { seq, warnings };
 }
 
+function mentionsDirectly(s: State, p: Post, target: Member) {
+  if (!p.mentions.includes(target.name)) return false;
+  const plain = p.text.replace(/```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]*`/g, "");
+  for (const match of plain.matchAll(/(?<![\p{L}\p{N}_@])@/gu)) {
+    const name = address(plain.slice(match.index));
+    if (!name || name === "all" || name.startsWith("#")) continue;
+    if (group(s, name).includes(target)) return true;
+  }
+  return false;
+}
+
 export function pending(s: State, m: Member, after = 0) {
-  return firstAfter(
-    s.posts,
-    Math.max(m.waitSince, m.nudged, m.lastRead, after),
-    (p) =>
-      p.agent !== m.name &&
-      !m.seen.includes(p.seq) &&
-      (p.mentions.includes(m.name) || (!m.mentionsOnly && p.visible.includes(m.name))),
-  );
+  const recovery = !!m.error && m.name !== "coordinator";
+  const manager = recovery && m.owner ? reportTo(s, m).name : undefined;
+  return firstAfter(s.posts, Math.max(m.waitSince, m.nudged, m.lastRead, after), (p) => {
+    if (p.agent === m.name || m.seen.includes(p.seq)) return false;
+    // A failed worker waits for a direct recovery mention from its manager or coordinator
+    // instead of spinning on broadcasts, peer traffic, or other workers' [blocked] posts.
+    if (recovery) return (p.agent === "coordinator" || p.agent === manager) && mentionsDirectly(s, p, m);
+    return p.mentions.includes(m.name) || (!m.mentionsOnly && p.visible.includes(m.name));
+  });
 }
 
 // A later page must not skip an earlier unread mention. Remember holes until they close.
@@ -336,7 +348,7 @@ export function readBoard(s: State, actor: Member, input: Record<string, unknown
 }
 
 export function park(s: State, m: Member, input: Record<string, unknown>) {
-  const since = input.since === undefined ? m.lastRead : Number(input.since);
+  const since = input.since === undefined ? Math.max(m.lastRead, m.waitSince) : Number(input.since);
   if (!Number.isSafeInteger(since) || since < 0 || since > s.posts.length) throw new Error("Invalid board sequence.");
   m.mentionsOnly = input.mentions_only !== false;
   const missed = firstAfter(s.posts, m.lastRead, (p) => p.mentions.includes(m.name) && !m.seen.includes(p.seq), since);
