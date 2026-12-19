@@ -706,6 +706,117 @@ test("A misspelled follow-up cannot start a replacement swarm or reopen a finish
   }
 });
 
+// A local swarm whose worker gives the faux replies in order. Records each model request.
+function localSwarm(t, replies) {
+  const { host, model } = fixture(isolatedProject(t));
+  const requests = [];
+  model.setResponses(
+    replies.map((reply) => (context, options) => {
+      requests.push({ messages: context.messages, signal: options.signal });
+      return reply;
+    }),
+  );
+  const session = new Swarm({ sendMessage() {}, appendUsage() {}, getSettings: () => ({}) }, newSwarm(host, "local"));
+  session.started();
+  const call = (tool, args) => session.execute("coordinator", tool, args, host, new AbortController().signal);
+  const add = () => call("swarm_run", { action: "add", name: "worker", brief: "Check" });
+  // Resolves once the worker has sent `count` model requests and waits again.
+  const idle = (count) =>
+    new Promise((resolve) => {
+      const unwatch = session.watch(() => {
+        const worker = session.board.snapshot().members[1];
+        if (requests.length >= count && worker?.status === "waiting") {
+          unwatch();
+          resolve(worker);
+        }
+      });
+    });
+  return { session, requests, call, add, idle };
+}
+
+const toolUse = (name, args) => fauxAssistantMessage([fauxToolCall(name, args)], { stopReason: "toolUse" });
+
+test("A worker parks without a sequence at its last read post", async (t) => {
+  const { session, requests, add, idle } = localSwarm(t, [toolUse("swarm_wait", {}), fauxAssistantMessage("Fallback")]);
+  try {
+    const parked = idle(1);
+    await add();
+    const worker = await parked;
+    assert.equal(requests.length, 1);
+    assert.equal(worker.waitSince, worker.lastRead);
+    assert.deepEqual(
+      session.board.read().posts.filter((p) => p.agent === "worker"),
+      [],
+    );
+  } finally {
+    await session.close();
+  }
+});
+
+test("A mentions-only worker wakes with posts addressed to it, not its own or unrelated posts", async (t) => {
+  const { session, requests, call, add, idle } = localSwarm(t, [
+    toolUse("swarm_wait", { since: 1 }),
+    fauxAssistantMessage("Checked"),
+  ]);
+  try {
+    const parked = idle(1);
+    await add();
+    await parked;
+    const woke = idle(2);
+    session.board.change((s) => {
+      const [coordinator, worker] = s.members;
+      post(s, coordinator, "@worker check the ledger");
+      post(s, coordinator, "Unrelated status for the user");
+      post(s, worker, "Own progress note");
+    });
+    await call("swarm_run", { action: "status" });
+    await woke;
+    const mail = requests[1].messages.findLast((m) => m.role === "user").content;
+    const page = JSON.parse(mail.slice(mail.indexOf("{")));
+    assert.deepEqual(
+      page.messages.map((p) => p.text),
+      ["@worker check the ledger"],
+    );
+    // The cursor still moves past the posts left out of the mail.
+    assert.equal(page.last_read_seq, 4);
+  } finally {
+    await session.close();
+  }
+});
+
+test("Killing a parked worker ends its model request", async (t) => {
+  const { session, requests, call, add, idle } = localSwarm(t, [toolUse("swarm_wait", { since: 1 })]);
+  try {
+    const parked = idle(1);
+    await add();
+    await parked;
+    assert.equal(requests[0].signal.aborted, false);
+    await call("swarm_run", { action: "kill", name: "worker" });
+    assert.equal(requests[0].signal.aborted, true);
+  } finally {
+    await session.close();
+  }
+});
+
+test("A worker that posted [done] to its manager sends no second report", async (t) => {
+  const { session, add, idle } = localSwarm(t, [
+    toolUse("post_message", { text: "@coordinator [done] Checked 43" }),
+    fauxAssistantMessage("RESULT: 43"),
+  ]);
+  try {
+    const finished = idle(2);
+    await add();
+    await finished;
+    const results = session.board
+      .read()
+      .posts.filter((p) => p.agent === "worker")
+      .map((p) => p.text);
+    assert.deepEqual(results, ["@coordinator [done] Checked 43"]);
+  } finally {
+    await session.close();
+  }
+});
+
 test("A coordinator's done post parks workers; only an explicit kill terminates them", () => {
   const { state, coordinator, worker } = board(".");
   worker.status = "working";
