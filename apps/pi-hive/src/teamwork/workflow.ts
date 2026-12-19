@@ -100,7 +100,7 @@ async function specialist(
   host: ExtensionToolContext,
   signal: AbortSignal,
 ) {
-  const cwd = host.cwd;
+  const cwd = team.cwd;
   const lead = team.child(undefined, routes[route]);
   let brief = task;
   let check: Member | undefined;
@@ -269,11 +269,12 @@ export async function teamwork(
   mask?: Mask,
   modelLevels?: ModelLevels,
   registry?: ToolRegistry,
+  cwd?: string,
 ) {
   const { skip, task: original, unknown } = parameters(input);
   if (!original.trim()) throw new Error("A task is required.");
   if (unknown.length) progress(`Ignored parameters: ${unknown.join(", ")}`);
-  const team = new Team(host, dir, signal, progress, record, mask, modelLevels, registry);
+  const team = new Team(host, dir, signal, progress, record, mask, modelLevels, registry, cwd);
   const request = team.protect(original);
   const task = skip ? request : await interview(team, host, request, dir, signal);
   if (!task) return "Interview cancelled; no work dispatched.";
@@ -295,7 +296,7 @@ export async function teamwork(
   try {
     const result =
       route === "general"
-        ? await engineering(team, team.child(undefined, routes.general), task, dir, host.cwd, signal)
+        ? await engineering(team, team.child(undefined, routes.general), task, dir, team.cwd, signal)
         : await specialist(team, route, task, dir, host, signal);
     team.ensureTrusted();
     atomicWrite(join(dir, "handoff.md"), result);

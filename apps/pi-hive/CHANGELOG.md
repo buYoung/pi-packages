@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### New
+
+- In Pi's interactive UI, the main model can start Boost or Swarm when your latest message names it, such as “use swarm to …”.
+- Boost, Swarm and Teamwork workers can work in an existing Git worktree of the same repository.
+
 ## [0.3.0] - 2026-12-14
 
 ### New
