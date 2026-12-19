@@ -1,5 +1,5 @@
 import { Effect } from "effect";
-import { assertCanInfer } from "../../core/auth/access.ts";
+import { assertCanInfer, assertCanUseCli } from "../../core/auth/access.ts";
 import type { DevinFailure } from "../../core/errors.ts";
 import { failWith } from "../../core/validation.ts";
 import { positiveInteger } from "../options.ts";
@@ -13,12 +13,13 @@ export function checkCommand(run: CommandRun, command: "tool-roundtrip" | "verif
     const status = yield* client.status({ expectedUserId: values["expect-user-id"] });
     run.report.status = status;
     yield* output.emit("status", status);
-    yield* assertCanInfer(status);
+    yield* assertCanUseCli(status);
     const models = yield* client.models;
     const selected = yield* selectModel(models, run.progress.modelId, true);
+    yield* assertCanInfer(status, selected);
     run.report.catalogCount = models.length;
     run.report.selectedModel = selected;
-    yield* output.emit("selected_model", { ...selected, note: "costTier/creditMultiplier are advisory values; free use and USD cost are not guaranteed." });
+    yield* output.emit("selected_model", { ...selected, note: "costTier decides only zero-quota admission; free use, creditMultiplier and USD cost are not guaranteed." });
     const common = {
       model: run.progress.modelId,
       beforeCall: (stage: string) => Effect.sync(() => { run.progress.stage = stage; }),

@@ -16,6 +16,9 @@ export interface FusionChoices {
   sidekicks: { id: string; name: string; groupName: string; level: EffectiveThinkingLevel; recommended?: true }[];
 }
 
+/** Cost state of the exact variant a public model ID and thinking level select. `unknown` is never treated as free. */
+export type CatalogCostState = "free" | "paid" | "unknown";
+
 export interface DevinModel extends Model<DevinAPI> {
   devin: {
     version: number; scope: string; costsUnknown: true; configs: JsonObject[]; unavailable?: JsonObject[];
@@ -48,6 +51,12 @@ export interface ModelCatalogShape {
   readonly resolve: (modelID: string, level: EffectiveThinkingLevel, credential: Credential) => Effect.Effect<BackendModelSelection, DevinError>;
   /** Resolves a catalog UID chosen by a payload hook at that variant's thinking level, including UIDs hidden from the list. */
   readonly resolveUID: (uid: string, credential: Credential) => Effect.Effect<BackendModelSelection, DevinError>;
+  /**
+   * Cost state of the exact variant that the public model ID and level select in the catalog accepted for the current
+   * account and endpoint. Local and synchronous: it never waits for a refresh or makes a request. Without a trusted match
+   * the result is `unknown`.
+   */
+  readonly selectionCost: (modelID: string, level: EffectiveThinkingLevel) => Effect.Effect<CatalogCostState>;
   readonly unsupported: Effect.Effect<readonly { uid: string; reason: string }[]>;
   /** Thinking level of a usable exact UID in the current catalog, including hidden ones. */
   readonly exactLevel: (uid: string) => Effect.Effect<EffectiveThinkingLevel | undefined>;

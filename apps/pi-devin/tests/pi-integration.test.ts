@@ -13,7 +13,7 @@ import { FusionPicker } from "../src/pi/adapters/pi/ui/fusion-picker.ts";
 import { USAGE_STATUS_KEY } from "../src/pi/adapters/pi/usage-status.ts";
 import { fileDisplaySettings, fileFusionSettings, fileUsageStore } from "../src/pi/adapters/storage/files.ts";
 import { accountUsagePath, devinSettingsPath, fusionSettingsPath } from "../src/pi/adapters/storage/settings-files.ts";
-import { DEFAULT_PREFERENCES, memoryDisplaySettings, memoryFusionSettings } from "../src/pi/features/settings/service.ts";
+import { DEFAULT_PREFERENCES, memoryDisplaySettings, memoryFusionSettings, memoryUsageStore } from "../src/pi/features/settings/service.ts";
 import { formatTokens, progressBar, relativeTime, remainingTone, sessionUsage, usageReport, usageStatusText } from "../src/pi/features/usage/report.ts";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { FUSION_MODEL_ID } from "../src/pi/features/catalog/constants.ts";
@@ -30,7 +30,7 @@ import { CHAT_METHOD } from "../src/core/protocol/protobuf.ts";
 import type { JsonObject } from "../src/core/types.ts";
 import { failWith } from "../src/core/validation.ts";
 import { errorStreamResponse, finalFrames, MODELS_METHOD, runSync, streamResponse } from "./helpers.ts";
-import { providerCredential, providerFixture, type CapturedProviderRequest } from "./provider-fixture.ts";
+import { providerCatalog, providerCredential, providerFixture, providerHostCredential, type CapturedProviderRequest } from "./provider-fixture.ts";
 
 const usageFrame = { usage: { inputTokens: 3, outputTokens: 2 } };
 const callFrames = (id: string, name: string, args: JsonObject) => [
@@ -160,6 +160,7 @@ test("public loader → OAuth → model/thinking → tool results, host retry an
     compaction: { enabled: false }, retry: { enabled: true, maxRetries: 1, baseDelayMs: 1, maxAgentDelayMs: 1 },
   });
   const events: string[] = [], errors: string[] = [];
+  const thinkingContexts: (string | undefined)[] = [];
   let provider!: DevinProvider, extension!: ReturnType<typeof registerTestExtension>, ready!: () => void;
   const restored = new Promise<void>((resolve) => { ready = resolve; });
   const loader = new DefaultResourceLoader({ cwd: directory, agentDir: join(directory, "agent"), settingsManager: settings,
@@ -172,6 +173,7 @@ test("public loader → OAuth → model/thinking → tool results, host retry an
       pi.on("agent_start", () => { events.push("start"); });
       pi.on("agent_end", () => { events.push("end"); });
       pi.on("agent_settled", () => { events.push("settled"); });
+      pi.on("thinking_level_select", (_event, context) => { thinkingContexts.push(context.thinkingLevel); });
     }],
   });
   await loader.reload(); expect(loader.getExtensions().errors).toStrictEqual([]);
@@ -194,6 +196,9 @@ test("public loader → OAuth → model/thinking → tool results, host retry an
     expect(refresh.aborted).toBe(false); expect(refresh.errors.size).toBe(0);
     const model = runtime.getModels("devin").find((model) => model.id === "swe-2")!;
     await session.setModel(model); session.setThinkingLevel("high");
+    await waitUntil(() => thinkingContexts.at(-1) === "high", "thinking level event reaches extensions");
+    // Pi event contexts expose the effective thinking level the status line uses.
+    expect(thinkingContexts.at(-1)).toBe("high");
     await session.prompt("Add one and two.");
     expect(errors).toStrictEqual([]);
     expect(toolExecutions).toBe(1); expect(fixture.chatCalls()).toBe(3);
@@ -546,6 +551,10 @@ test("usage: the status line and details come only from the last account status 
     expect(usageStatusText(account, usage)).toBe("devin day ▕██████████▏100% week ▕██████████▏100% · ↑3 ↓2");
     expect(usageStatusText(account, usage, (tone, text) => `[${tone}]${text}`)).toBe("devin [success]day ▕██████████▏100% [success]week ▕██████████▏100% · ↑3 ↓2");
     expect(usageStatusText(undefined, usage)).toBe("devin · ↑3 ↓2");
+    // A confirmed free variant replaces the account bars with the tier label; paid and unknown costs keep the existing format.
+    expect(usageStatusText(account, usage, undefined, "free")).toBe("devin · Free tier · ↑3 ↓2");
+    expect(usageStatusText(account, usage, undefined, "paid")).toBe("devin day ▕██████████▏100% week ▕██████████▏100% · ↑3 ↓2");
+    expect(usageStatusText(account, usage, undefined, "unknown")).toBe("devin day ▕██████████▏100% week ▕██████████▏100% · ↑3 ↓2");
     expect([progressBar(98), progressBar(0), progressBar(150), progressBar(12.5)]).toStrictEqual(["▕█████████░▏", "▕░░░░░░░░░░▏", "▕██████████▏", "▕█░░░░░░░░░▏"]);
     expect([remainingTone(20), remainingTone(40), remainingTone(41)]).toStrictEqual(["error", "warning", "success"]);
     const report = usageReport(account, usage, account.fetchedAtMs + 5 * 60_000).map((line) => line.text);
@@ -608,6 +617,67 @@ test("usage: the status line follows the selected model and shows only for Devin
     await commands.get(DEVIN_COMMAND_NAME)!.handler("", { mode: "rpc", model: { provider: "anthropic", id: "selected" }, sessionManager: { getBranch: () => [] },
       ui: { notify: (message: string) => { notice = message; } } } as never);
     expect(notice.split("\n")[0]).toBe("Account quota · not received yet");
+  } finally { extension.shutdown(); }
+});
+
+test("usage: a confirmed free variant hides quota bars, while thinking changes and Fusion do not", async () => {
+  const catalog = structuredClone(providerCatalog);
+  for (const config of catalog.clientModelConfigs as JsonObject[]) {
+    if (config.modelUid === "swe-2-medium") config.modelCostTier = "MODEL_COST_TIER_FREE";
+    if (config.modelUid === "swe-2-high") config.modelCostTier = "MODEL_COST_TIER_HIGH";
+  }
+  const fixture = await providerFixture({ catalog });
+  fixture.shutdown();
+  const handlers = new Map<string, (event: unknown, context: unknown) => unknown>();
+  const pi = { registerProvider: () => {}, registerTool: () => {}, getActiveTools: () => [], setActiveTools: () => {},
+    on: (name: string, handler: (event: unknown, context: unknown) => unknown) => { handlers.set(name, handler); return () => {}; },
+    registerCommand: () => {} };
+  const usageStore = memoryUsageStore();
+  const extension = registerTestExtension(pi as never, { ...fixture.dependencies, accountUsage: usageStore,
+    devinSettings: memoryDisplaySettings({ showUsageStatus: true }) });
+  const statuses: (string | undefined)[] = [];
+  const refresh = (credential: unknown) => extension.provider.refreshModels({ credential: credential as never, allowNetwork: credential !== undefined, force: true,
+    signal: new AbortController().signal, publish: async (value) => { value.update?.(); return true; } });
+  try {
+    // A catalog refresh redraws a bound session: the label does not wait for inference or another model selection.
+    const earlyModel = { provider: "devin", api: "devin-connect", id: "swe-2" } as DevinModel;
+    runSync(extension.usageStatus.bind({ mode: "tui", model: earlyModel, thinkingLevel: "medium",
+      sessionManager: { getBranch: () => [] }, ui: { theme: plainTheme, setStatus: (key: string, text: string | undefined) => {
+        if (key === USAGE_STATUS_KEY) statuses.push(text);
+      } } } as never));
+    await refresh(providerHostCredential);
+    expect(statuses.at(-1)).toBe("devin · Free tier · ↑0 ↓0");
+    const model = extension.models().find((entry) => entry.id === "swe-2")!;
+    const fusion = extension.models().find((entry) => entry.id === FUSION_MODEL_ID)!;
+    runSync(usageStore.write(model.devin.scope, { billingStrategy: "BILLING_STRATEGY_QUOTA", dailyRemainingPercent: 73, weeklyRemainingPercent: 91, fetchedAtMs: 1 }));
+    const context = (selected: DevinModel, thinkingLevel: "off" | "medium" | "high") => ({ mode: "tui", model: selected, thinkingLevel,
+      sessionManager: { getBranch: () => [] }, ui: { theme: plainTheme, setStatus: (key: string, text: string | undefined) => {
+        if (key === USAGE_STATUS_KEY) statuses.push(text);
+      } } });
+    const select = (selected: DevinModel, thinkingLevel: "medium" | "high") => handlers.get("model_select")!({ type: "model_select", model: selected }, context(selected, thinkingLevel));
+    const thinking = (selected: DevinModel, thinkingLevel: "off" | "medium" | "high") => handlers.get("thinking_level_select")!({ type: "thinking_level_select", level: thinkingLevel }, context(selected, thinkingLevel));
+
+    select(model, "medium");
+    expect(statuses.at(-1)).toBe("devin · Free tier · ↑0 ↓0");
+    thinking(model, "high");
+    expect(statuses.at(-1)).toBe("devin day ▕███████░░░▏73% week ▕█████████░▏91% · ↑0 ↓0");
+    thinking(model, "medium");
+    expect(statuses.at(-1)).toBe("devin · Free tier · ↑0 ↓0");
+    // A stale "off" reaches inference as no reasoning option and resolves to the clamped level, so the label must too.
+    thinking(model, "off");
+    expect(statuses.at(-1)).toBe("devin · Free tier · ↑0 ↓0");
+    // A Pi virtual model may reuse the provider and a catalog ID but routes elsewhere, so it never gets the label.
+    const virtual = { provider: "devin", api: "pi-virtual", id: "swe-2-medium" } as unknown as DevinModel;
+    select(virtual, "medium");
+    expect(statuses.at(-1)).toBe("devin day ▕███████░░░▏73% week ▕█████████░▏91% · ↑0 ↓0");
+    // Fusion never gets one overall label: its lead and sidekick can resolve to different variants.
+    select(fusion, "medium");
+    expect(statuses.at(-1)).toBe("devin day ▕███████░░░▏73% week ▕█████████░▏91% · ↑0 ↓0");
+    // Logout clears the accepted catalog; the same stale model then falls back to the ordinary token-only line.
+    await refresh(undefined);
+    thinking(model, "medium");
+    expect(statuses.at(-1)).toBe("devin · ↑0 ↓0");
+    expect(fixture.requests.filter((entry) => entry.method === CHAT_METHOD)).toStrictEqual([]);
   } finally { extension.shutdown(); }
 });
 

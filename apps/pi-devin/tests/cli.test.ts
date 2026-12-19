@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "vitest";
 import { Effect } from "effect";
+import { ASSIGN_MODEL_METHOD } from "../src/core/protocol/connect-client.ts";
 import { CHAT_METHOD, unaryCodecs } from "../src/core/protocol/protobuf.ts";
 import type { JsonObject } from "../src/core/types.ts";
 import { object as objectEffect } from "../src/core/validation.ts";
@@ -168,6 +169,111 @@ test("CLI auth/permission/429 classification, initialization and analytics event
     expect(bounded.stdout).toMatch(/inference request limit/);
     expect(paths.filter(path => path === CHAT_METHOD).length).toBe(1);
     expect(await readFile(file, "utf8")).toBe(original);
+    expect(serverErrors).toStrictEqual([]);
+  } finally {
+    server.closeAllConnections(); await new Promise<void>((resolve) => server.close(() => resolve()));
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("tool-roundtrip and verify-live stop after the account status when CLI use is not confirmed", { timeout: 30_000 }, async () => {
+  const directory = await mkdtemp(join(tmpdir(), "devin-cli-denied-offline-"));
+  const paths: string[] = [];
+  const serverErrors: string[] = [];
+  let base = "";
+  const server = createServer(async (req, res) => {
+    try {
+      const method = new URL(req.url!, base).pathname.slice(1); paths.push(method);
+      for await (const _ of req) {}
+      let response: JsonObject = {};
+      if (method === STATUS_METHOD) {
+        response = statusResponse(base);
+        const info = object(object(object(response.userStatus, "user").planStatus, "plan").planInfo, "info");
+        object(info.devinInfo, "devin").canUseCli = false;
+      }
+      if (method === MODELS_METHOD) response = modelResponse();
+      res.writeHead(200, { "content-type": "application/proto" }).end(encodeUnary(method, response));
+    } catch (error) { serverErrors.push(String(error)); res.writeHead(500).end(); }
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const address = server.address(); if (!address || typeof address === "string") throw new Error("unreachable");
+    base = `http://127.0.0.1:${address.port}`;
+    await runEffect(stateFiles(join(directory, "credentials.json")).saveCredential({ ...credential, apiServerURL: base }));
+    for (const command of ["tool-roundtrip", "verify-live"]) {
+      paths.length = 0;
+      const result = await run(directory, [command, "--allow-model-calls", "--json", "--timeout-ms", "5000", "--output", join(directory, `${command}.json`)]);
+      expect(result.code, result.stdout + result.stderr).toBe(1);
+      expect(result.stdout).toMatch(/may use the CLI/);
+      expect(paths).toStrictEqual([STATUS_METHOD]);
+    }
+    expect(serverErrors).toStrictEqual([]);
+  } finally {
+    server.closeAllConnections(); await new Promise<void>((resolve) => server.close(() => resolve()));
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("CLI at zero quota sends only a variant the catalog marks as free tier", { timeout: 60_000 }, async () => {
+  const directory = await mkdtemp(join(tmpdir(), "devin-cli-quota-offline-"));
+  const chats: JsonObject[] = [];
+  const serverErrors: string[] = [];
+  let assignments = 0;
+  let base = "";
+  const server = createServer(async (req, res) => {
+    try {
+      const path = new URL(req.url!, base).pathname;
+      if (path.startsWith("/v3/")) { res.writeHead(200, { "content-type": "application/json" }).end("{}"); return; }
+      const parts: Buffer[] = []; for await (const part of req) parts.push(Buffer.from(part));
+      const method = path.slice(1);
+      if (method === CHAT_METHOD) {
+        chats.push(requestBody(method, { body: new Uint8Array(Buffer.concat(parts)) }));
+        res.writeHead(200, { "content-type": "application/connect+proto" });
+        res.end(Buffer.concat([...finalFrames().map((frame) => frameBytes(encodeResponse(frame))), frameBytes(Buffer.from("{}"), 2)]));
+        return;
+      }
+      let response: JsonObject = {};
+      if (method === STATUS_METHOD) {
+        response = statusResponse(base);
+        object(object(response.userStatus, "user").planStatus, "plan").weeklyQuotaRemainingPercent = 0;
+      }
+      if (method === MODELS_METHOD) {
+        response = modelResponse();
+        const configs = response.clientModelConfigs as JsonObject[];
+        configs[0].modelCostTier = "MODEL_COST_TIER_FREE";
+        const variant = (uid: string, costTier: string, isRouter: boolean) => {
+          const config = structuredClone(configs[0]); config.modelUid = uid; config.label = uid; config.modelCostTier = costTier;
+          const info = object(config.modelInfo, "modelInfo"); info.modelUid = uid; info.isModelRouter = isRouter;
+          return config;
+        };
+        // A free router that assigns a paid variant.
+        configs.push(variant("swe-2-high", "MODEL_COST_TIER_HIGH", false), variant("adaptive", "MODEL_COST_TIER_FREE", true));
+      }
+      if (method === ASSIGN_MODEL_METHOD) {
+        assignments++;
+        response = { assignment: { modelUid: "swe-2-high", assignmentJwt: "mock-assignment-jwt" } };
+      }
+      res.writeHead(200, { "content-type": "application/proto" }).end(encodeUnary(method, response));
+    } catch (error) { serverErrors.push(String(error)); res.writeHead(500).end(); }
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const address = server.address(); if (!address || typeof address === "string") throw new Error("unreachable");
+    base = `http://127.0.0.1:${address.port}`;
+    await runEffect(stateFiles(join(directory, "credentials.json")).saveCredential({ ...credential, apiServerURL: base }));
+    const chat = ["chat", "--allow-model-calls", "--no-analytics", "--json", "--prompt", "offline request"];
+    for (const args of [[...chat, "--no-title", "--model", "swe-2-high"], [...chat, "--model", "adaptive"], ["tool-roundtrip", "--allow-model-calls", "--json", "--model", "swe-2-high"]]) {
+      const refused = await run(directory, args);
+      expect(refused.code, refused.stdout + refused.stderr).toBe(1);
+      expect(refused.stdout).toMatch(/reported quota is 0/);
+    }
+    // The free router itself is admitted and assigns; its paid assignment is refused before any chat request.
+    expect(assignments).toBe(2);
+    expect(chats).toStrictEqual([]);
+    // The optional title request uses a model the catalog does not mark free, so only the selected variant is sent.
+    const free = await run(directory, [...chat, "--model", "swe-2-medium"]);
+    expect(free.code, free.stdout + free.stderr).toBe(0);
+    expect(chats.map((request) => request.chatModelUid)).toStrictEqual(["swe-2-medium"]);
     expect(serverErrors).toStrictEqual([]);
   } finally {
     server.closeAllConnections(); await new Promise<void>((resolve) => server.close(() => resolve()));

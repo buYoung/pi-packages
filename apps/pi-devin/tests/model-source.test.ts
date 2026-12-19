@@ -86,6 +86,36 @@ test("factory/getModels needs no auth or network, and the real catalog RPC consu
   expect(() => runSync(source.resolve("not-a-model", "medium", scoped))).toThrow(/unavailable/);
 });
 
+test("selectionCost resolves the exact variant locally and only from the accepted catalog", async () => {
+  const costed = structuredClone(raw);
+  for (const config of costed.clientModelConfigs as JsonObject[]) {
+    if (config.modelUid === "swe-2-medium") config.modelCostTier = "MODEL_COST_TIER_FREE";
+    if (config.modelUid === "swe-2-high") config.modelCostTier = "MODEL_COST_TIER_HIGH";
+  }
+  let loads = 0;
+  const source = createSource({ credentialFromHost, fetchCatalog: () => Effect.suspend(() => { loads++; return parseModelCatalog(costed); }) });
+  // Before the first accepted catalog the query is unknown immediately; it does not wait for a refresh.
+  expect(runSync(source.selectionCost("swe-2", "medium"))).toBe("unknown");
+  const p = publications();
+  await refresh(source, p.context());
+  expect(loads).toBe(1);
+  expect(runSync(source.selectionCost("swe-2", "medium"))).toBe("free");
+  expect(runSync(source.selectionCost("swe-2", "high"))).toBe("paid");
+  // A missing cost tier, an unavailable level and an unknown model are all unknown.
+  expect(runSync(source.selectionCost("swe-2", "max"))).toBe("unknown");
+  expect(runSync(source.selectionCost("swe-2", "off"))).toBe("unknown");
+  expect(runSync(source.selectionCost("missing-model", "medium"))).toBe("unknown");
+  // Exact public IDs use the same variant resolution as inference.
+  expect(runSync(source.selectionCost("swe-2-medium", "medium"))).toBe("free");
+  expect(loads).toBe(1);
+  // Another credential and logout clear the accepted catalog, so a stale model cannot keep the old account's label.
+  const other = { ...hostCredential, access: "different-fake-account" } as HostCredential;
+  await refresh(source, p.context({ credential: other, allowNetwork: false }));
+  expect(runSync(source.selectionCost("swe-2", "medium"))).toBe("unknown");
+  await refresh(source, p.context({ credential: undefined, allowNetwork: false }));
+  expect(runSync(source.selectionCost("swe-2", "medium"))).toBe("unknown");
+});
+
 test("the persisted catalog holds only allowed fields and restores offline for the same credential and endpoint", async () => {
   let calls = 0;
   const poisoned = structuredClone(raw);

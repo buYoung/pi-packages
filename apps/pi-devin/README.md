@@ -16,7 +16,7 @@ An **unofficial** provider that lets you use Devin models in [Pi](https://github
 ## Requirements
 
 - Node.js 22.19.0 or later and Pi (tested with 1.4.0)
-- A Devin account that may use the Devin CLI, with quota left. Without both, you cannot chat even after a successful login.
+- A Devin account that may use the Devin CLI. Paid and unknown-cost models also need quota left; a model the catalog marks as free tier can run when the reported quota is 0 (see [Model list](#model-list)). Without CLI permission, or without quota for a paid or unknown-cost model, you cannot chat even after a successful login.
 
 ## Installation
 
@@ -53,7 +53,7 @@ Then start `pi` and type the following inside Pi:
 2. Choose browser login or manual entry. With manual entry, paste the one-time code shown on the browser login page. API keys and session tokens are not accepted.
 3. Once the model list refreshes, `/model` lists entries ending in `[devin]`. Pick one.
 4. If needed, pick a thinking level with `/thinking`. The available levels depend on the model. For example, SWE-2 offers medium, high and max.
-5. Send a short message, such as `Please say hello briefly.` A reply confirms that the login and the model work. From this message on, requests use your account quota. Pi runs the tools the model calls.
+5. Send a short message, such as `Please say hello briefly.` A reply confirms that the login and the model work. From this message on, requests use your account quota; models the catalog marks as free tier may be exempt (see [Model list](#model-list)). Pi runs the tools the model calls.
 
 To try [Devin Fusion](#devin-fusion), pick **Devin Fusion** (`fusion`) in `/model` and ask for a small task. The lead calls the `devin_sidekick` tool and uses the sidekick's report in its answer.
 
@@ -64,6 +64,7 @@ To try [Devin Fusion](#devin-fusion), pick **Devin Fusion** (`fusion`) in `/mode
 - When a family comes in variants with different options, such as Fast Mode, each gets its own entry with the option added to the ID, such as `claude-opus-4.8-fast-mode`.
 - The models and features you see depend on your account.
 - A price of `0` means the cost is unknown, not free.
+- When the reported daily or weekly quota is 0, a variant whose catalog entry marks the free tier for your account can still run; paid and unknown-cost variants are refused before sending. Whether a model is free depends on your plan and current promotions; a free tier that the catalog ties to an active promotion counts only until that promotion's end date.
 
 ## `/devin`: usage and display settings
 
@@ -75,7 +76,7 @@ Running `/devin` in the TUI shows the following on one screen. Use ↑↓ to mov
 There are two toggles, both off by default. Changes apply to all sessions at once.
 
 - **Recommended models only**: `/model` shows only the models that have a variant Devin marks as Recommended, plus Devin Fusion. Devin marks single variants such as `swe-2-high`, but the list keeps the model itself (`swe-2`), so you still pick the thinking level with `/thinking`. The recommended level is not applied automatically. If your account has no recommended models, the full list is shown.
-- **Usage in status line**: the TUI footer shows the remaining daily and weekly quota as bars, plus this session's input and output tokens, like `devin day ▕█████████░▏98% week ▕█████████░▏98% · ↑263 ↓49`. A bar turns to the warning color at 40% or less and to the error color at 20% or less. It appears only while a Devin model, including Devin Fusion, is selected, and disappears when you switch to another provider's model. `/devin` shows usage whichever model is selected.
+- **Usage in status line**: the TUI footer shows the remaining daily and weekly quota as bars, plus this session's input and output tokens, like `devin day ▕█████████░▏98% week ▕█████████░▏98% · ↑263 ↓49`. When the exact variant selected by the current model and thinking level counts as free tier (see [Model list](#model-list)), it shows `devin · Free tier · ↑263 ↓49` instead of the quota bars. Devin Fusion keeps the ordinary quota display because its lead and sidekick can use different variants. A bar turns to the warning color at 40% or less and to the error color at 20% or less. The status line appears only while a Devin model is selected, and disappears when you switch to another provider's model. `/devin` shows the account quota whichever model is selected.
 
 Quota is not live. It is refreshed when you log in and by the account check right before each model request, including requests from subagents and the Fusion sidekick that use the same Pi agent directory, so the usage of the message you just sent shows up after the next request.
 
@@ -162,7 +163,7 @@ node "$cli" chat --model swe-2-medium --prompt "Please say hello briefly." \
   --allow-model-calls --no-title --no-analytics
 ```
 
-- `chat` calls a model only with `--allow-model-calls`. By default, like the Devin CLI, it also sends a title generation request and analytics events. `--no-title` and `--no-analytics` turn these off.
+- `chat` calls a model only with `--allow-model-calls`. By default, like the Devin CLI, it also sends a title generation request and analytics events. `--no-title` and `--no-analytics` turn these off. When the reported quota is 0, the title request is skipped with a warning unless the title model is free tier.
 - If a browser cannot be opened, enter the code yourself with `login --force-manual-token-flow --no-browser`.
 - CLI login data is stored separately from Pi in `~/.local/share/devin-protocol-poc/`. Change the location with `DEVIN_POC_STATE_DIR`.
 

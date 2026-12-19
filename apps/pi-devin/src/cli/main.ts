@@ -43,7 +43,7 @@ function command(args: string[], output: CLIOutputLog): Effect.Effect<void, Devi
       });
     }
     const isInference = ["chat", "tool-roundtrip", "verify-live"].includes(name);
-    if (isInference && !values["allow-model-calls"]) return yield* failWith("Inference uses quota. Pass --allow-model-calls explicitly.");
+    if (isInference && !values["allow-model-calls"]) return yield* failWith("Inference may use quota. Pass --allow-model-calls explicitly.");
     if (values.prompt !== undefined && values["prompt-file"] !== undefined) return yield* failWith("--prompt and --prompt-file cannot be used together.");
     if (name === "verify-live" && values["max-tokens"]) return yield* failWith("verify-live uses fixed output limits of 128/512/512.");
     const limit = name === "chat" ? yield* positiveInteger(values["max-model-calls"], 8) : name === "tool-roundtrip" ? 2 : 3;

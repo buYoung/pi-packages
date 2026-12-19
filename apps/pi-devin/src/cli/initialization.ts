@@ -1,7 +1,7 @@
 import { arch, release, type as osType } from "node:os";
 import { Effect } from "effect";
 import type { ChildProcessSpawner } from "effect/process";
-import { assertCanInfer } from "../core/auth/access.ts";
+import { assertCanUseCli } from "../core/auth/access.ts";
 import { CLIENT_VERSION, type DevinClient } from "../core/client.ts";
 import { isAuthenticationError, type DevinError, type DevinFailure } from "../core/errors.ts";
 import { applyTeamModelPolicy } from "../core/models/access.ts";
@@ -16,7 +16,7 @@ export function initializeClient(client: DevinClient, options: {
 } = {}): Effect.Effect<{ models: ModelInfo[]; status: JsonObject; auxiliary: JsonObject }, DevinFailure> {
   return Effect.gen(function* () {
     const status = yield* client.status({ expectedUserId: options.expectedUserId });
-    yield* assertCanInfer(status);
+    yield* assertCanUseCli(status);
     if (options.expectedOwnerHash && (yield* client.accountIdentityHash) !== options.expectedOwnerHash) return yield* failWith("A session of a different account cannot be sent.");
     const catalog = yield* client.models;
     const models = applyTeamModelPolicy(catalog, yield* client.teamSettings);

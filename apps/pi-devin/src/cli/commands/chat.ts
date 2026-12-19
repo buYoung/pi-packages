@@ -1,5 +1,6 @@
 import { Effect, Exit, FileSystem } from "effect";
 import type { ChildProcessSpawner } from "effect/process";
+import { assertCanInfer } from "../../core/auth/access.ts";
 import { getModelByUID, selectModel } from "../../core/client.ts";
 import { isAuthenticationError, type DevinFailure } from "../../core/errors.ts";
 import { safeError } from "../../core/redaction.ts";
@@ -45,12 +46,13 @@ export function chatCommand(run: CommandRun): Effect.Effect<void, DevinFailure, 
     yield* withRelease(Effect.gen(function* () {
       const initialized = yield* initializeClient(client, { expectedUserId: values["expect-user-id"], expectedOwnerHash: state.ownerHash, onWarning });
       const selected = values.model !== undefined ? yield* selectModel(initialized.models, values.model) : yield* getModelByUID(initialized.models, state.model);
+      yield* assertCanInfer(initialized.status, selected);
       state.model = selected.id;
       state.ownerHash = yield* client.accountIdentityHash;
       run.progress.modelId = selected.id;
       Object.assign(run.report, { model: selected.id, status: initialized.status, auxiliary: initialized.auxiliary, selectedModel: selected, imageCount: images.length, sessionId: state.id });
       yield* output.emit("session", { id: state.id, resumed: Boolean(values.resume) });
-      yield* output.emit("selected_model", { ...selected, note: "The default output limit is the model maximum. Free use and USD cost are not guaranteed." });
+      yield* output.emit("selected_model", { ...selected, note: "The default output limit is the model maximum. costTier decides only zero-quota admission; free use and USD cost are not guaranteed." });
       const analyticsId = values["no-analytics"] ? undefined : yield* files.installationId;
       const analytics = analyticsBatch(run);
       const eventOptions = { installationId: analyticsId ?? "", model: selected.id };
@@ -66,6 +68,7 @@ export function chatCommand(run: CommandRun): Effect.Effect<void, DevinFailure, 
         onResult: (stage, result) => recordResult(run, stage, result),
         onText: (delta) => streamText(run, delta),
         onWarning,
+        admit: (model) => assertCanInfer(initialized.status, model),
         onCheckpoint: (current) => sessions.save(current),
         onTool: (name, isError) => Effect.gen(function* () {
           yield* output.emit("tool_result", { name, isError });
