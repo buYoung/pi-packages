@@ -163,7 +163,7 @@ node "$cli" chat --model swe-2-medium --prompt "Please say hello briefly." \
   --allow-model-calls --no-title --no-analytics
 ```
 
-- `chat` calls a model only with `--allow-model-calls`. By default, like the Devin CLI, it also sends a title generation request and analytics events. `--no-title` and `--no-analytics` turn these off.
+- `chat` calls a model only with `--allow-model-calls`. By default, like the Devin CLI, it also sends a title generation request and analytics events. `--no-title` and `--no-analytics` turn these off. When the reported quota is 0, the title request is skipped with a warning unless the title model is free tier.
 - If a browser cannot be opened, enter the code yourself with `login --force-manual-token-flow --no-browser`.
 - CLI login data is stored separately from Pi in `~/.local/share/devin-protocol-poc/`. Change the location with `DEVIN_POC_STATE_DIR`.
 

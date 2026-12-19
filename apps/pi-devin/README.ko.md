@@ -165,7 +165,7 @@ node "$cli" chat --model swe-2-medium --prompt "Please say hello briefly." \
   --allow-model-calls --no-title --no-analytics
 ```
 
-- `chat`은 `--allow-model-calls`가 있을 때만 모델을 호출합니다. 기본적으로 Devin CLI처럼 제목 생성 요청과 분석 이벤트도 보냅니다. `--no-title`과 `--no-analytics`로 끕니다.
+- `chat`은 `--allow-model-calls`가 있을 때만 모델을 호출합니다. 기본적으로 Devin CLI처럼 제목 생성 요청과 분석 이벤트도 보냅니다. `--no-title`과 `--no-analytics`로 끕니다. 보고된 사용량 한도가 0이면 제목 모델이 free tier가 아닌 한 경고와 함께 제목 생성 요청을 건너뜁니다.
 - `login`이 브라우저를 자동으로 여는 것은 macOS에서만 동작합니다. 브라우저를 열 수 없으면 `login --force-manual-token-flow --no-browser`로 코드를 직접 입력합니다.
 - CLI 로그인 데이터는 Pi와 별도로 `~/.local/share/devin-protocol-poc/`에 저장합니다. 위치는 `DEVIN_POC_STATE_DIR`로 바꿉니다.
 
