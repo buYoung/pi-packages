@@ -1,6 +1,6 @@
 # Changelog
 
-## UNRELEASED
+## 0.14.13 — 2026-12-20
 
 ### Improved
 
@@ -9,6 +9,7 @@
 ### Fixed
 
 - A session forked from another session that is waiting for a tool result no longer takes over that session's Claude Code query. The fork's copied history ends with the same tool result, so the bridge sent the fork's request to the waiting query, and the original session's next turn started with only its newest message instead of its full history.
+- A request without a Pi session ID no longer picks up the waiting Claude Code query of a named session. It starts its own query instead.
 
 ## 0.14.12 — 2026-12-12
 
