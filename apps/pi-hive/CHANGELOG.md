@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-20
+
 ### New
 
 - In Pi's interactive UI, the main model can start Boost or Swarm when your latest message names it, such as “use swarm to …”.
@@ -17,6 +19,7 @@
 - Workers on providers other than Claude Bridge, such as OpenAI Codex, reuse their prompt cache across calls.
 - Failed Swarm workers (such as after rate limits) no longer wake each other in loops on `[blocked]` posts or broadcasts; they wait for a direct recovery mention from their manager or a model switch, and finishing with a text report resets `mentions_only` to true.
 - Failed worker turns no longer append repeated user prompts or model changes to the worker session file on disk, and context trimming accounts for non-ASCII token density and prior measured prompt usage before requests overflow the context window.
+- Workers given a worktree path that is a symlink to the session's own checkout keep their read-only MCP tools instead of losing them.
 
 ## [0.3.0] - 2026-12-14
 
