@@ -4,14 +4,16 @@ import type {
   ExtensionAPI,
   ExtensionCommandContext,
   ExtensionContext,
+  ExtensionToolContext,
   ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
 import { boost } from "./boost.ts";
 import { learn } from "./learn.ts";
 import { showModels } from "./models/picker.ts";
-import { maskedError, sessionMask } from "./runtime/masking.ts";
+import { type Mask, maskedError, sessionMask } from "./runtime/masking.ts";
 import { modelOf, recent, usageFor } from "./runtime/model.ts";
-import { bounded, choices, schema, stateRoot, strings, text } from "./runtime/values.ts";
+import { bounded, choices, schema, stateRoot, string, strings, text } from "./runtime/values.ts";
+import { linkedWorktree, worktreeParameter } from "./runtime/workspace.ts";
 import { MissingBoard } from "./swarm/board.ts";
 import { newSwarm, restore, resumeAddressed, Swarm } from "./swarm/runtime.ts";
 import { coordinatorPrompt, definitions, swarmRun } from "./swarm/tools.ts";
@@ -25,8 +27,10 @@ interface Request {
   task: string;
   history: string;
 }
+type Route = "DeepCoder" | "DeepInvestigator" | "Teamwork";
 
 const runNames = { boost: "boost_run", teamwork: "teamwork_run" } as const;
+const startNames = { boost: "boost_start", swarm: "swarm_start" } as const;
 const output = (value: unknown) => ({
   content: [{ type: "text" as const, text: typeof value === "string" ? bounded(value) : JSON.stringify(value) }],
   details: {},
@@ -36,6 +40,12 @@ const boardNames = definitions.map((d) => d.name);
 export default function register(pi: ExtensionAPI) {
   let request: Request | undefined;
   let swarm: Swarm | undefined;
+  // A swarm_start task waits for its turn to settle (sent: false), then for its coordinator run (sent: true).
+  let swarmStart: { task: string; token: string; sent: boolean } | undefined;
+  // The user message that already started Boost or Swarm.
+  let consumed: string | undefined;
+  // Only a run started by a user message may start Boost or Swarm.
+  let userRun = false;
   let lifetime = new AbortController();
   let active = false;
   let teamTurn = false;
@@ -72,6 +82,9 @@ export default function register(pi: ExtensionAPI) {
     lifetime.abort();
     teamTurn = false;
     request = undefined;
+    swarmStart = undefined;
+    consumed = undefined;
+    userRun = false;
     const previous = swarm;
     swarm = undefined;
     try {
@@ -82,14 +95,31 @@ export default function register(pi: ExtensionAPI) {
   };
   const setup = async (ctx: ExtensionContext) => {
     await shutdown();
-    deactivate([...Object.values(runNames), ...boardNames]);
+    const starts: string[] = Object.values(startNames);
+    deactivate([...Object.values(runNames), ...boardNames, ...starts]);
     lifetime = new AbortController();
     learning = active = false;
+    if (ctx.mode === "tui") {
+      for (const name of starts) {
+        try {
+          activate([name]);
+        } catch {
+          // Pi's tool selection can exclude either tool.
+        }
+      }
+    } else {
+      // A restored interactive transcript or --tools can still list them.
+      for (const name of starts) added.delete(name);
+      const current = pi.getActiveTools();
+      if (current.some((name) => starts.includes(name)))
+        pi.setActiveTools(current.filter((name) => !starts.includes(name)));
+    }
     const sessionId = ctx.sessionManager.getSessionId();
-    // A parked Pi turn can still have a worker reply on its way.
+    // A parked Pi turn can still have a worker reply on its way. A queued swarm
+    // start begins its run right after this one settles.
     const untrack = pi.events.on("background-work:query-pending", (query) => {
       if (
-        swarm &&
+        (swarm || swarmStart) &&
         query &&
         typeof query === "object" &&
         "sessionId" in query &&
@@ -97,7 +127,7 @@ export default function register(pi: ExtensionAPI) {
         "pending" in query &&
         query.pending === false
       )
-        query.pending = swarm.hasPendingWork();
+        query.pending = !!swarmStart || !!swarm?.hasPendingWork();
     });
     lifetime.signal.addEventListener("abort", untrack, { once: true });
     const pointer = restore(ctx);
@@ -120,6 +150,44 @@ export default function register(pi: ExtensionAPI) {
   pi.on("session_tree", (_event, ctx) => setup(ctx));
   pi.on("session_shutdown", shutdown);
   pi.on("agent_start", () => swarm?.started());
+  // Tools activated here join the run's first request, so the coordinator sees the board tools.
+  pi.on("before_agent_start", async (event, ctx) => {
+    userRun = event.messageType === "user";
+    const start = swarmStart;
+    if (start && (swarm || (start.sent && userRun))) swarmStart = undefined;
+    // Another extension's run can start first. Keep the start for our own request.
+    const token =
+      event.messageType === "custom" && event.message.customType === "hive-swarm-request"
+        ? (event.message.details as { start?: unknown } | undefined)?.start
+        : undefined;
+    if (token === undefined) return;
+    if (!swarm && start?.sent && token === start.token) {
+      swarmStart = undefined;
+      let extra: string[] = [];
+      try {
+        if (!ctx.isProjectTrusted()) throw new Error("Swarm requires a trusted project.");
+        extra = activate(boardNames, [swarmRun]);
+        const pointer = newSwarm(ctx, start.task);
+        swarm = new Swarm(pi, pointer, sessionMask(pi, ctx));
+        pi.appendEntry("hive-swarm", pointer);
+        return;
+      } catch (error) {
+        const failed = swarm;
+        swarm = undefined;
+        deactivate(extra);
+        message(maskedError(sessionMask(pi, ctx), error));
+        await failed?.close();
+      }
+    }
+    // A run cannot be cancelled here, so keep the model from acting on the coordinator prompt.
+    return {
+      message: {
+        customType: "hive",
+        content: "The swarm did not start. Tell the user and do not call swarm tools.",
+        display: false,
+      },
+    };
+  });
   pi.on("tool_call", (event) => {
     if (teamTurn && !event.parentToolCallId && event.toolName !== runNames.teamwork)
       return { block: true, reason: `Use ${runNames.teamwork} for the current Teamwork request.` };
@@ -136,7 +204,7 @@ export default function register(pi: ExtensionAPI) {
       for (const call of calls) endingBatch.add(call.id);
     }
   });
-  pi.on("agent_settled", async (event) => {
+  pi.on("agent_settled", async (event, ctx) => {
     endingBatch.clear();
     teamTurn = false;
     if (request) {
@@ -144,6 +212,28 @@ export default function register(pi: ExtensionAPI) {
       request = undefined;
     }
     deactivate(Object.values(runNames));
+    // A sent start waits for its own run, which can follow another extension's run.
+    const start = swarmStart;
+    if (start && !start.sent) {
+      if (event.aborted || swarm) swarmStart = undefined;
+      else {
+        start.sent = true;
+        try {
+          pi.sendMessage(
+            {
+              customType: "hive-swarm-request",
+              content: `${coordinatorPrompt}\nTask: ${start.task}`,
+              display: true,
+              details: { start: start.token },
+            },
+            { triggerTurn: true },
+          );
+        } catch (error) {
+          swarmStart = undefined;
+          message(maskedError(sessionMask(pi, ctx), error));
+        }
+      }
+    }
     if (!swarm) return;
     swarm.settled(event.aborted);
     if (swarm.board.snapshot().completed) {
@@ -172,8 +262,73 @@ export default function register(pi: ExtensionAPI) {
     });
   };
   function available(ctx: ExtensionContext) {
-    if (!ctx.isIdle() || request || active || learning) throw new Error("Wait for the current task to finish.");
+    // A sent start that is still pending once Pi is idle lost its run, for example when an earlier
+    // queued action failed. Pi reports no event for that. If its run arrives late, it gets the notice.
+    if (swarmStart?.sent && ctx.isIdle()) swarmStart = undefined;
+    if (!ctx.isIdle() || request || active || learning || swarmStart)
+      throw new Error("Wait for the current task to finish.");
     modelOf(ctx);
+  }
+  // A model-initiated start needs the user's latest message to ask for it, once.
+  function latestRequest(ctx: ExtensionContext, label: string, pattern: RegExp) {
+    if (!ctx.isProjectTrusted()) throw new Error("Worker sessions require a trusted project.");
+    if (ctx.mode !== "tui") throw new Error(`${label} can start this way only in the interactive terminal.`);
+    if (!userRun) throw new Error(`Only a user message can start ${label}.`);
+    if (request || active || learning || swarm || swarmStart) throw new Error("Wait for the current task to finish.");
+    modelOf(ctx);
+    for (const entry of ctx.sessionManager.getBranch().reverse()) {
+      if (entry.type !== "message") continue;
+      const { message } = entry;
+      if (message.role !== "user") continue;
+      if (entry.id === consumed) throw new Error("The user's latest message already started a task.");
+      const body =
+        typeof message.content === "string"
+          ? message.content
+          : message.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
+      if (pattern.test(body)) return { id: entry.id, body };
+      break;
+    }
+    throw new Error(`The user's latest message does not ask for ${label}.`);
+  }
+  async function run(
+    ctx: ExtensionToolContext,
+    route: Route,
+    task: string,
+    dir: string,
+    mask: Mask,
+    abort: AbortSignal | undefined,
+    onUpdate: ((update: ReturnType<typeof output>) => void) | undefined,
+    scope: { files?: string[]; checks?: string[]; cwd?: string; mention?: string },
+  ) {
+    active = true;
+    const epoch = lifetime;
+    const signal = abort ? AbortSignal.any([abort, epoch.signal]) : epoch.signal;
+    const progress = (event: string) => {
+      if (!signal.aborted) onUpdate?.(output(event));
+    };
+    const record = usageFor(pi, route === "Teamwork" ? runNames.teamwork : runNames.boost);
+    try {
+      const { modelThinkingLevels } = pi.getSettings();
+      const report =
+        route === "Teamwork"
+          ? await teamwork(ctx, task, dir, signal, progress, record, mask, modelThinkingLevels, pi, scope.cwd)
+          : await boost(
+              ctx,
+              task,
+              route,
+              dir,
+              signal,
+              progress,
+              record,
+              mask,
+              { ...scope, registry: pi },
+              modelThinkingLevels,
+            );
+      if (route !== "Teamwork" && report.startsWith("BLOCKED")) throw new Error(report);
+      return output(report);
+    } finally {
+      if (epoch === lifetime) active = false;
+    }
   }
   command("hive-model", "Configure worker models and thinking levels", (_args, ctx) =>
     showModels(ctx, lifetime.signal, pi.getSettings().modelThinkingLevels),
@@ -251,8 +406,9 @@ export default function register(pi: ExtensionAPI) {
               context: text,
               files: strings,
               checks: strings,
+              worktree: worktreeParameter,
             }
-          : { id: text, route: choices("Teamwork"), context: text },
+          : { id: text, route: choices("Teamwork"), context: text, worktree: worktreeParameter },
         ["id", "route"],
       ) as unknown as ToolDefinition["parameters"],
       defaultActive: false,
@@ -274,44 +430,93 @@ export default function register(pi: ExtensionAPI) {
         if (context && !pending.history.includes(context))
           throw new Error("Use a verbatim excerpt from a previous user message.");
         const task = pending.task + (context ? `\nEarlier user context:\n${context}` : "");
-        request = undefined;
-        active = true;
+        // Validate before the request is spent, so a wrong path can be corrected.
         const epoch = lifetime;
-        const signal = abort ? AbortSignal.any([abort, epoch.signal]) : epoch.signal;
-        const progress = (event: string) => {
-          if (!signal.aborted) onUpdate?.(output(event));
-        };
-        const dir = join(pending.root, pending.mode, pending.id);
-        const record = usageFor(pi, runName);
-        try {
-          const { modelThinkingLevels } = pi.getSettings();
-          const report =
-            route === "Teamwork"
-              ? await teamwork(ctx, task, dir, signal, progress, record, mask, modelThinkingLevels, pi)
-              : await boost(
-                  ctx,
-                  task,
-                  route as "DeepCoder" | "DeepInvestigator",
-                  dir,
-                  signal,
-                  progress,
-                  record,
-                  mask,
-                  {
-                    files: input.files as string[] | undefined,
-                    checks: input.checks as string[] | undefined,
-                    registry: pi,
-                  },
-                  modelThinkingLevels,
-                );
-          if (pending.mode === "boost" && report.startsWith("BLOCKED")) throw new Error(report);
-          return output(report);
-        } finally {
-          if (epoch === lifetime) active = false;
-        }
+        const worktreeSignal = abort ? AbortSignal.any([abort, epoch.signal]) : epoch.signal;
+        const cwd =
+          input.worktree === undefined ? undefined : await linkedWorktree(ctx, input.worktree, worktreeSignal);
+        if (epoch !== lifetime || request !== pending) throw new Error("No matching explicit request.");
+        request = undefined;
+        return run(ctx, route as Route, task, join(pending.root, pending.mode, pending.id), mask, abort, onUpdate, {
+          files: input.files as string[] | undefined,
+          checks: input.checks as string[] | undefined,
+          cwd,
+        });
       },
     });
   }
+  pi.registerTool({
+    name: startNames.boost,
+    label: "Boost",
+    description: "Start Boost only when the user's latest message explicitly asks for Boost.",
+    parameters: schema(
+      {
+        task: text,
+        route: choices("DeepCoder", "DeepInvestigator"),
+        files: {
+          ...strings,
+          description:
+            "Only if the user limits access to specific files: their exact relative paths. Removes the shell.",
+        },
+        checks: {
+          ...strings,
+          description:
+            "Exact shell commands workers may run to verify every requirement of a DeepCoder task without files. Omit if the user prohibits shell use.",
+        },
+        worktree: worktreeParameter,
+      },
+      ["task", "route"],
+    ) as unknown as ToolDefinition["parameters"],
+    defaultActive: false,
+    reachesTools: (input) => (Array.isArray(input.files) ? ["read", "edit", "write"] : "all"),
+    exposure: "model-only",
+    executionMode: "sequential",
+    async execute(_id, params, abort, onUpdate, ctx) {
+      const input = params as Record<string, unknown>;
+      const route = input.route;
+      if (route !== "DeepCoder" && route !== "DeepInvestigator") throw new Error("Wrong route for this request.");
+      const task = string(input.task, "task").trim();
+      const epoch = lifetime;
+      const latest = latestRequest(ctx, "Boost", /\bboost\b/i);
+      const mask = sessionMask(pi, ctx);
+      const worktreeSignal = abort ? AbortSignal.any([abort, epoch.signal]) : epoch.signal;
+      const cwd = input.worktree === undefined ? undefined : await linkedWorktree(ctx, input.worktree, worktreeSignal);
+      if (epoch !== lifetime) throw new Error("Session changed.");
+      if (latestRequest(ctx, "Boost", /\bboost\b/i).id !== latest.id)
+        throw new Error("The user's latest message changed.");
+      consumed = latest.id;
+      // The user's own wording keeps its constraints and shell limits without becoming the requirement.
+      return run(ctx, route, mask.text(task), join(stateRoot(ctx), "boost", randomUUID()), mask, abort, onUpdate, {
+        files: input.files as string[] | undefined,
+        checks: input.checks as string[] | undefined,
+        cwd,
+        mention: mask.text(latest.body),
+      });
+    },
+  });
+  pi.registerTool({
+    name: startNames.swarm,
+    label: "Swarm",
+    description:
+      "Start a Swarm only when the user's latest message explicitly asks for Swarm. End your turn after calling it.",
+    parameters: schema({ task: text }, ["task"]) as unknown as ToolDefinition["parameters"],
+    defaultActive: false,
+    reachesTools: () => "all",
+    exposure: "model-only",
+    executionMode: "sequential",
+    async execute(_id, params, _signal, _update, ctx) {
+      const task = string((params as Record<string, unknown>).task, "task").trim();
+      if (!pi.getAllTools().some((tool) => tool.name === swarmRun))
+        throw new Error("Pi's tool selection excludes a required tool.");
+      const latest = latestRequest(ctx, "Swarm", /\bswarm\b/i);
+      const masked = sessionMask(pi, ctx).text(task);
+      consumed = latest.id;
+      // Providers can freeze the tool list per run, so the board starts with the next run. The turn
+      // ends normally: Claude Bridge would resume a query parked at this call with the old tools.
+      swarmStart = { task: masked, token: randomUUID(), sent: false };
+      return output("Swarm starts after this turn. End your turn now.");
+    },
+  });
   command("learn", "Review a proposed rule or skill from this conversation", async (focus, ctx) => {
     available(ctx);
     const epoch = lifetime;
@@ -347,6 +552,7 @@ export default function register(pi: ExtensionAPI) {
     const view = /^board(?:\s+--channel\s+(\S+))?$/.exec(args);
     if (view) return board(ctx, view[1]);
     if (args === "stop") {
+      swarmStart = undefined;
       if (swarm) {
         const old = swarm;
         swarm = undefined;

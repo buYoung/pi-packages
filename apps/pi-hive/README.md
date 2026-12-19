@@ -45,6 +45,8 @@ The main model passes file restrictions and permitted checks to `boost_run`. A f
   - Lean requires `state_manager_bin claim_next` before writing the proof and an independent `lean` or `lake env lean` check of the result.
   - Optimization compares one candidate file against the baseline using the same benchmark commands and workload. The package does not install a state manager or benchmark evaluator.
 
+In Pi's interactive UI, the main model can also start Boost or Swarm when your latest message names it, as in “use boost to …” or “use swarm to …”. The message must contain the word `boost` or `swarm`, in any letter case; otherwise the model cannot start either. It can start one per message and none while another Boost, Teamwork, Learn or Swarm task is active. Boost then runs like `/boost`: the model chooses coding or investigation, file restrictions and permitted checks, and workers treat the model's task description as the whole task and read your message only for its constraints, such as files or commands you ruled out. Swarm starts after the current turn ends, then works like `/swarm`, including the board, **Alt+W** and follow-up requests. The model uses the `boost_start` and `swarm_start` tools, which are unavailable in RPC, JSON and print modes, in Hive workers and when your Pi tool selection excludes them. Only `/teamwork` starts Teamwork.
+
 ## Inspect a swarm
 
 Open the current or most recent board with `/swarm`, `/swarm board` or **Alt+W**. The board shows the roster, posts and selected message together. **Tab** cycles from Posts to Message to Roster, skipping Message when hidden. Use **↑/↓** in the active pane, **z** to zoom or restore it and **Esc** to go back.
@@ -86,9 +88,9 @@ On Gemini 4 Neon, Teamwork may use Hydrogen for routing and document review. For
 
 Long worker conversations stay on disk. When a request approaches the model's context limit, Pi Hive omits older messages, keeping the active assignment and recent tool calls with their results.
 
-Boost, Swarm and Teamwork workers can use MCP tools that Pi allows and the server marks as read-only (`readOnlyHint: true`). Pi still handles approvals. Workers in separate Git copies and Boost tasks restricted to specific files cannot use MCP.
+Boost, Swarm and Teamwork workers can use MCP tools that Pi allows and the server marks as read-only (`readOnlyHint: true`). Pi still handles approvals. Workers in separate Git copies or other worktrees and Boost tasks restricted to specific files cannot use MCP.
 
-File and shell tools run through Pi's nested tool calls. The default workspace is shared. A separate Git working copy (`share` or `branch`) starts at committed HEAD, not your uncommitted changes. Integrate its changes yourself. Forking a conversation does not isolate files. A shell command is not sandboxed by file ownership checks.
+File and shell tools run through Pi's nested tool calls. The default workspace is shared. A separate Git working copy (`share` or `branch`) starts at committed HEAD, not your uncommitted changes. Integrate its changes yourself. To work in an existing Git worktree of the same repository instead, ask for it by path; the main model passes it to Boost, Swarm or Teamwork, and workers read and write only inside that worktree. Hive does not create worktrees. A Teamwork request turn cannot run other tools, so create the worktree before `/teamwork`. Forking a conversation does not isolate files. A shell command is not sandboxed by file ownership checks.
 
 Workers use the built-in rules of `@buyong/redact`. To apply custom rules, enable masking in a version of `@buyong/pi-redact` that supports workers in the same Pi session. Version 0.2.5 does not include this integration. Swarm masks incoming notifications using the receiving session's rules before displaying or saving them.
 

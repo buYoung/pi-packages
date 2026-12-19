@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -11,6 +12,7 @@ import register from "../src/index.ts";
 import { learn } from "../src/learn.ts";
 import { Worker } from "../src/runtime/model.ts";
 import { hostTools } from "../src/runtime/tools.ts";
+import { linkedWorktree } from "../src/runtime/workspace.ts";
 import { Board, killWorkers, makeMember, post } from "../src/swarm/board.ts";
 import { assignFiles, ownsFile } from "../src/swarm/ownership.ts";
 import { newSwarm, resumeAddressed, restore, Swarm } from "../src/swarm/runtime.ts";
@@ -665,4 +667,318 @@ test("A coordinator's done post parks workers; only an explicit kill terminates 
   killWorkers(state, coordinator, worker.name);
   assert.equal(worker.status, "killed");
   assert.equal(coordinator.status, "waiting");
+});
+
+test("swarm_start lets the turn end normally so Claude Bridge does not resume a query without the board tools", async (t) => {
+  const { host } = fixture(isolatedProject(t));
+  host.mode = "tui";
+  const tools = new Map();
+  const hooks = new Map();
+  let active = [];
+  register({
+    events: createEventBus(),
+    on: (name, handler) => hooks.set(name, handler),
+    registerTool: (tool) => tools.set(tool.name, tool),
+    registerCommand() {},
+    registerShortcut() {},
+    getActiveTools: () => active,
+    setActiveTools: (names) => {
+      active = names;
+    },
+    getAllTools: () => [...tools.values()].map(({ name }) => ({ name })),
+  });
+  try {
+    await hooks.get("session_start")({}, host);
+    await hooks.get("before_agent_start")({ messageType: "user", prompt: "use swarm to check" }, host);
+    host.sessionManager.appendMessage({ role: "user", content: "use swarm to check", timestamp: Date.now() });
+    const result = await tools.get("swarm_start").execute("id", { task: "Check" }, undefined, undefined, host);
+    assert.equal(result.terminate, undefined);
+  } finally {
+    await hooks.get("session_shutdown")();
+  }
+});
+
+test("A queued swarm start whose run never begins does not block commands", async (t) => {
+  const { host } = fixture(isolatedProject(t));
+  host.mode = "tui";
+  host.hasUI = false;
+  const tools = new Map();
+  const hooks = new Map();
+  const commands = new Map();
+  const sent = [];
+  let active = [];
+  register({
+    events: createEventBus(),
+    on: (name, handler) => hooks.set(name, handler),
+    registerTool: (tool) => tools.set(tool.name, tool),
+    registerCommand: (name, command) => commands.set(name, command.handler),
+    registerShortcut() {},
+    getActiveTools: () => active,
+    setActiveTools: (names) => {
+      active = names;
+    },
+    getAllTools: () => [...tools.values()].map(({ name }) => ({ name })),
+    sendMessage: (message) => sent.push(message.customType),
+  });
+  try {
+    await hooks.get("session_start")({}, host);
+    await hooks.get("before_agent_start")({ messageType: "user", prompt: "use swarm to check" }, host);
+    host.sessionManager.appendMessage({ role: "user", content: "use swarm to check", timestamp: Date.now() });
+    await tools.get("swarm_start").execute("id", { task: "Check" }, undefined, undefined, host);
+    await hooks.get("agent_settled")({ aborted: false }, host);
+    // Pi never starts the queued run, so before_agent_start does not fire.
+    await commands.get("boost")("Check README", host);
+    assert.deepEqual(sent, ["hive-swarm-request", "hive-boost-request"]);
+  } finally {
+    await hooks.get("session_shutdown")();
+  }
+});
+
+function gitRepoWithWorktree(t) {
+  const root = project(t);
+  const repo = join(root, "repo");
+  const wt = join(root, "wt");
+  const bare = join(root, "bare.git");
+  const other = join(root, "other");
+  mkdirSync(repo);
+  mkdirSync(other);
+  const git = (args, cwd = repo) =>
+    execFileSync("git", ["-c", "core.hooksPath=/dev/null", ...args], {
+      cwd,
+      env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+    });
+  git(["init", "-q"]);
+  git(["config", "user.email", "test@example.com"]);
+  git(["config", "user.name", "Test"]);
+  writeFileSync(join(repo, "note.txt"), "main\n");
+  git(["add", "."]);
+  git(["commit", "-q", "-m", "init"]);
+  git(["worktree", "add", "-q", "-b", "wt-branch", wt]);
+  writeFileSync(join(wt, "note.txt"), "worktree\n");
+  git(["init", "-q", "--bare", bare], root);
+  return { root, repo, wt, bare, other };
+}
+
+test("boost_start enforces mention, mode, single use, and shell constraints from the user's message", async (t) => {
+  const cwd = isolatedProject(t);
+  writeFileSync(join(cwd, "README.md"), "hello\n");
+  const { host, model } = fixture(cwd);
+  host.mode = "tui";
+  const bashTool = { name: "bash", description: "Shell", parameters: { type: "object", properties: {} } };
+  const readTool = createReadTool(cwd);
+  host.tools = [readTool, bashTool];
+  host.executeTool = async (name, args, options) => ({
+    result: await readTool.execute("id", args, options.signal),
+    isError: false,
+  });
+  const requests = [];
+  const readCall = fauxAssistantMessage([fauxToolCall("read", { path: "README.md" })], { stopReason: "toolUse" });
+  const record = (reply) => (context) => {
+    requests.push({ prompt: context.systemPrompt, tools: context.tools.map((tool) => tool.name) });
+    return reply;
+  };
+  model.setResponses([
+    record(readCall),
+    record(fauxAssistantMessage("Read README.")),
+    record(readCall),
+    record(fauxAssistantMessage("Improved report.")),
+    record(fauxAssistantMessage("No risks.")),
+    record(readCall),
+    record(fauxAssistantMessage('{"complete":true,"blocked":false,"summary":"Verified","remaining":""}')),
+  ]);
+  const tools = new Map();
+  const hooks = new Map();
+  let active = [];
+  register({
+    events: createEventBus(),
+    on: (name, handler) => hooks.set(name, handler),
+    registerTool: (tool) => tools.set(tool.name, tool),
+    registerCommand() {},
+    registerShortcut() {},
+    getActiveTools: () => active,
+    setActiveTools: (names) => {
+      active = names;
+    },
+    getAllTools: () => [...tools.values()].map(({ name }) => ({ name })),
+    getSettings: () => ({}),
+    appendUsage() {},
+  });
+  try {
+    await hooks.get("session_start")({}, host);
+    assert.deepEqual(active, ["boost_start", "swarm_start"]);
+
+    await hooks.get("before_agent_start")({ messageType: "custom", message: { customType: "other" } }, host);
+    await assert.rejects(
+      tools.get("boost_start").execute("id", { task: "Check", route: "DeepInvestigator" }, undefined, undefined, host),
+      /Only a user message/,
+    );
+
+    await hooks.get("before_agent_start")({ messageType: "user", prompt: "inspect README" }, host);
+    host.sessionManager.appendMessage({ role: "user", content: "inspect README", timestamp: Date.now() });
+    await assert.rejects(
+      tools.get("boost_start").execute("id", { task: "Check", route: "DeepInvestigator" }, undefined, undefined, host),
+      /does not ask for Boost/,
+    );
+
+    const koreanPrompt = "boost로 README 확인해줘. 셸 명령 금지";
+    await hooks.get("before_agent_start")({ messageType: "user", prompt: koreanPrompt }, host);
+    host.sessionManager.appendMessage({ role: "user", content: koreanPrompt, timestamp: Date.now() });
+    const result = await tools
+      .get("boost_start")
+      .execute(
+        "id",
+        { task: "Inspect README.md", route: "DeepInvestigator", checks: ["ls"] },
+        undefined,
+        undefined,
+        host,
+      );
+    assert.match(result.content[0].text, /Verified/);
+    assert.equal(
+      requests.some((req) => req.tools.includes("bash")),
+      false,
+    );
+    assert.match(requests[0].prompt, /quoted only for its constraints/);
+    assert.match(requests[0].prompt, /셸 명령 금지/);
+
+    await assert.rejects(
+      tools.get("boost_start").execute("id", { task: "Again", route: "DeepInvestigator" }, undefined, undefined, host),
+      /already started a task/,
+    );
+
+    host.mode = "rpc";
+    await hooks.get("session_start")({}, host);
+    assert.deepEqual(active, []);
+  } finally {
+    await hooks.get("session_shutdown")();
+  }
+});
+
+test("swarm_start activates board tools on before_agent_start, cancels on abort, and rejects stale tokens", async (t) => {
+  const { host } = fixture(isolatedProject(t));
+  host.mode = "tui";
+  const tools = new Map();
+  const hooks = new Map();
+  const sent = [];
+  const entries = [];
+  let active = [];
+  register({
+    events: createEventBus(),
+    on: (name, handler) => hooks.set(name, handler),
+    registerTool: (tool) => tools.set(tool.name, tool),
+    registerCommand() {},
+    registerShortcut() {},
+    getActiveTools: () => active,
+    setActiveTools: (names) => {
+      active = names;
+    },
+    getAllTools: () => [...tools.values()].map(({ name }) => ({ name })),
+    sendMessage: (message) => sent.push(message),
+    appendEntry: (type, data) => entries.push([type, data]),
+  });
+  try {
+    await hooks.get("session_start")({}, host);
+    await hooks.get("before_agent_start")({ messageType: "user", prompt: "swarm으로 확인해줘" }, host);
+    host.sessionManager.appendMessage({ role: "user", content: "swarm으로 확인해줘", timestamp: Date.now() });
+    await tools.get("swarm_start").execute("id", { task: "Check repo" }, undefined, undefined, host);
+
+    // Aborting the turn drops the queued start.
+    await hooks.get("agent_settled")({ aborted: true }, host);
+    assert.equal(sent.length, 0);
+
+    // A new user message queues and starts cleanly on the next run.
+    await hooks.get("before_agent_start")({ messageType: "user", prompt: "use swarm to inspect" }, host);
+    host.sessionManager.appendMessage({ role: "user", content: "use swarm to inspect", timestamp: Date.now() });
+    await tools.get("swarm_start").execute("id", { task: "Inspect repo" }, undefined, undefined, host);
+    await hooks.get("agent_settled")({ aborted: false }, host);
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].customType, "hive-swarm-request");
+    assert.ok(sent[0].details?.start);
+
+    // Stale token gets the non-start notice without activating board tools.
+    const stale = await hooks.get("before_agent_start")(
+      { messageType: "custom", message: { customType: "hive-swarm-request", details: { start: "wrong" } } },
+      host,
+    );
+    assert.match(stale.message.content, /did not start/);
+    assert.equal(active.includes("swarm_run"), false);
+
+    // Matching token activates board tools and appends the board pointer.
+    const started = await hooks.get("before_agent_start")({ messageType: "custom", message: sent[0] }, host);
+    assert.equal(started, undefined);
+    assert.ok(active.includes("swarm_run"));
+    assert.ok(active.includes("swarm_wait"));
+    assert.equal(entries.length, 1);
+    assert.equal(entries[0][0], "hive-swarm");
+  } finally {
+    await hooks.get("session_shutdown")();
+  }
+});
+
+test("linkedWorktree validates repository worktrees, excludes MCP in other worktrees, and guards Swarm worktree rules", async (t) => {
+  const { root, repo, wt, bare, other } = gitRepoWithWorktree(t);
+  const { host } = fixture(repo);
+  const signal = new AbortController().signal;
+
+  assert.equal(await linkedWorktree(host, ` ${wt} `, signal), realpathSync(wt));
+  await assert.rejects(linkedWorktree(host, other, signal), /existing Git worktree/);
+  await assert.rejects(linkedWorktree(host, bare, signal), /existing Git worktree/);
+  await assert.rejects(linkedWorktree({ ...host, cwd: other }, wt, signal), /existing Git worktree/);
+  await assert.rejects(linkedWorktree({ ...host, isProjectTrusted: () => false }, wt, signal), /trusted project/);
+
+  // MCP tools are excluded in another worktree, but preserved when resolving the same checkout via a symlink.
+  const link = join(root, "repo-link");
+  symlinkSync(repo, link);
+  const mcpTool = {
+    name: "mcp__demo__read",
+    description: "Read-only MCP",
+    parameters: { type: "object", properties: {} },
+    annotations: { readOnlyHint: true },
+  };
+  const registry = { getAllTools: () => [mcpTool] };
+  const linkedHost = { ...host, cwd: link, tools: [createReadTool(link), mcpTool] };
+  const sameCheckout = await linkedWorktree(linkedHost, ".", signal);
+  assert.ok(hostTools(linkedHost, "read", sameCheckout, undefined, registry).some((tool) => tool.name === mcpTool.name));
+  assert.equal(hostTools(linkedHost, "read", wt, undefined, registry).some((tool) => tool.name === mcpTool.name), false);
+
+  // Swarm accepts coordinator worktree with worktree-relative files, rejects conflicts and non-coordinator callers.
+  const previous = process.env.PI_CODING_AGENT_DIR;
+  process.env.PI_CODING_AGENT_DIR = join(root, "agent");
+  t.after(() => {
+    if (previous === undefined) delete process.env.PI_CODING_AGENT_DIR;
+    else process.env.PI_CODING_AGENT_DIR = previous;
+  });
+  const session = new Swarm({ sendMessage() {}, appendUsage() {}, getSettings: () => ({}) }, newSwarm(host, "wt"));
+  try {
+    await assert.rejects(
+      session.execute(
+        "coordinator",
+        "swarm_run",
+        { action: "add", name: "bad", brief: "Check", worktree: wt, workspace: "share" },
+        host,
+        signal,
+      ),
+      /either worktree or workspace/,
+    );
+    const added = await session.execute(
+      "coordinator",
+      "swarm_run",
+      { action: "add", name: "wt-worker", brief: "Edit note", worktree: wt, files: ["note.txt"] },
+      host,
+      signal,
+    );
+    assert.equal(added.added[0].cwd, realpathSync(wt));
+    assert.deepEqual(session.board.snapshot().members[1].files, ["note.txt"]);
+    await assert.rejects(
+      session.execute(
+        "wt-worker",
+        "swarm_run",
+        { action: "add", name: "helper", brief: "Sub", worktree: wt },
+        host,
+        signal,
+      ),
+      /Only the coordinator may choose a worktree/,
+    );
+  } finally {
+    await session.close();
+  }
 });

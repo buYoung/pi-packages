@@ -41,6 +41,15 @@ function localPath(cwd: string, input: string) {
   return target;
 }
 
+function sameDir(a: string, b: string) {
+  if (a === b) return true;
+  try {
+    return realpathSync(a) === realpathSync(b);
+  } catch {
+    return false;
+  }
+}
+
 // Never construct an unguarded Pi file or shell tool for a child. The parent still
 // validates each call, emits tool events and applies its approval and result hooks.
 export function hostTools(
@@ -59,7 +68,8 @@ export function hostTools(
   // MCP servers belong to the parent checkout, not to a worker's Git clone.
   // Only ctx.tools grants nested access. The registry supplies metadata, never a grant.
   const tools = host.tools;
-  if (registry && cwd === host.cwd && tools.some((tool) => isMcp(tool.name)) && host.isProjectTrusted()) {
+  const sameCheckout = sameDir(cwd, host.cwd);
+  if (registry && sameCheckout && tools.some((tool) => isMcp(tool.name)) && host.isProjectTrusted()) {
     for (const tool of registry.getAllTools()) if (readOnlyMcp(tool)) allowed.add(tool.name);
   }
   return tools
@@ -94,7 +104,7 @@ export function hostTools(
             throw new Error("This file is outside your assignment.");
           args.path = target;
         }
-        if (tool.name === "bash" && cwd !== host.cwd) {
+        if (tool.name === "bash" && !sameCheckout) {
           const dir = `'${cwd.replaceAll("'", "'\\''")}'`;
           args.command = `cd -- ${dir} && (\n${string(args.command, "command")}\n)`;
         }

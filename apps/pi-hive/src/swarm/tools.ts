@@ -1,5 +1,5 @@
 import { choices, schema, strings, text } from "../runtime/values.ts";
-import { workspaceModes } from "../runtime/workspace.ts";
+import { workspaceModes, worktreeParameter } from "../runtime/workspace.ts";
 
 const sequence = { type: "integer", minimum: 0 };
 export const swarmRun = "swarm_run";
@@ -7,7 +7,7 @@ export const definitions = [
   {
     name: swarmRun,
     description:
-      "Manage this local swarm. Set title, list status or models, add workers, switch an idle member's model, kill workers or manage channels. add needs name and a public brief. Use role=verifier for independent checks. Other assignments default to worker or, for assistants of workers, helper. Omit model to use the configured role. Workers are read-only unless the coordinator assigns an exclusive list of exact project-relative files via files. Workers cannot run shell commands. Use n for identical copies, tasks for distinct slices. Fork from a member only if needed. Workspace defaults to inherit; share and branch start from committed HEAD. New workers have their own conversations. For kill, supply name or, as coordinator, all:true without name.",
+      "Manage this local swarm. Set title, list status or models, add workers, switch an idle member's model, kill workers or manage channels. add needs name and a public brief. Use role=verifier for independent checks. Other assignments default to worker or, for assistants of workers, helper. Omit model to use the configured role. Workers are read-only unless the coordinator assigns an exclusive list of exact project-relative files via files. Workers cannot run shell commands. Use n for identical copies, tasks for distinct slices. Fork from a member only if needed. Workspace defaults to inherit; share and branch start from committed HEAD. The coordinator can instead run workers in an existing Git worktree of this repository with worktree; files are then relative to it. New workers have their own conversations. For kill, supply name or, as coordinator, all:true without name.",
     parameters: schema(
       {
         action: choices("status", "models", "add", "model", "kill", "title", "channel"),
@@ -20,6 +20,7 @@ export const definitions = [
         model: text,
         all: { type: "boolean" },
         workspace: choices(...workspaceModes),
+        worktree: worktreeParameter,
         fork: text,
         title: text,
         channels: strings,
