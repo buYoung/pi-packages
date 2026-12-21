@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.15.10] - 2026-12-21
+
 ### Fixed
 
 - A model that the session's account refuses, such as a separate review model, no longer moves the whole session to another account. Another account serves only the requests for that model, and the session keeps its account for every other model.
