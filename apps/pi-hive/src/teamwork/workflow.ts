@@ -116,7 +116,7 @@ async function specialist(
     const preflight = parse(
       await team.run(
         check,
-        `Inspect prerequisites for ${route}: ${task}. Use tools for evidence. For documents use read on each source. For Lean check state_manager_bin and Lean. For optimization require a runnable benchmark and an independent evaluator. Return only JSON {"status":"READY"|"MISSING"|"OUTAGE","evidence":"..."}. Never install anything.`,
+        `Inspect prerequisites for ${route}: ${task}. Use tools (find, grep, ls, read, or bash where permitted) for evidence. For documents use read on each source. For Lean check state_manager_bin and Lean. For optimization require a runnable benchmark and an independent evaluator. Return only JSON {"status":"READY"|"MISSING"|"OUTAGE","evidence":"..."}. Never install anything.`,
         { direct: true, readOnly: route === "document" },
       ),
     );
@@ -229,7 +229,7 @@ async function specialist(
             ? "Run a substantive check with the deliverable path as an argument."
             : route === "mathematics"
               ? "Check the derivation."
-              : "Inspect the result independently using tools.";
+              : "Inspect the result independently using find, grep, ls, and read (or check commands where applicable).";
     const activity = actors.map(({ role, worker, evidence, cwd }) => ({
       role: role.key,
       calls: [...worker.calls],

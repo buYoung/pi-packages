@@ -98,11 +98,12 @@ export async function showBoard(
   swarm?: Swarm,
   channel?: string,
   levels?: ModelLevels,
+  initialTrace?: string,
 ) {
   // An open view may outlive the last worker or the entire run.
   const board = new Board(id);
   try {
-    return await renderBoard(ctx, board, mask, swarm, channel, levels);
+    return await renderBoard(ctx, board, mask, swarm, channel, levels, initialTrace);
   } finally {
     board.close();
   }
@@ -115,6 +116,7 @@ async function renderBoard(
   swarm?: Swarm,
   channel?: string,
   levels?: ModelLevels,
+  initialTrace?: string,
 ) {
   const pointer = swarm?.pointer ?? restore(ctx);
   const initial = board.snapshot();
@@ -150,14 +152,26 @@ async function renderBoard(
   let handle: OverlayHandle | undefined;
   await ctx.ui.custom<void>(
     (tui, theme, _keys, done) => {
+      const initialIndex = initialTrace ? initial.members.findIndex((m) => m.name === initialTrace) : -1;
+      const initialMember = initialIndex >= 0 ? initial.members[initialIndex] : undefined;
+      const initialCanTrace =
+        initialMember !== undefined && initialMember.node === pointer.node && initialMember.name !== pointer.actor;
+      const parsedCreated = initial.createdAt ? Date.parse(initial.createdAt) : Number.NaN;
+      const fallbackStartedAt = Number.isFinite(parsedCreated)
+        ? parsedCreated
+        : initial.posts.length > 0
+          ? Date.parse(initial.posts.at(0)?.time ?? "")
+          : undefined;
       const cursor: BoardCursor = {
-        pane: "posts",
-        worker: 0,
+        pane: initialIndex >= 0 ? "roster" : "posts",
+        worker: Math.max(0, initialIndex),
         post: 0,
         follow: true,
         zoom: false,
+        overview: false,
         message: true,
         expanded: new Set(),
+        trace: initialCanTrace ? initialMember.name : undefined,
         expandSteps: false,
         expandedSteps: new Set(),
         traceFollow: true,
@@ -232,6 +246,8 @@ async function renderBoard(
           (pointer.actor === "coordinator" || target.owner === pointer.actor);
         return {
           state,
+          boardId: board.id,
+          startedAt: swarm?.startedAt ?? (Number.isFinite(fallbackStartedAt) ? fallbackStartedAt : undefined),
           posts,
           current,
           target,
@@ -287,6 +303,7 @@ async function renderBoard(
         if (matchesKey(key, Key.alt("x")) || matchesKey(key, Key.alt("w"))) return close();
         if (matchesKey(key, Key.escape)) {
           if (cursor.trace) cursor.trace = undefined;
+          else if (cursor.overview) cursor.overview = false;
           else if (cursor.zoom) cursor.zoom = false;
           else if (cursor.pane === "message") cursor.pane = "posts";
           else if (cursor.filter) filterBy(frame);
@@ -308,6 +325,16 @@ async function renderBoard(
             else if (next >= max) cursor.traceFollow = true;
             cursor.scroll = next;
           }
+          return;
+        }
+        if (key === "v") {
+          cursor.overview = !cursor.overview;
+          cursor.scroll = 0;
+          return;
+        }
+        if (cursor.overview) {
+          const max = lastScreen?.maxScroll ?? Number.MAX_SAFE_INTEGER;
+          cursor.scroll = move(key, cursor.scroll, max + 1, page);
           return;
         }
         if (matchesKey(key, Key.tab) || matchesKey(key, Key.shift("tab"))) {
@@ -351,13 +378,17 @@ async function renderBoard(
         if (!screen) return { handled: true };
         const frame = snapshot();
         if (event.type === "wheel" && event.wheelDelta) {
-          const { rosterRange, postsRange, messageRange, traceRange } = screen.hitMap;
+          const { rosterRange, postsRange, messageRange, traceRange, overviewRange } = screen.hitMap;
           const delta = event.wheelDelta < 0 ? -1 : 1;
           if (cursor.trace && traceRange) {
             const next = Math.max(0, Math.min(screen.maxScroll, screen.scroll + event.wheelDelta));
             cursor.scroll = next;
             if (event.wheelDelta < 0) cursor.traceFollow = false;
             else if (next >= screen.maxScroll) cursor.traceFollow = true;
+            return { handled: true, render: true };
+          }
+          if (cursor.overview && overviewRange) {
+            cursor.scroll = Math.max(0, Math.min(screen.maxScroll, screen.scroll + event.wheelDelta));
             return { handled: true, render: true };
           }
           if (rosterRange && event.y >= rosterRange.start && event.y < rosterRange.end && frame.state.members.length) {
@@ -387,6 +418,9 @@ async function renderBoard(
         if (event.type === "press") {
           pressedRoster = undefined;
           pressedPost = undefined;
+          if (cursor.overview && !cursor.trace) {
+            return { handled: true, focus: true };
+          }
           if (hit?.kind === "roster") {
             const wasSelected = cursor.pane === "roster" && cursor.worker === hit.workerIndex;
             pressedRoster = { name: hit.memberName, wasSelected };
@@ -419,8 +453,19 @@ async function renderBoard(
           pressedRoster = undefined;
           pressedPost = undefined;
           if (hit?.kind === "roster") {
+            const member = frame.state.members[hit.workerIndex];
+            if (cursor.overview && !cursor.trace) {
+              cursor.worker = hit.workerIndex;
+              if (member && member.node === pointer.node && member.name !== pointer.actor) {
+                openTrace(member.name);
+              } else if (member) {
+                cursor.overview = false;
+                cursor.pane = "roster";
+                cursor.details = member.name;
+              }
+              return { handled: true, render: true };
+            }
             if ((event.clickCount ?? 1) >= 2 || (priorRoster?.name === hit.memberName && priorRoster.wasSelected)) {
-              const member = frame.state.members[hit.workerIndex];
               if (member && member.node === pointer.node && member.name !== pointer.actor) {
                 openTrace(member.name);
               } else if (member) {
@@ -430,6 +475,16 @@ async function renderBoard(
             return { handled: true, render: true };
           }
           if (hit?.kind === "post") {
+            if (cursor.overview && !cursor.trace) {
+              const filtered = index(frame.state.posts, frame.state.members.length, cursor.filter);
+              const position = filtered.position(hit.seq);
+              cursor.overview = false;
+              cursor.pane = "posts";
+              cursor.post = position >= 0 ? position : Math.max(0, Math.min(frame.posts.length - 1, hit.postIndex));
+              cursor.follow = cursor.post === frame.posts.length - 1;
+              cursor.scroll = 0;
+              return { handled: true, render: true };
+            }
             if ((event.clickCount ?? 1) >= 2 || (priorPost?.seq === hit.seq && priorPost.wasSelected)) {
               if (!cursor.expanded.delete(hit.seq)) cursor.expanded.add(hit.seq);
             }

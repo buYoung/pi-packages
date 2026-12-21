@@ -89,8 +89,8 @@ const fallback = "Applies to roles without a model.";
 const descriptions: Record<Slot, string> = {
   boost: fallback,
   "boost.coordinator": "Flags unfinished work and risks.",
-  "boost.worker": "Implements or investigates the task (and parallel sub-workers).",
-  "boost.improvement": "Finds and fixes gaps in the first pass.",
+  "boost.worker": "Orchestrates and runs coding or investigation passes (and parallel sub-workers).",
+  "boost.improvement": "Runs adversarial review and fixes gaps in the first pass.",
   "boost.verifier": "Checks changes or sources independently.",
   swarm: fallback,
   "swarm.worker": "Handles one part of the shared task.",
@@ -99,7 +99,8 @@ const descriptions: Record<Slot, string> = {
   teamwork: fallback,
   "teamwork.planning": "Clarifies the task and assigns work.",
   "teamwork.work": "Investigates or implements a solution.",
-  "teamwork.review": "Reviews specs, writes and runs tests, audits code, and challenges edge cases.",
+  "teamwork.checks": "Writes and runs canonical build and test checks.",
+  "teamwork.review": "Reviews specs, audits code, and challenges edge cases.",
   "teamwork.synthesis": "Combines findings into one answer.",
 };
 

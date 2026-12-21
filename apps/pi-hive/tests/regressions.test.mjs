@@ -20,6 +20,7 @@ import { BoostEvidence } from "../src/boost-evidence.ts";
 import { boost } from "../src/boost.ts";
 import register from "../src/index.ts";
 import { learn } from "../src/learn.ts";
+import { preferences, saveSelection } from "../src/models/preferences.ts";
 import { workerContext } from "../src/runtime/context.ts";
 import { builtin, diagnoseMaskedMutation } from "../src/runtime/masking.ts";
 import { answer, Worker } from "../src/runtime/model.ts";
@@ -33,6 +34,7 @@ import { History } from "../src/swarm/history.ts";
 import { assignFiles, ownsFile } from "../src/swarm/ownership.ts";
 import { newSwarm, resumeAddressed, restore, Swarm } from "../src/swarm/runtime.ts";
 import { showBoard } from "../src/swarm/view.ts";
+import { createSwarmWidget } from "../src/swarm/widget.ts";
 import { Evidence } from "../src/teamwork/evidence.ts";
 import { Team } from "../src/teamwork/team.ts";
 import { teamwork } from "../src/teamwork/workflow.ts";
@@ -1827,7 +1829,7 @@ test("Boost DeepCoder dispatches parallel workers on disjoint files, records par
   );
 
   assert.equal(maxConcurrentSubs, 2);
-  assert.ok(subToolsSeen.every((names) => !names.includes("bash") && !names.includes("dispatch_workers")));
+  assert.ok(subToolsSeen.every((names) => names.includes("bash") && !names.includes("dispatch_workers")));
   assert.match(report, /Verification: Both files verified/);
   assert.match(report, /WorkerL0:alpha changed \["a\.ts"\]/);
   assert.match(report, /WorkerL0:beta changed \["b\.ts"\]/);
@@ -3487,13 +3489,18 @@ test("register(pi) wires live widgets, hive-run persistence, /resume hydration, 
     assert.equal(widgets.at(-1)?.mounted, false);
     assert.ok(entries.some(([type, data]) => type === "hive-run" && data?.id === lastRequestId));
 
-    // When a Swarm is active (and no Boost/Teamwork run is active), Alt+W dispatches to the Swarm board.
+    // When a Swarm is active (and no Boost/Teamwork run is active), Alt+W dispatches to the Swarm board
+    // and hive-swarm mounts aboveEditor and clears cleanly on /swarm stop.
     await commands.get("swarm")("Inspect board", host);
+    assert.ok(widgets.some((w) => w.key === "hive-swarm" && w.mounted === true && w.placement === "aboveEditor"));
     const boardPromise = altWHandler(host);
     await new Promise((resolve) => setImmediate(resolve));
     assert.match(activeOverlayLines[0] ?? "", /Swarm board/);
     activeOverlayClose?.();
     await boardPromise;
+    await commands.get("swarm")("stop", host);
+    assert.equal(widgets.at(-1)?.key, "hive-swarm");
+    assert.equal(widgets.at(-1)?.mounted, false);
   } finally {
     await hooks.get("session_shutdown")();
   }
@@ -4281,8 +4288,24 @@ test("Swarm enforces sticky forbidsShell across swarm_start and /swarm, checks a
         /Shell commands are forbidden/,
       );
 
-      // Dirtying isolated clone before kill produces a warning and deletes the clone root directory.
+      // Dirtying isolated clone allows coordinator action: "diff" (masked) before kill warning & cleanup.
+      const diffSecret = "syntheticDiffSecret9876543210";
+      writeFileSync(join(cloneCwd, "note.txt"), `main\nAuthorization: Bearer ${diffSecret}\n`);
       writeFileSync(join(cloneCwd, "uncommitted.txt"), "dirty\n");
+      const diffRes = JSON.parse((await callRun({ action: "diff", name: "runner" })).content[0].text);
+      assert.equal(diffRes.name, "runner");
+      assert.equal(diffRes.workspace, "share");
+      assert.equal(diffRes.cwd, cloneCwd);
+      assert.match(diffRes.status, /note\.txt/);
+      assert.match(diffRes.diff_stat, /note\.txt/);
+      assert.match(diffRes.diff, /\[REDACTED\]/);
+      assert.doesNotMatch(JSON.stringify(diffRes), new RegExp(diffSecret));
+      assert.match(diffRes.land_hint, /Inspect and land changes/);
+      await assert.rejects(
+        callRun({ action: "diff", name: "coordinator" }),
+        /does not have an isolated workspace clone/,
+      );
+
       const killed = JSON.parse((await callRun({ action: "kill", name: "runner" })).content[0].text);
       assert.equal(killed.length, 1);
       assert.match(killed[0].warning, /uncommitted changes/);
@@ -5304,4 +5327,748 @@ test("Teamwork Evidence treats read-only shell grep/cat probes as non-blocking w
   await b2.run({ command: "pnpm test:unit" }, signal);
   assert.equal(gate2.hasBlockingAuditFailure, false);
   assert.equal(gate2.hasBlockingFailure, true);
+});
+
+test("hostTools appends cwd-confined pure-Node grep, find, and ls fallbacks without duplicating host tools", async (t) => {
+  const cwd = project(t);
+  const outside = project(t);
+  mkdirSync(join(cwd, "src", "nested"), { recursive: true });
+  mkdirSync(join(cwd, ".git"), { recursive: true });
+  mkdirSync(join(cwd, "node_modules", "pkg"), { recursive: true });
+  writeFileSync(join(cwd, "src", "alpha.ts"), "export const NEEDLE = 'hello';\n");
+  writeFileSync(join(cwd, "src", "nested", "beta.js"), "const needle = 'world';\n");
+  writeFileSync(join(cwd, "bin.dat"), Buffer.from([0x4e, 0x45, 0x00, 0x44, 0x4c, 0x45]));
+  writeFileSync(join(cwd, "huge.txt"), `${"a".repeat(520 * 1024)}\nNEEDLE\n`);
+  writeFileSync(join(cwd, ".git", "config"), "NEEDLE in git\n");
+  writeFileSync(join(cwd, "node_modules", "pkg", "index.js"), "NEEDLE in deps\n");
+  writeFileSync(join(outside, "secret.txt"), "NEEDLE outside\n");
+  symlinkSync(outside, join(cwd, "escape-link"));
+  symlinkSync(join(cwd, "src"), join(cwd, "src", "loop"));
+
+  const signal = new AbortController().signal;
+  const { host } = fixture(cwd);
+  const tools = hostTools(host, "read");
+  assert.equal(tools[0].name, "read");
+  assert.deepEqual(
+    tools.map((tool) => tool.name),
+    ["read", "grep", "find", "ls"],
+  );
+  const byName = new Map(tools.map((tool) => [tool.name, tool]));
+
+  // grep: default skips binary, >512KB, .git, node_modules, outside symlinks, and symlink cycles.
+  const regexOut = await byName.get("grep").run({ pattern: "NEEDLE" }, signal);
+  assert.match(regexOut, /^src\/alpha\.ts:1: export const NEEDLE/);
+  assert.doesNotMatch(regexOut, /bin\.dat|huge\.txt|\.git|node_modules|secret\.txt/);
+
+  const ciOut = await byName.get("grep").run({ pattern: "needle", literal: true, ignoreCase: true, glob: "*.js" }, signal);
+  assert.match(ciOut, /src\/nested\/beta\.js:1:/);
+  assert.doesNotMatch(ciOut, /alpha\.ts/);
+
+  const explicitDep = await byName.get("grep").run({ pattern: "NEEDLE", path: "node_modules/pkg" }, signal);
+  assert.match(explicitDep, /node_modules\/pkg\/index\.js:1:/);
+
+  await assert.rejects(byName.get("grep").run({ pattern: "[" }, signal), /Invalid regex pattern/);
+  await assert.rejects(byName.get("grep").run({ pattern: "NEEDLE", path: "escape-link" }, signal), /outside this worker's workspace/);
+
+  // find: glob matching (*, **, ?, {ts,js}) with default exclusions and confinement.
+  const found = await byName.get("find").run({ pattern: "**/*.{ts,js}" }, signal);
+  assert.match(found, /src\/alpha\.ts/);
+  assert.match(found, /src\/nested\/beta\.js/);
+  assert.doesNotMatch(found, /node_modules|secret\.txt/);
+  const questionFound = await byName.get("find").run({ pattern: "bet?.js" }, signal);
+  assert.match(questionFound, /src\/nested\/beta\.js/);
+  await assert.rejects(byName.get("find").run({ pattern: "*", path: "../" }, signal), /outside this worker's workspace/);
+
+  // ls: sorted entries with trailing / on dirs and symlink escape rejection.
+  const listed = await byName.get("ls").run({ path: "src" }, signal);
+  assert.match(listed, /alpha\.ts/);
+  assert.match(listed, /nested\//);
+  await assert.rejects(byName.get("ls").run({ path: "escape-link" }, signal), /outside this worker's workspace/);
+
+  // Non-duplication: when host provides grep/find/ls, host.executeTool is used instead of fallback.
+  const hostCalls = [];
+  const hostWithSearch = {
+    ...host,
+    tools: [
+      createReadTool(cwd),
+      { name: "grep", description: "Host grep", parameters: { type: "object", properties: {} } },
+      { name: "find", description: "Host find", parameters: { type: "object", properties: {} } },
+      { name: "ls", description: "Host ls", parameters: { type: "object", properties: {} } },
+    ],
+    executeTool: async (name) => {
+      hostCalls.push(name);
+      return { result: { content: [{ type: "text", text: `host:${name}` }] } };
+    },
+  };
+  const dedupTools = hostTools(hostWithSearch, "read");
+  assert.deepEqual(
+    dedupTools.map((tool) => tool.name),
+    ["read", "grep", "find", "ls"],
+  );
+  assert.equal(await dedupTools[1].run({ pattern: "x" }, signal), "host:grep");
+  assert.deepEqual(hostCalls, ["grep"]);
+
+  // Untrusted project and hosts without read tool do not receive fallbacks.
+  assert.deepEqual(
+    hostTools({ ...host, isProjectTrusted: () => false }, "read").map((tool) => tool.name),
+    ["read"],
+  );
+  assert.deepEqual(
+    hostTools({ ...host, tools: [{ name: "bash", description: "Bash", parameters: {} }] }, "test").map((tool) => tool.name),
+    ["bash"],
+  );
+});
+
+test("Boost grants allowlisted checks to DeepCoderWorkers with race-safe BoostEvidence and fans out multi-file ImprovementWorker critics", async (t) => {
+  // Part A: BoostEvidence concurrent writeEpoch and checkSeq race guards.
+  {
+    const cwd = project(t);
+    const signal = new AbortController().signal;
+    const check1Started = Promise.withResolvers();
+    const releaseCheck1 = Promise.withResolvers();
+    let checkCalls = 0;
+    const proof = new BoostEvidence(cwd, undefined, ["build", "test"]);
+    const [write, bash] = proof.observe([
+      {
+        name: "write",
+        run: async ({ path, content }) => {
+          writeFileSync(join(cwd, path), content);
+          return "ok";
+        },
+      },
+      {
+        name: "bash",
+        run: async ({ command }) => {
+          checkCalls++;
+          if (command === "build" && checkCalls === 1) {
+            check1Started.resolve();
+            await releaseCheck1.promise;
+            return "stale build pass";
+          }
+          if (command === "test" && checkCalls === 3) {
+            await releaseCheck1.promise;
+            return "older test pass";
+          }
+          if (command === "test" && checkCalls === 4) {
+            throw new Error("newer test failure");
+          }
+          return "ok";
+        },
+      },
+    ]);
+    const [read] = proof.observe([{ name: "read", run: async ({ path }) => readFileSync(join(cwd, path), "utf8") }], true);
+
+    // 1. Stale check started before a concurrent write cannot credit passedChecks when it finishes afterward.
+    await write.run({ path: "a.ts", content: "v1\n" }, signal);
+    const staleBuild = bash.run({ command: "build" }, signal);
+    await check1Started.promise;
+    await write.run({ path: "a.ts", content: "v2\n" }, signal);
+    releaseCheck1.resolve();
+    await staleBuild;
+    assert.equal(proof.allChecksPassed(), false);
+
+    // 2. Older passing check finishing after a newer failing check cannot clear the newer failure.
+    const slowPass = Promise.withResolvers();
+    const proof2 = new BoostEvidence(cwd, undefined, ["test"]);
+    let testRuns = 0;
+    const [write2, bash2] = proof2.observe([
+      {
+        name: "write",
+        run: async ({ path, content }) => {
+          writeFileSync(join(cwd, path), content);
+          return "ok";
+        },
+      },
+      {
+        name: "bash",
+        run: async () => {
+          testRuns++;
+          if (testRuns === 1) {
+            await slowPass.promise;
+            return "older pass";
+          }
+          if (testRuns === 2) throw new Error("newer fail");
+          return "latest pass";
+        },
+      },
+    ]);
+    await write2.run({ path: "b.ts", content: "v1\n" }, signal);
+    const olderPass = bash2.run({ command: "test" }, signal);
+    await assert.rejects(bash2.run({ command: "test" }, signal), /newer fail/);
+    slowPass.resolve();
+    await olderPass;
+    await proof2.observe([{ name: "read", run: async ({ path }) => readFileSync(join(cwd, path), "utf8") }], true)[0].run(
+      { path: "b.ts" },
+      signal,
+    );
+    assert.match(proof2.objection(true), /verification command/);
+
+    await bash2.run({ command: "test" }, signal);
+    await proof2.observe([{ name: "read", run: async ({ path }) => readFileSync(join(cwd, path), "utf8") }], true)[0].run(
+      { path: "b.ts" },
+      signal,
+    );
+    assert.equal(proof2.objection(true), undefined);
+    void read;
+  }
+
+  // Part B: DeepCoderWorker allowlisted bash + strict owns, scout isolation, and multi-file ImprovementWorker 2-critic fan-out.
+  {
+    const cwd = isolatedProject(t);
+    const { host, model } = fixture(cwd);
+    host.tools = [
+      createReadTool(cwd),
+      { name: "write", description: "Write", parameters: { type: "object", properties: {} } },
+      { name: "edit", description: "Edit", parameters: { type: "object", properties: {} } },
+      { name: "bash", description: "Bash", parameters: { type: "object", properties: {} } },
+    ];
+    host.executeTool = async (name, args, { signal }) => {
+      if (name === "read") return { result: await host.tools[0].execute("r", args, signal) };
+      if (name === "write") {
+        writeFileSync(args.path, args.content);
+        return { result: { content: [{ type: "text", text: "written" }] } };
+      }
+      return { result: { content: [{ type: "text", text: `ok:${args.command}` }] } };
+    };
+
+    const scoutTools = [];
+    const coderTools = [];
+    const criticTools = [];
+    let improvementPrompt = "";
+    let activeCritics = 0;
+    let maxCriticConcurrent = 0;
+    const criticsBarrier = Promise.withResolvers();
+    const turns = new Map();
+
+    model.setResponses(
+      Array(30).fill(async (context, options) => {
+        const role = workerRole(context);
+        const header = workerHeader(context);
+        const turn = (turns.get(options.sessionId) ?? 0) + 1;
+        turns.set(options.sessionId, turn);
+
+        if (role === "DeepCoderWorkerL0") {
+          if (turn === 1) {
+            return toolUse("dispatch_workers", {
+              workers: [{ name: "scout", task: "Map workspace", files: [] }],
+            });
+          }
+          if (turn === 2) {
+            return toolUse("dispatch_workers", {
+              workers: [
+                { name: "mod-a", task: "Write a.ts and run check", files: ["a.ts"] },
+                { name: "mod-b", task: "Write b.ts", files: ["b.ts"] },
+              ],
+            });
+          }
+          if (turn === 3) return toolUse("bash", { command: "npm test" });
+          return fauxAssistantMessage("Orchestrated both modules and verified.");
+        }
+        if (role === "DeepInvestigatorWorker") {
+          if (header.includes("Map workspace")) {
+            scoutTools.push(context.tools.map((tool) => tool.name));
+            return fauxAssistantMessage("Mapped workspace.");
+          }
+          criticTools.push(context.tools.map((tool) => tool.name));
+          activeCritics++;
+          maxCriticConcurrent = Math.max(maxCriticConcurrent, activeCritics);
+          if (maxCriticConcurrent === 2) criticsBarrier.resolve();
+          await criticsBarrier.promise;
+          activeCritics--;
+          return fauxAssistantMessage("Critic audit clean.");
+        }
+        if (role === "DeepCoderWorker") {
+          coderTools.push(context.tools.map((tool) => tool.name));
+          const isA = header.includes('["a.ts"]');
+          if (turn === 1) {
+            return toolUse("write", { path: isA ? "a.ts" : "b.ts", content: `export const x = ${isA ? 1 : 2};\n` });
+          }
+          if (isA && turn === 2) return toolUse("bash", { command: "npm test" });
+          return fauxAssistantMessage(`Done ${isA ? "a.ts" : "b.ts"}`);
+        }
+        if (role === "DeepCoderImprovementWorker") {
+          improvementPrompt = header;
+          if (turn === 1) {
+            return toolUse("dispatch_workers", {
+              workers: [
+                { name: "critic-contracts", task: "Check contracts", files: [] },
+                { name: "critic-edges", task: "Check edge cases", files: [] },
+              ],
+            });
+          }
+          return fauxAssistantMessage("Both critics passed.");
+        }
+        if (role === "DeepCoder") return fauxAssistantMessage("Verify a.ts and b.ts.");
+        if (role === "Boost verifier") {
+          if (turn === 1) {
+            return fauxAssistantMessage([fauxToolCall("read", { path: "a.ts" }), fauxToolCall("read", { path: "b.ts" })], {
+              stopReason: "toolUse",
+            });
+          }
+          return fauxAssistantMessage('{"complete":true,"blocked":false,"summary":"Verified all","remaining":""}');
+        }
+        throw new Error(`Unexpected role: ${role}`);
+      }),
+    );
+
+    const report = await boost(
+      host,
+      "Implement a.ts and b.ts",
+      "DeepCoder",
+      join(cwd, "boost-w4b"),
+      new AbortController().signal,
+      () => {},
+      undefined,
+      undefined,
+      { checks: ["npm test"] },
+    );
+    assert.match(report, /Verification: Verified all/);
+    assert.ok(scoutTools.length === 1 && !scoutTools[0].includes("bash") && !scoutTools[0].includes("write"));
+    assert.ok(coderTools.length >= 2 && coderTools.every((names) => names.includes("bash") && names.includes("write")));
+    assert.equal(maxCriticConcurrent, 2);
+    assert.ok(criticTools.every((names) => !names.includes("bash") && !names.includes("write")));
+    assert.match(improvementPrompt, /2 parallel read-only adversarial critics/);
+
+    // forbidsShell / omitted checks still withhold bash from DeepCoderWorker sub-workers.
+    const noBashSubTools = [];
+    const noBashTurns = new Map();
+    model.setResponses(
+      Array(15).fill((context, options) => {
+        const role = workerRole(context);
+        const turn = (noBashTurns.get(options.sessionId) ?? 0) + 1;
+        noBashTurns.set(options.sessionId, turn);
+        if (role === "DeepCoderWorkerL0") {
+          if (turn === 1) {
+            return toolUse("dispatch_workers", { workers: [{ name: "sub", task: "Write c.ts", files: ["c.ts"] }] });
+          }
+          return fauxAssistantMessage("Done");
+        }
+        if (role === "DeepCoderWorker") {
+          noBashSubTools.push(context.tools.map((tool) => tool.name));
+          return turn === 1 ? toolUse("write", { path: "c.ts", content: "export const c = 1;\n" }) : fauxAssistantMessage("Wrote c.ts");
+        }
+        if (role === "DeepCoderImprovementWorker") return fauxAssistantMessage("Clean");
+        if (role === "DeepCoder") return fauxAssistantMessage("Verify c.ts");
+        if (turn === 1) return toolUse("read", { path: "c.ts" });
+        return fauxAssistantMessage('{"complete":true,"blocked":false,"summary":"ok","remaining":""}');
+      }),
+    );
+    const noShellReport = await boost(
+      host,
+      "Implement c.ts. No shell commands.",
+      "DeepCoder",
+      join(cwd, "boost-noshell"),
+      new AbortController().signal,
+      () => {},
+      undefined,
+      undefined,
+      { checks: ["npm test"] },
+    );
+    assert.match(noShellReport, /Verification: ok/);
+    assert.ok(noBashSubTools.length >= 1 && noBashSubTools.every((names) => !names.includes("bash")));
+  }
+});
+
+test("Swarm widget, Overview mode, initialTrace click-through, and zero-token stall watchdog work end to end", async (t) => {
+  const cwd = isolatedProject(t);
+  const { host, model } = fixture(cwd);
+  const secret = "SWARM_WIDGET_SECRET_88";
+  const mask = redactToken(secret);
+  const notices = [];
+  const signal = new AbortController().signal;
+
+  const w1Started = Promise.withResolvers();
+  const releaseW1 = Promise.withResolvers();
+  let w1Wakes = 0;
+  model.setResponses(
+    Array(20).fill(async (context) => {
+      const role = workerRole(context);
+      if (role === "w1") {
+        w1Wakes++;
+        if (w1Wakes === 1) {
+          w1Started.resolve();
+          await releaseW1.promise;
+          return toolUse("swarm_wait", {});
+        }
+        return fauxAssistantMessage("@coordinator [done] recovered by watchdog");
+      }
+      return toolUse("swarm_wait", {});
+    }),
+  );
+
+  const pointer = newSwarm(host, `Mission ${secret}`);
+  const session = new Swarm(
+    {
+      sendMessage: (m) => notices.push(m.content),
+      appendUsage() {},
+      getSettings: () => ({}),
+    },
+    pointer,
+    mask,
+    { watchdogIntervalMs: 25, stallThresholdMs: 45 },
+  );
+  session.started();
+  const call = (actor, tool, args) => session.execute(actor, tool, args, host, signal);
+
+  try {
+    await call("coordinator", "swarm_run", {
+      action: "add",
+      name: "w",
+      brief: "Extra workers",
+      n: 4,
+    });
+    for (let i = 0; i < 40; i++) {
+      const extras = session.board.snapshot().members.filter((m) => m.name.startsWith("w-"));
+      if (extras.length === 4 && extras.every((m) => m.status === "waiting")) break;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    await call("coordinator", "swarm_run", {
+      action: "add",
+      name: "w1",
+      brief: "Primary worker",
+    });
+    await w1Started.promise;
+    await call("coordinator", "post_message", { text: "@w1 [blocked] milestone note" });
+
+    // Non-coordinator and non-isolated action: "diff" rejections.
+    await assert.rejects(
+      call("w1", "swarm_run", { action: "diff", name: "w1" }),
+      /Only the coordinator may inspect isolated clone diffs/,
+    );
+    await assert.rejects(
+      call("coordinator", "swarm_run", { action: "diff", name: "w1" }),
+      /does not have an isolated workspace clone/,
+    );
+
+    // Part A: createSwarmWidget caps at 6 lines, prioritizes working worker w1 even though added last, masks dynamically, and handles Path B clicks.
+    const opened = [];
+    const tui = { requestRender() {}, terminal: { rows: 30 } };
+    const widget = createSwarmWidget({
+      getSwarm: () => session,
+      getMask: () => mask,
+      onOpen: (memberName) => opened.push(memberName),
+      tui,
+      theme: plainTheme(),
+    });
+    try {
+      const lines = widget.render(100);
+      assert.equal(lines.length, 6);
+      assert.match(lines[0], /Swarm · Mission \{\{REDACTED\}\}/);
+      assert.doesNotMatch(lines.join("\n"), new RegExp(secret));
+      const w1Row = lines.findIndex((line) => line.includes("w1"));
+      assert.ok(w1Row >= 1 && w1Row <= 4, "working worker w1 is prioritized into visible rows");
+      assert.match(lines[5], /\+1 more/);
+      assert.equal(widget.handleMouse(mouseEvent("press", w1Row)), undefined);
+      assert.deepEqual(widget.handleMouse(mouseEvent("click", 0)), { handled: true });
+      assert.deepEqual(widget.handleMouse(mouseEvent("click", w1Row)), { handled: true });
+      assert.deepEqual(widget.handleMouse(mouseEvent("click", 5)), { handled: true });
+      assert.deepEqual(opened, [undefined, "w1", undefined]);
+    } finally {
+      widget.dispose();
+    }
+
+    // showBoard with initialTrace opens directly on w1's Trajectory; Esc -> board -> v -> Overview -> click worker -> Trace -> Alt+W.
+    let closed = false;
+    const uiHost = {
+      ...host,
+      hasUI: true,
+      mode: "tui",
+      ui: {
+        custom: (factory, options) =>
+          new Promise((resolve) => {
+            let comp;
+            const done = () => {
+              closed = true;
+              comp?.dispose?.();
+              resolve(undefined);
+            };
+            options?.onHandle?.({ isFocused: () => true });
+            comp = factory(tui, plainTheme(), undefined, done);
+            const traceLines = comp.render(100);
+            assert.ok(traceLines.some((line) => line.includes("Trajectory — w1")));
+            comp.handleInput("\x1b");
+            assert.match(comp.render(100)[0], /Swarm board/);
+            comp.handleInput("v");
+            const overviewLines = comp.render(100);
+            assert.ok(overviewLines.some((line) => line.includes("Overview ·")));
+            assert.ok(overviewLines.some((line) => line.includes("Recent milestones")));
+            const w1OverviewRow = overviewLines.findIndex((line) => line.includes("w1") && line.includes("working"));
+            assert.ok(w1OverviewRow >= 0);
+            assert.equal(comp.handleMouse(mouseEvent("press", w1OverviewRow)).handled, true);
+            assert.equal(comp.handleMouse(mouseEvent("click", w1OverviewRow)).handled, true);
+            assert.ok(comp.render(100).some((line) => line.includes("Trajectory — w1")));
+            comp.handleInput("\x1b");
+            assert.ok(comp.render(100).some((line) => line.includes("Overview ·")));
+            comp.handleInput("\x1b");
+            assert.match(comp.render(100)[0], /Swarm board/);
+            comp.handleInput("v");
+            assert.ok(comp.render(100).some((line) => line.includes("Overview ·")));
+            comp.handleInput("v");
+            assert.match(comp.render(100)[0], /Swarm board/);
+            comp.handleInput("\x1bw");
+          }),
+      },
+    };
+    await showBoard(uiHost, pointer.id, mask, session, undefined, undefined, "w1");
+    assert.equal(closed, true);
+
+    // Part B: Watchdog Case A (recover orphaned working state) and Case B (single deduplicated [stall] notice).
+    releaseW1.resolve();
+    for (let i = 0; i < 40; i++) {
+      const m = session.board.snapshot().members.find((row) => row.name === "w1");
+      if (m?.status === "waiting") break;
+      await new Promise((resolve) => setTimeout(resolve, 15));
+    }
+
+    // Force orphaned "working" status in board DB while w1 has no active local promise -> Watchdog Case A re-launches w1!
+    session.board.change((s) => {
+      const target = s.members.find((row) => row.name === "w1");
+      target.status = "working";
+    });
+    for (let i = 0; i < 40 && w1Wakes < 2; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 15));
+    }
+    assert.equal(w1Wakes, 2);
+
+    // Settle coordinator so Watchdog Case B fires ONCE after stallThresholdMs (deduplicated across repeated ticks).
+    for (let i = 0; i < 40; i++) {
+      const allIdle = session.board
+        .snapshot()
+        .members.filter((m) => m.name !== "coordinator")
+        .every((m) => m.status === "waiting");
+      if (allIdle) break;
+      await new Promise((resolve) => setTimeout(resolve, 15));
+    }
+    // Let coordinator receive w1's report, finish its turn without closing or dispatching, then go idle.
+    session.settled(false);
+    await new Promise((resolve) => setImmediate(resolve));
+    session.started();
+    notices.length = 0;
+    session.settled(false);
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    const stallNotices = notices.filter((msg) => /\[stall\] No active workers/.test(msg));
+    assert.equal(stallNotices.length, 1);
+
+    // Closing the board stops the watchdog cleanly.
+    await call("coordinator", "post_message", { text: "[done] finished" });
+    assert.equal(session.board.snapshot().completed, true);
+  } finally {
+    releaseW1.resolve();
+    await session.close();
+  }
+});
+
+test("Preferences route teamwork.checks with Project > Global fallback and Teamwork engineering supports parallel research mode", async (t) => {
+  // Part A: teamwork.checks -> teamwork.review -> teamwork with strict Project > Global precedence and Team role routing.
+  {
+    const cwd = isolatedProject(t);
+    const { host } = fixture(cwd);
+    const mk = (id) => ({ ...host.model, id, name: id });
+    const mGlobalDefault = mk("global-default");
+    const mGlobalReview = mk("global-review");
+    const mGlobalChecks = mk("global-checks");
+    const mProjReview = mk("proj-review");
+    const mProjChecks = mk("proj-checks");
+    host.scopedModels = [mGlobalDefault, mGlobalReview, mGlobalChecks, mProjReview, mProjChecks].map((model) => ({
+      model,
+    }));
+
+    saveSelection(host, "Global", "teamwork", { model: mGlobalDefault });
+    assert.equal(preferences(host).resolve("teamwork.checks")?.model.id, "global-default");
+
+    saveSelection(host, "Global", "teamwork.review", { model: mGlobalReview });
+    assert.equal(preferences(host).resolve("teamwork.checks")?.model.id, "global-review");
+
+    saveSelection(host, "Global", "teamwork.checks", { model: mGlobalChecks });
+    assert.equal(preferences(host).resolve("teamwork.checks")?.model.id, "global-checks");
+    assert.equal(preferences(host).resolve("teamwork.review")?.model.id, "global-review");
+
+    // Project teamwork.review overrides Global teamwork.checks when Project teamwork.checks is unset.
+    saveSelection(host, "Project", "teamwork.review", { model: mProjReview });
+    assert.equal(preferences(host).resolve("teamwork.checks")?.model.id, "proj-review");
+
+    saveSelection(host, "Project", "teamwork.checks", { model: mProjChecks });
+    assert.equal(preferences(host).resolve("teamwork.checks")?.model.id, "proj-checks");
+    assert.equal(preferences(host).resolve("teamwork.review")?.model.id, "proj-review");
+
+    const team = new Team(host, project(t), new AbortController().signal, () => {});
+    const lead = team.child(undefined, "teamwork_orchestrator");
+    const tester = team.child(lead, "teamwork_test_writer");
+    const gateRunner = team.child(lead, "teamwork_test_writer", "test_runner · gate 1");
+    const specReviewer = team.child(lead, "teamwork_spec_reviewer");
+    const reviewer = team.child(lead, "teamwork_reviewer");
+    const challenger = team.child(lead, "teamwork_challenger");
+    assert.equal(tester.worker.options.model.id, "proj-checks");
+    assert.equal(gateRunner.worker.options.model.id, "proj-checks");
+    assert.equal(specReviewer.worker.options.model.id, "proj-review");
+    assert.equal(reviewer.worker.options.model.id, "proj-review");
+    assert.equal(challenger.worker.options.model.id, "proj-review");
+  }
+
+  // Part B: engineering() mode: "research" runs parallel read-only waves + Gate 2 verification + lean summary.
+  {
+    const cwd = isolatedProject(t);
+    const runDir = project(t);
+    writeFileSync(join(cwd, "auth.ts"), "export const auth = true;\n");
+    writeFileSync(join(cwd, "cache.ts"), "export const cache = true;\n");
+    const { host, model } = fixture(cwd);
+    const readTool = createReadTool(cwd);
+    host.tools = [
+      readTool,
+      { name: "write", description: "Write", parameters: { type: "object", properties: {} } },
+      { name: "bash", description: "Bash", parameters: { type: "object", properties: {} } },
+    ];
+    host.executeTool = async (name, args, { signal }) => {
+      assert.equal(name, "read");
+      return { result: await readTool.execute("r", args, signal) };
+    };
+
+    let activeWave1 = 0;
+    let maxWave1Concurrent = 0;
+    const wave1Barrier = Promise.withResolvers();
+    let wave2Prompt = "";
+    const researcherTools = [];
+    const gate2Tools = [];
+    let summaryCapture;
+    let leadCall = 0;
+    const turns = new Map();
+
+    model.setResponses(
+      Array(30).fill(async (context, options) => {
+        const role = workerRole(context);
+        const turn = (turns.get(options.sessionId) ?? 0) + 1;
+        turns.set(options.sessionId, turn);
+        const firstUser = messageText(context.messages.find((m) => m.role === "user"));
+
+        if (role === "teamwork") return fauxAssistantMessage('{"route":"general"}');
+        if (role === "teamwork_spec_miner") return fauxAssistantMessage("Read-only audit of auth.ts and cache.ts.");
+        if (role === "teamwork_spec_reviewer") return fauxAssistantMessage('{"pass":true,"findings":""}');
+        if (role === "teamwork_orchestrator") {
+          leadCall++;
+          if (leadCall === 1) {
+            return fauxAssistantMessage(
+              JSON.stringify({
+                mode: "research",
+                slices: [
+                  { task: "Audit auth", files: [], wave: 1 },
+                  { task: "Audit cache", files: [], wave: 1 },
+                  { task: "Synthesize", wave: 2 },
+                ],
+              }),
+            );
+          }
+          summaryCapture = { tools: context.tools.map((tool) => tool.name), cacheRetention: options.cacheRetention };
+          return fauxAssistantMessage("Verified research report citing auth.ts and cache.ts.");
+        }
+        if (role === "teamwork_implementer") {
+          researcherTools.push(context.tools.map((tool) => tool.name));
+          if (firstUser.includes("Your research focus (wave 1):")) {
+            const target = firstUser.includes("Your research focus (wave 1): Audit auth") ? "auth.ts" : "cache.ts";
+            if (turn === 1) {
+              activeWave1++;
+              maxWave1Concurrent = Math.max(maxWave1Concurrent, activeWave1);
+              if (maxWave1Concurrent === 2) wave1Barrier.resolve();
+              await wave1Barrier.promise;
+              activeWave1--;
+              return toolUse("read", { path: target });
+            }
+            return fauxAssistantMessage(`Evidence from ${target}`);
+          }
+          wave2Prompt = firstUser;
+          if (turn === 1) return toolUse("grep", { pattern: "export" });
+          return fauxAssistantMessage("Synthesized auth and cache findings.");
+        }
+        if (role === "teamwork_reviewer" || role === "teamwork_challenger") {
+          gate2Tools.push(context.tools.map((tool) => tool.name));
+          if (turn === 1) return toolUse("read", { path: "auth.ts" });
+          return fauxAssistantMessage('{"pass":true,"evidence":"Verified auth.ts"}');
+        }
+        throw new Error(`Unexpected role in research mode: ${role}`);
+      }),
+    );
+
+    const created = [];
+    const states = new Map();
+    const report = await teamwork(
+      host,
+      "[skip-interview] Audit auth and cache architecture",
+      runDir,
+      new AbortController().signal,
+      () => {},
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      {
+        onWorkerCreated: (w) => created.push(w),
+        onWorkerEvent() {},
+        onWorkerState: (id, state) => states.set(id, state),
+      },
+    );
+    assert.match(report, /Verified research report citing auth\.ts and cache\.ts\./);
+    assert.equal(maxWave1Concurrent, 2);
+    assert.match(wave2Prompt, /Prior wave findings:/);
+    assert.match(wave2Prompt, /Evidence from auth\.ts/);
+    assert.ok(researcherTools.every((names) => !names.includes("write") && !names.includes("bash") && names.includes("grep") && names.includes("send_message")));
+    assert.ok(gate2Tools.every((names) => !names.includes("write") && !names.includes("bash") && names.includes("read")));
+    assert.equal(created.some((w) => w.role === "teamwork_test_writer"), false);
+    assert.deepEqual(summaryCapture, { tools: [], cacheRetention: "none" });
+    const gateResult = JSON.parse(readFileSync(join(runDir, "GATE_RESULT.md"), "utf8"));
+    assert.equal(gateResult.mode, "research");
+    assert.equal(gateResult.passed, true);
+    assert.ok(created.every((w) => states.get(w.id) === "done"));
+  }
+
+  // Part C: "mode": "research" with non-empty files normalizes to "coding".
+  {
+    const cwd = isolatedProject(t);
+    const runDir = project(t);
+    const { host, model } = fixture(cwd);
+    const readTool = createReadTool(cwd);
+    host.tools = [
+      readTool,
+      { name: "write", description: "Write", parameters: { type: "object", properties: {} } },
+      { name: "bash", description: "Bash", parameters: { type: "object", properties: {} } },
+    ];
+    host.executeTool = async (name, args, { signal }) => {
+      if (name === "read") return { result: await readTool.execute("r", args, signal) };
+      if (name === "write") {
+        writeFileSync(args.path, args.content);
+        return { result: { content: [{ type: "text", text: "written" }] } };
+      }
+      return { result: { content: [{ type: "text", text: "ok" }] } };
+    };
+    let leadCall = 0;
+    const turns = new Map();
+    model.setResponses(
+      Array(20).fill((context, options) => {
+        const role = workerRole(context);
+        const turn = (turns.get(options.sessionId) ?? 0) + 1;
+        turns.set(options.sessionId, turn);
+        if (role === "teamwork") return fauxAssistantMessage('{"route":"general"}');
+        if (role === "teamwork_spec_miner") return fauxAssistantMessage("Create x.ts.");
+        if (role === "teamwork_spec_reviewer") return fauxAssistantMessage('{"pass":true,"findings":""}');
+        if (role === "teamwork_orchestrator") {
+          leadCall++;
+          return leadCall === 1
+            ? fauxAssistantMessage('{"mode":"research","slices":[{"task":"Write x.ts","files":["x.ts"]}]}')
+            : fauxAssistantMessage("Delivered x.ts.");
+        }
+        if (role === "teamwork_implementer") {
+          return turn === 1 ? toolUse("write", { path: "x.ts", content: "export const x = 1;\n" }) : fauxAssistantMessage("Wrote x.ts");
+        }
+        if (role === "teamwork_test_writer") {
+          return turn === 1 ? toolUse("bash", { command: "node -e 'process.exit(0)'" }) : fauxAssistantMessage('{"pass":true,"evidence":"ok"}');
+        }
+        return turn === 1 ? toolUse("read", { path: "x.ts" }) : fauxAssistantMessage('{"pass":true,"evidence":"ok"}');
+      }),
+    );
+    const result = await teamwork(host, "[skip-interview] Write x.ts", runDir, new AbortController().signal, () => {});
+    assert.match(result, /Delivered x\.ts\./);
+    assert.equal(existsSync(join(cwd, "x.ts")), true);
+    const gateResult = JSON.parse(readFileSync(join(runDir, "GATE_RESULT.md"), "utf8"));
+    assert.equal(gateResult.executed, true);
+  }
 });

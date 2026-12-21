@@ -4,6 +4,7 @@ import type { ExtensionToolContext } from "@earendil-works/pi-coding-agent";
 import { diagnoseMaskedMutation, hasMarker } from "./masking.ts";
 import { isMcp, readOnlyMcp, type ToolRegistry } from "./mcp.ts";
 import type { Action } from "./model.ts";
+import { fallbackSearchTools, type SearchToolName } from "./search-tools.ts";
 import { string } from "./values.ts";
 
 export type Access = "read" | "test" | "write" | "files";
@@ -32,7 +33,7 @@ export function toolPath(cwd: string, input: string) {
   return target;
 }
 
-function localPath(cwd: string, input: string) {
+export function localPath(cwd: string, input: string) {
   const target = toolPath(cwd, input);
   let parent = target;
   while (!lstatSync(parent, { throwIfNoEntry: false }) && parent !== dirname(parent)) parent = dirname(parent);
@@ -72,7 +73,7 @@ export function hostTools(
   if (registry && sameCheckout && tools.some((tool) => isMcp(tool.name)) && host.isProjectTrusted()) {
     for (const tool of registry.getAllTools()) if (readOnlyMcp(tool)) allowed.add(tool.name);
   }
-  return tools
+  const mapped: Action[] = tools
     .filter((tool) => allowed.has(tool.name))
     .map((tool) => ({
       name: tool.name,
@@ -122,4 +123,13 @@ export function hostTools(
         return text;
       },
     }));
+  if (tools.some((tool) => tool.name === "read") && host.isProjectTrusted?.()) {
+    const present = new Set(mapped.map((tool) => tool.name));
+    const missing = new Set<SearchToolName>();
+    for (const name of ["grep", "find", "ls"] as const) {
+      if (!present.has(name)) missing.add(name);
+    }
+    if (missing.size) mapped.push(...fallbackSearchTools(cwd, missing, localPath));
+  }
+  return mapped;
 }
