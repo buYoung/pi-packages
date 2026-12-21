@@ -180,12 +180,18 @@ export class Evidence {
             }
           } else {
             const span = readPage(input, result, mask);
-            const item = this.reads.get(path) ?? { version, spans: [] };
-            if (before !== version || item.version !== version) this.invalid = true;
-            if (span) {
-              item.spans.push(span);
-              item.spans.sort((a, b) => a.first - b.first);
-              this.reads.set(path, item);
+            if (before !== version) {
+              this.invalid = true;
+            } else {
+              const existing = this.reads.get(path);
+              const item = existing && existing.version === version ? existing : { version, spans: [] };
+              if (span) {
+                item.spans.push(span);
+                item.spans.sort((a, b) => a.first - b.first);
+                this.reads.set(path, item);
+              } else if (existing && existing.version !== version) {
+                this.reads.delete(path);
+              }
             }
           }
         }

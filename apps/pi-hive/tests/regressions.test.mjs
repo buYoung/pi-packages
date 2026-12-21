@@ -5166,3 +5166,70 @@ test("Swarm closes only on bare or mention-all [done] and showBoard supports mou
     await session.close();
   }
 });
+
+test("Teamwork Evidence re-reading a file updated by a parallel sibling resets read spans without poisoning invalid", async (t) => {
+  const cwd = project(t);
+  const sharedPath = join(cwd, "shared.ts");
+  const ownedPath = join(cwd, "owned.ts");
+  writeFileSync(sharedPath, "export type V1 = string;\n");
+  writeFileSync(ownedPath, "export const x = 1;\n");
+
+  const evidence = new Evidence();
+  const readAction = evidence.observe(
+    {
+      name: "read",
+      description: "Read a file",
+      parameters: {},
+      async run(input) {
+        return readFileSync(join(cwd, String(input.path)), "utf8");
+      },
+    },
+    cwd,
+    builtin,
+  );
+  const writeAction = evidence.observe(
+    {
+      name: "write",
+      description: "Write a file",
+      parameters: {},
+      async run(input) {
+        writeFileSync(join(cwd, String(input.path)), String(input.content));
+        return "ok";
+      },
+    },
+    cwd,
+    builtin,
+  );
+
+  // Worker reads sibling's file at V1 and writes its own file.
+  await readAction.run({ path: "shared.ts" }, new AbortController().signal);
+  await writeAction.run({ path: "owned.ts", content: "export const x = 2;\n" }, new AbortController().signal);
+  assert.equal(evidence.current(), true);
+  assert.equal(evidence.covered(sharedPath), true);
+
+  // Parallel sibling modifies shared.ts to V2; worker re-reads shared.ts at V2.
+  writeFileSync(sharedPath, "export type V2 = number;\nexport const extra = true;\n");
+  assert.equal(evidence.covered(sharedPath), false);
+  await readAction.run({ path: "shared.ts" }, new AbortController().signal);
+  assert.equal(evidence.current(), true);
+  assert.equal(evidence.covered(sharedPath), true);
+
+  // A torn read (file changes mid-read) still marks evidence invalid.
+  const tornEvidence = new Evidence();
+  const tornRead = tornEvidence.observe(
+    {
+      name: "read",
+      description: "Read a file",
+      parameters: {},
+      async run(input) {
+        const content = readFileSync(join(cwd, String(input.path)), "utf8");
+        writeFileSync(join(cwd, String(input.path)), `${content}// mutated mid-read\n`);
+        return content;
+      },
+    },
+    cwd,
+    builtin,
+  );
+  await tornRead.run({ path: "shared.ts" }, new AbortController().signal);
+  assert.equal(tornEvidence.current(), false);
+});
