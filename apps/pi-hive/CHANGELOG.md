@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-21
+
 ### Fixed
 
 - Proposals and analyses from `answer` no longer join or change the conversation's provider state, for example a Devin run.
