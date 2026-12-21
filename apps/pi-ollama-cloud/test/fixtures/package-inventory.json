@@ -61,6 +61,7 @@
     "src/pi/config.ts",
     "src/pi/lifecycle.ts",
     "src/pi/ollama-command.ts",
+    "src/pi/session-routing.ts",
     "src/pi/usage-command.ts",
     "src/pi/web-tools.ts",
     "src/render/account-menu.ts",

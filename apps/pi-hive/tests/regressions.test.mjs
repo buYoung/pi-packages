@@ -1182,8 +1182,8 @@ test("Failed non-mentions-only workers do not wake each other on blocked posts a
   const { host, model } = fixture(cwd);
   const backup = { ...host.model, id: "backup", name: "backup" };
   host.modelRegistry.getAvailable = () => [host.model, backup];
-  const counts = { alpha: 0, beta: 0 };
-  const roleOf = (context) => context.systemPrompt.match(/Worker role: (\w+)\./)[1];
+  const counts = { "peer-1": 0, "peer-2": 0 };
+  const roleOf = (context) => context.systemPrompt.match(/Worker role: ([\w-]+)\./)[1];
   const errReply = (message) => fauxAssistantMessage([], { stopReason: "error", errorMessage: message });
   let failNext = false;
   model.setResponses(
@@ -1210,11 +1210,11 @@ test("Failed non-mentions-only workers do not wake each other on blocked posts a
       check();
     });
   try {
-    await call("swarm_run", { action: "add", name: "alpha", brief: "Check alpha" });
-    await call("swarm_run", { action: "add", name: "beta", brief: "Check beta" });
+    // Add both workers in one batch so neither worker's dispatch post wakes the other on park.
+    await call("swarm_run", { action: "add", name: "peer", brief: "Check", tasks: ["Check peer 1", "Check peer 2"] });
     await waitUntil(() => {
       const members = session.board.snapshot().members;
-      return counts.alpha === 1 && counts.beta === 1 && members.slice(1).every((m) => m.status === "waiting");
+      return counts["peer-1"] === 1 && counts["peer-2"] === 1 && members.slice(1).every((m) => m.status === "waiting");
     });
 
     // Both fail on the next wake and post [blocked]. Neither may wake the other.
@@ -1227,27 +1227,27 @@ test("Failed non-mentions-only workers do not wake each other on blocked posts a
     // Broadcasts and peer chatter while errored must not wake failed workers.
     await call("post_message", { text: "@all status update while blocked" });
     await new Promise((resolve) => setTimeout(resolve, 60));
-    assert.deepEqual(counts, { alpha: 2, beta: 2 });
+    assert.deepEqual(counts, { "peer-1": 2, "peer-2": 2 });
 
     // Failed turns must not bloat the worker session file on disk.
-    for (const name of ["alpha", "beta"]) {
+    for (const name of ["peer-1", "peer-2"]) {
       const file = session.board.snapshot().members.find((m) => m.name === name).file;
       const entries = SessionManager.open(file).getBranch();
       const userMessages = entries.filter((e) => e.type === "message" && e.message.role === "user");
       assert.equal(userMessages.length, 1, `${name} kept only the successful initial turn on disk`);
     }
 
-    // Direct coordinator mention recovers alpha; action: "model" recovers beta.
+    // Direct coordinator mention recovers peer-1; action: "model" recovers peer-2.
     failNext = false;
-    await call("post_message", { text: "@alpha retry now" });
-    await call("swarm_run", { action: "model", name: "beta", model: `${backup.provider}/${backup.id}` });
+    await call("post_message", { text: "@peer-1 retry now" });
+    await call("swarm_run", { action: "model", name: "peer-2", model: `${backup.provider}/${backup.id}` });
     await waitUntil(() => {
       const members = session.board.snapshot().members.slice(1);
-      return counts.alpha >= 3 && counts.beta >= 3 && members.every((m) => m.status === "waiting" && !m.error);
+      return counts["peer-1"] >= 3 && counts["peer-2"] >= 3 && members.every((m) => m.status === "waiting" && !m.error);
     });
     // Neither worker re-wakes on stale [blocked] posts after recovery.
     await new Promise((resolve) => setTimeout(resolve, 60));
-    assert.deepEqual(counts, { alpha: 3, beta: 3 });
+    assert.deepEqual(counts, { "peer-1": 3, "peer-2": 3 });
   } finally {
     await session.close();
   }
