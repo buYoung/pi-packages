@@ -1,5 +1,11 @@
 # Changelog
 
+## UNRELEASED
+
+### Improved
+
+- The bridge now uses Claude Code 2.1.354 (Agent SDK `^0.3.354`).
+
 ## 0.14.14 — 2026-12-21
 
 ### Improved

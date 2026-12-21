@@ -2,6 +2,12 @@
 
 0.12.0까지의 변경 이력은 영문 [CHANGELOG.md](CHANGELOG.md)에만 있습니다.
 
+## UNRELEASED
+
+### 달라진 것
+
+- 브리지가 Claude Code 2.1.354(Agent SDK `^0.3.354`)를 사용합니다.
+
 ## 0.14.14 — 2026-12-21
 
 ### 달라진 것
