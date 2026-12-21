@@ -2,7 +2,11 @@
 
 0.12.0까지의 변경 이력은 영문 [CHANGELOG.md](CHANGELOG.md)에만 있습니다.
 
-## UNRELEASED
+## 0.14.14 — 2026-12-21
+
+### 달라진 것
+
+- `disableContinuation: true`를 붙인 요청은 Claude Code의 자동 기억과 스킬 없이 실행합니다. 리뷰나 기억 추출 같은 요청은 호출한 쪽이 보낸 시스템 프롬프트와 도구만 봅니다.
 
 ### 해결된 것
 

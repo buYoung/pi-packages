@@ -1,6 +1,10 @@
 # Changelog
 
-## UNRELEASED
+## 0.14.14 — 2026-12-21
+
+### Improved
+
+- Requests marked `disableContinuation: true` now run without Claude Code's auto-memory and skills, so a review or memory extraction sees only the system prompt and tools its caller sends.
 
 ### Fixed
 
