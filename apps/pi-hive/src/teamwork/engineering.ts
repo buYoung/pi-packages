@@ -393,7 +393,7 @@ export async function engineering(
       const reviews = await settle([
         team.run(
           reviewer,
-          `${context}\nGate 2: Independently read the assigned files and affected callers to review correctness, contracts, and regressions. Prefer read/grep/find over rerunning full builds already verified in Gate 1. ${gate}`,
+          `${context}\nGate 2: Independently read the assigned files and affected callers to review correctness, contracts, and regressions. Use read/grep/find (not bash) for file inspection and avoid rerunning full builds already verified in Gate 1; any failing bash command must pass when re-run before returning pass: true. ${gate}`,
           {
             direct: true,
             testOnly: true,
@@ -401,7 +401,7 @@ export async function engineering(
         ),
         team.run(
           challenger,
-          `${context}\nGate 2: Independently probe edge cases, error paths, boundaries, and negative cases on the integrated changes using reads or targeted checks. ${gate}`,
+          `${context}\nGate 2: Independently probe edge cases, error paths, boundaries, and negative cases on the integrated changes. Use read/grep/find for file inspection and keep any bash checks focused and repeatable; any failing bash command must pass when re-run before returning pass: true. ${gate}`,
           {
             direct: true,
             testOnly: true,
