@@ -27,6 +27,7 @@ let providerConfig;
 activate({
 	on: () => {},
 	registerProvider: (_name, config) => { providerConfig = config; },
+	events: { on: () => () => {}, emit() {} },
 	registerTool: () => {},
 });
 const model = providerConfig.models[0];

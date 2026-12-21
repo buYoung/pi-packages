@@ -35,6 +35,7 @@ function activateWithMockPi(activateFn, options = {}) {
 			handlers.set(event, list);
 		},
 		registerProvider: (name, config) => registered.push({ name, config }),
+		events: { on: () => () => {}, emit() {} },
 		registerTool: () => { throw new Error("bridge must not register tools"); },
 	});
 	const emit = (event, ...args) => {

@@ -23,7 +23,9 @@ export const RequestsLive = Layer.effect(Requests, Effect.gen(function* () {
 			queries.enlistReleaseHook();
 			yield* configuration.showStartupNoticeOnce();
 			const context = toBridgeContext(input);
-			if (options?.cacheRetention === "none") {
+			// A side request keeps its tools and rounds on the query path, on a throwaway Claude Code
+			// session, even when it also asks for no prompt cache.
+			if (options?.cacheRetention === "none" && options.disableContinuation !== true) {
 				diagnostics.debug(`provider: one-off summarizer call (cacheRetention none) routed to isolated summary, msgs=${context.messages.length}`);
 				return yield* summary.isolatedStreamFn(model, context, options);
 			}

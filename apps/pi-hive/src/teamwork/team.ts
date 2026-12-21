@@ -14,6 +14,7 @@ import {
   type RecordUsage,
   Unresponsive,
   Worker,
+  type WorkerEvents,
 } from "../runtime/model.ts";
 import { forbidsShell, hostTools } from "../runtime/tools.ts";
 import { atomicWrite, bounded, choices, object, schema, string, strings, text } from "../runtime/values.ts";
@@ -74,7 +75,10 @@ export class Team {
   private readonly choices: ReturnType<typeof preferences>;
   private readonly modelLevels?: ModelLevels;
   private readonly registry?: ToolRegistry;
+  private readonly events?: WorkerEvents;
   private retired = new Map<string, Member>();
+  // The team's working directory: the session directory or a Git worktree of its repository.
+  readonly cwd: string;
   constructor(
     host: ExtensionToolContext,
     directory: string,
@@ -84,8 +88,12 @@ export class Team {
     mask?: Mask,
     modelLevels?: ModelLevels,
     registry?: ToolRegistry,
+    cwd = host.cwd,
+    events?: WorkerEvents,
   ) {
+    this.cwd = cwd;
     this.registry = registry;
+    this.events = events;
     this.modelLevels = modelLevels;
     this.record = record;
     this.mask = mask ?? builtin;
@@ -94,7 +102,7 @@ export class Team {
     this.progress = progress;
     this.signal = signal;
     this.choices = preferences(host);
-    this.root = this.create(role("sentinel@external"), host.cwd);
+    this.root = this.create(role("sentinel@external"), cwd);
   }
 
   restrictShell(request: string) {
@@ -121,6 +129,7 @@ export class Team {
     const choice = model && configured && modelKey(configured.model) !== modelKey(baseModel) ? undefined : configured;
     const worker = new Worker({
       host: this.host,
+      events: this.events,
       model: choice?.model ?? (model ? baseModel : roleModel(this.host, item, baseModel)),
       thinkingLevel: choice?.thinkingLevel,
       modelLevels: this.modelLevels,

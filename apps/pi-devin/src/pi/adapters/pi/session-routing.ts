@@ -1,4 +1,4 @@
-import type { RefreshModelsContext } from "@earendil-works/pi-ai";
+import type { RefreshModelsContext, StreamOptions } from "@earendil-works/pi-ai";
 import type { DevinProvider } from "./types.ts";
 
 /**
@@ -93,13 +93,18 @@ export function makeSessionRouting(own: DevinProvider, isAuxiliary: () => boolea
   table.routes.add(new WeakRef(self));
   // Calls of no particular session stay with this instance until it shuts down, then go to the oldest one still attached.
   const owner = (): Route => self.isShutDown ? sharingRoutes(table, provider)[0] ?? self : self;
-  const forSession = (sessionId: string | undefined): Route => {
+  const forCall = <O extends StreamOptions | undefined>(options: O): { route: Route; options: O } => {
     const sharing = sharingRoutes(table, provider);
+    const sessionId = options?.sessionId;
     const attached = sessionId === undefined ? undefined : sharing.find((route) => route.sessionId!() === sessionId);
-    if (attached) return attached;
-    // Pi gives compaction and branch summary requests a new session ID; their session's instance is then in that phase.
-    const auxiliary = sharing.filter((route) => route.isAuxiliary());
-    return auxiliary.length === 1 ? auxiliary[0] : owner();
+    if (attached) return { route: attached, options };
+    // Pi gives compaction and branch summary requests a new session ID and no prompt cache; their session's instance is then in that phase.
+    if (options?.cacheRetention === "none" && options.disableContinuation !== true) {
+      const auxiliary = sharing.filter((route) => route.isAuxiliary());
+      if (auxiliary.length === 1) return { route: auxiliary[0], options };
+    }
+    // Any other call, such as a subagent's or one without a session ID, is no session's conversation: a side request.
+    return { route: owner(), options: { ...options, disableContinuation: true } as O };
   };
   /** Pi's latest refresh of this provider, until Pi's next refresh replaces it or Pi aborts it. */
   let latest: Refresh | undefined;
@@ -160,8 +165,14 @@ export function makeSessionRouting(own: DevinProvider, isAuxiliary: () => boolea
     getModels: () => lister().provider.getModels(),
     filterModels: (models, credential) => lister().provider.filterModels!(models, credential),
     refreshModels,
-    stream: (model, context, options) => forSession(options?.sessionId).provider.stream(model, context, options),
-    streamSimple: (model, context, options) => forSession(options?.sessionId).provider.streamSimple(model, context, options),
+    stream: (model, context, options) => {
+      const call = forCall(options);
+      return call.route.provider.stream(model, context, call.options);
+    },
+    streamSimple: (model, context, options) => {
+      const call = forCall(options);
+      return call.route.provider.streamSimple(model, context, call.options);
+    },
   };
   Object.defineProperty(provider, ROUTES_KEY, { value: true });
   // A failed or rejected restore leaves the instance as it was; its requests wait for Pi's next refresh, which reaches it.

@@ -70,6 +70,10 @@ Pi의 도구는 Claude Code에 연결되며, Pi에서는 평소처럼 사용합�
 
 압축과 브랜치 요약은 Pi나 사용자가 설치한 요약 확장이 시작합니다. `claude-bridge` 모델이 요약을 맡으면 브리지는 그 모델 요청만 처리하며, 요약 작업을 대신하거나 실패한 요약을 취소하지는 않습니다. Pi는 압축과 브랜치 요약 같은 자체 요약 요청을 `cacheRetention: "none"`으로 보냅니다. 이 표식이 있는 요청만 요청한 Pi 세션의 작업 디렉터리에서 별도 Claude Code 프로세스로 실행하고, 결과에 Claude Code가 보고한 토큰 사용량을 담습니다. 이미 취소된 요청은 프로세스를 시작하지 않으며, 실행 중 취소는 오류가 아니라 취소로 반환합니다. 요약으로 기록이 바뀌면 브리지는 다른 기록 변경 때와 마찬가지로 Claude Code 세션을 다시 구성합니다.
 
+확장은 대화가 아닌 자체 요청(자동 리뷰, 기억 추출 등)에 `disableContinuation: true`를 붙입니다. 브리지는 이런 요청을 요청한 Pi 세션의 작업 디렉터리에서 별도 Claude Code 세션으로 실행합니다. 이때 요청에 담긴 시스템 프롬프트와 도구를 그대로 쓰고, 끝나면 그 세션을 지웁니다. 이런 요청은 Pi 세션의 ID를 달고 와도 그 세션의 Claude Code 대화를 이어 쓰거나 바꾸지 않습니다.
+
+Hive 작업자처럼 자체 세션 ID로 대화를 실행하는 확장은 `pi.events.emit("claude-bridge:session-cwd", { sessionId, cwd })`로 각 대화의 작업 디렉터리를 알립니다. 브리지는 알림을 보낸 Pi 세션이 끝날 때까지 그 대화의 Claude Code 세션을 이 디렉터리에서 실행합니다. 알림이 없으면 프로세스의 작업 디렉터리에서 실행합니다.
+
 ## 설정
 
 설정 파일은 `~/.pi/agent/claude-bridge.json`(전역)이나 프로젝트의 Pi 설정 디렉터리, 보통 `.pi/claude-bridge.json`(프로젝트, 전역 위에 병합)입니다.
@@ -105,6 +109,7 @@ Pi의 도구는 Claude Code에 연결되며, Pi에서는 평소처럼 사용합�
 - **권한:** 공급자는 Claude Code를 `dontAsk` 권한 모드로 실행하고 브리지의 MCP 서버만 미리 허용합니다. 브리지는 전체 권한 우회 모드를 요청하지 않으며, 그 모드에 필요한 `IS_SANDBOX` 값도 넣지 않습니다. 도구 호출과 작업 디렉터리 밖 `@file` 확장은 macOS에서 확인했고, 컨테이너에서 uid 0으로 실행하는 경우는 검증하지 않았습니다.
 - **환경 변수:** 브리지는 부모 Claude Code의 세션 표식을 자식 환경에서 지우고 SDK 진입점을 씁니다. 비필수 트래픽을 막는 변수는 Claude Code 자식 프로세스에만 설정하므로 Pi의 `bash` 도구와 다른 확장의 환경은 바뀌지 않습니다. 인증·서버 연결 변수는 그대로 전달하며, 그래서 export한 Anthropic 변수가 자식 프로세스의 동작을 바꿉니다([알려진 문제](#알려진-문제) 참고).
 - **Claude Code 설정:** 요약 쿼리도 공급자 쿼리처럼 Claude Code의 기본 설정 소스를 읽으므로, Claude Code 사용자 설정의 `env`와 설정한 `apiKeyHelper`가 적용됩니다. Claude Code의 지침 파일은 제외하고, Claude는 Pi가 보낸 문맥을 받습니다.
+- **프롬프트 캐시 TTL:** 공급자 쿼리는 `settings.promptCacheTtl: "1h"`를 설정해 구독이 사용 한도를 넘거나 API 키·Bedrock·Vertex·Foundry로 요청할 때도 1시간 프롬프트 캐시를 유지합니다. 1시간 캐시는 5분 캐시보다 쓰기 비용이 높으므로, 5분 캐시를 쓰려면 `CLAUDE_CODE_PROMPT_CACHE_TTL=5m`을 설정하세요. 요약 쿼리는 Claude Code의 기본값을 그대로 씁니다.
 - **요금제 안내:** `provider.plan`이 없고 Claude Code 로그인으로 요금제를 판별하지 못했을 때(예: Team)만 다음 브리지 요청에서 TUI에 안내를 표시합니다. 기록된 `startupNoticeShown`으로 같은 안내를 반복하지 않습니다.
 
 ## 다른 확장과의 호환성

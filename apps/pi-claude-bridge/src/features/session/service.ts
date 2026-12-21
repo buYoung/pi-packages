@@ -303,8 +303,36 @@ export function createSessionSync({ diagnostics, configuration, sessions, prompt
 		return { sessionId: session.sessionId };
 	}
 
+	/** History for a query that must not resume, rebuild or replace any pi session's mirror: a
+	 *  side request, a reentrant query or a call without a session ID. The prior messages go into
+	 *  a new Claude Code session that no mirror records; the query's completion deletes it. */
+	function writeEphemeralSession(
+		messages: Context["messages"],
+		cwd: string,
+		customToolNameToSdk?: Map<string, string>,
+		modelId?: string,
+	): SyncResult {
+		const history = nonSystemMessages(messages);
+		const priorMessages = history.slice(0, prompts.turnStart(history));
+		if (priorMessages.length === 0) {
+			diagnostics.debug("syncResult: path=ephemeral clean-start");
+			return { sessionId: null, isEphemeral: true };
+		}
+		const session = createSession({
+			projectPath: cwd,
+			claudeDir: configuration.claudeConfigDir(),
+			...(modelId ? { model: modelId } : {}),
+		});
+		convertAndImportMessages(session, priorMessages, customToolNameToSdk);
+		session.save();
+		verifyWrittenSession(session.jsonlPath, session.sessionId, session.records.length, cwd);
+		diagnostics.debug(`syncResult: path=ephemeral sessionId=${session.sessionId} priors=${priorMessages.length}`);
+		return { sessionId: session.sessionId, isEphemeral: true };
+	}
+
 	return {
 		syncSharedSession: (...args: Parameters<typeof syncSharedSession>) => fromSync(() => syncSharedSession(...args)),
+		writeEphemeralSession: (...args: Parameters<typeof writeEphemeralSession>) => fromSync(() => writeEphemeralSession(...args)),
 	};
 }
 

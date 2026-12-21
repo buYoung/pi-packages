@@ -37,6 +37,16 @@ export function createMirrorStore({ diagnostics }: MirrorStoreDependencies): Mir
 		},
 		consumeRewrite(sessionId: string | null) { if (sessionId) historyRewrittenBySession.delete(sessionId); },
 		clearHistoryRewrites() { historyRewrittenBySession.clear(); },
+		retainSessions(keep: (sessionId: string) => boolean) {
+			let removed = 0;
+			for (const key of sharedSessions.keys()) {
+				if (keep(key)) continue;
+				sharedSessions.delete(key);
+				removed++;
+			}
+			for (const key of historyRewrittenBySession) if (!keep(key)) historyRewrittenBySession.delete(key);
+			return removed;
+		},
 		clear() { sharedSessions.clear(); historyRewrittenBySession.clear(); },
 	};
 }

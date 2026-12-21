@@ -13,7 +13,7 @@ export default {
 	},
 	expected: {
 		shrinkPath: "rebuild", shrinkResumesOwnSession: true, rebuiltFileExists: true,
-		reentrantPath: "clean-start preserve-shared", reentrantResumes: false, parkedSessionUnchanged: true,
+		reentrantPath: "ephemeral clean-start", reentrantResumes: false, parkedSessionUnchanged: true,
 	},
 	async run(context) {
 		return withTwoSessions(context, async sessions => {
@@ -74,7 +74,7 @@ export default {
 			expect(cursorBeforeShrink === 4, "fixture-cursor-mismatch", observed);
 			expect(shrink.path === "rebuild" && shrink.resumesOwnSession && shrink.rebuiltFileExists && shrink.mirrorKeepsOwnSession,
 				"cross-session-shrink-misclassified", observed);
-			expect(reentrant.path === "clean-start preserve-shared" && !reentrant.isResumed && reentrant.isMirrorUnchanged && parkedCompletion === "stop",
+			expect(reentrant.path === "ephemeral clean-start" && !reentrant.isResumed && reentrant.isMirrorUnchanged && parkedCompletion === "stop",
 				"same-session-reentry-not-detected", observed);
 			expect(parkedA.isParkedQueryUnchanged && parkedA.completedStopReason === "stop" && parkedA.finalSessionId === "own",
 				"parked-session-disturbed", observed);

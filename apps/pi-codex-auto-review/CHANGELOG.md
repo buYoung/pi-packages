@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Automatic reviews on OpenCode models, such as `opencode-go`, no longer fail with `Auto-review failed (provider)`. The review request now carries the conversation's session ID, which OpenCode requires for routing.
+- A review no longer changes the conversation's provider state: it no longer replaces the conversation's Anthropic message thread, borrows its Codex WebSocket connection or can switch it to SSE after a failed review, and it is marked so that pi-devin keeps it out of the conversation's run. The review's fixed instructions are therefore not prompt-cached.
+
 ## [0.8.5] - 2026-12-12
 
 ### New

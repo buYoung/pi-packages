@@ -42,6 +42,13 @@ export function createQueryRegistry({ diagnostics, instances }: QueryRegistryDep
 		return c;
 	}
 
+	/** Whether `context` is its pi session's top-level context: the only one whose deliveries
+	 *  move that session's cursor and whose queries a rewrite of that session's history concerns.
+	 *  Reentrant and ephemeral contexts serve other conversations under the same ID. */
+	function isTopLevelContext(context: QueryContext): boolean {
+		return context.piSessionId !== null && sessionQueryContexts.get(queryStateKey(context.piSessionId)) === context;
+	}
+
 	/** Whether this session's top-level query is still running — the reentrancy test.
 	 *  Completion clears activeQuery before ending the stream, so pi's next call in
 	 *  the same session is not mistaken for reentry while cleanup is still pending. */
@@ -109,11 +116,19 @@ export function createQueryRegistry({ diagnostics, instances }: QueryRegistryDep
 		);
 	}
 
-	function contextForToolResults(results: McpResult[]): QueryContext | undefined {
+	/** The parked query these tool results answer. A caller that names its pi session
+	 *  reaches only that session's queries, top-level or reentrant: a forked session
+	 *  copies its source's history, which ends with the source's parked tool call and
+	 *  its result, and an unscoped match handed the fork the source's query — its pi
+	 *  stream, its Claude Code stdin and its cursor. Calls without a session id
+	 *  (`null`) match only unattributed queries (`"(none)"`), never a named session's
+	 *  query; omitting `piSessionId` (`undefined`) keeps single-argument callers working. */
+	function contextForToolResults(results: McpResult[], piSessionId?: string | null): QueryContext | undefined {
 		for (const result of results) {
 			const id = result.toolCallId;
 			if (!id) continue;
 			for (const queryCtx of activeQueryContexts) {
+				if (piSessionId !== undefined && queryCtx.piSessionId !== piSessionId) continue;
 				const execution = queryCtx.execution;
 				if (!execution || execution.phase !== "active" || execution.query !== queryCtx.activeQuery) continue;
 				if (queryCtx.pendingToolCalls.has(id) || queryCtx.pendingResults.has(id) || queryCtx.turnToolCallIds.includes(id)) {
@@ -130,6 +145,7 @@ export function createQueryRegistry({ diagnostics, instances }: QueryRegistryDep
 		enlistReleaseHook,
 		hasQueryInFlightForSession,
 		isSessionQueryActive,
+		isTopLevelContext,
 		markRunnerShutdown,
 		registerActiveQuery,
 		releaseSessionQueryContext,

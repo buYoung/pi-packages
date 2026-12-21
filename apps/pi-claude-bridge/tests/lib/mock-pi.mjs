@@ -9,6 +9,7 @@ export function activateWithMockPi(activateFn) {
 	(activateFn ?? activate)({
 		on: (event, handler) => handlers.set(event, handler),
 		registerProvider: () => {},
+		events: { on: () => () => {}, emit() {} },
 		registerTool: () => { throw new Error("bridge must not register tools"); },
 	});
 	return handlers;

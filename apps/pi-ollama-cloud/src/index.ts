@@ -28,7 +28,10 @@
  *     more in ~/.pi/agent/ollama-cloud-accounts.json (auth.json format).
  *   - Each session keeps one account across restarts; new sessions take the next account
  *     in round-robin order. Usage-limit or rejected-key errors before a response starts
- *     move the session to the next account and resend the request.
+ *     move the session to the next account and resend the request. A model refused by the
+ *     session's account is sent with another account without moving the session.
+ *   - Sessions sharing a model runtime each keep their own account: requests are routed to
+ *     the binding of the session whose `sessionId` they carry.
  *   - Accounts holding purchased credits stop before their included usage runs out.
  */
 
@@ -40,6 +43,7 @@ import { createOllamaCatalog } from "./models/catalog.ts";
 import { createAccountStreamSimple } from "./pi/account-stream.ts";
 import { readEnvironmentSettings } from "./pi/config.ts";
 import { registerSessionLifecycle } from "./pi/lifecycle.ts";
+import { routeSessionBindings } from "./pi/session-routing.ts";
 import { OLLAMA_BASE, warnIgnoredApiBase } from "./shared/endpoint.ts";
 
 // Owned by this composition root and shared by every factory call (session) of this module instance, so
@@ -52,6 +56,8 @@ export default async function (pi: ExtensionAPI) {
   // Nothing here touches files or the network; stores load lazily on first use.
   const router = createAccountRouter();
   const binding = createSessionAccountBinding((customType, data) => pi.appendEntry(customType, data));
+  const routes = routeSessionBindings(binding);
+  pi.on("session_shutdown", () => routes.detach());
   catalog ??= createOllamaCatalog({
     failureRetryMs: readEnvironmentSettings().modelFailRetryMs,
     readApiKey: () => process.env.OLLAMA_API_KEY,
@@ -63,7 +69,7 @@ export default async function (pi: ExtensionAPI) {
     api: "openai-completions",
     models: GENERATED_MODELS,
     refreshModels: catalog.refresh,
-    streamSimple: createAccountStreamSimple({ router, binding }),
+    streamSimple: createAccountStreamSimple({ router, binding, bindingFor: routes.bindingFor }),
   });
   registerSessionLifecycle(pi, { router, binding });
 }

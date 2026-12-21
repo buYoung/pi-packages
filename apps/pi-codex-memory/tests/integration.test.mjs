@@ -1314,6 +1314,7 @@ test("real Pi SDK loads extension, executes tools and commands, and receives eph
     assert.equal(nested[0].options.maxTokens, 4096);
     assert.equal(nested[0].options.signal.aborted, false);
     assert.equal(nested[0].options.cacheRetention, "none");
+    assert.equal(nested[0].options.disableContinuation, true);
     assert.equal(
         nested[0].options.sessionId,
         session.sessionManager.getSessionId(),

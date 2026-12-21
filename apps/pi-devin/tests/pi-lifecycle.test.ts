@@ -99,6 +99,28 @@ test("account changes and late writes are rejected, and unused runs of other pro
   for (const word of ["sessionToken", "fingerprint", "assignmentJwt", "messages"]) expect(stored.includes(word)).toBe(false);
 });
 
+test("a side request never opens, waits in, recovers or ends with the session's run, and binds no account", async () => {
+  const manager = SessionManager.inMemory(), life = runSync(DevinLifecycle.make); runSync(life.attach(bind(manager)));
+  // Without a run or an account: auxiliary, no execution, nothing stored.
+  const unbound = await run(life.acquireSide(owner)); runSync(unbound.assertAttempt); runSync(unbound.release);
+  expect([unbound.isAuxiliary, unbound.executionId, unbound.stepIndex]).toStrictEqual([true, "", 0]);
+  expect(runSync(life.snapshot).ownerHash).toBe(undefined); expect(runSync(life.snapshot).execution).toBe(undefined);
+  expect(manager.getBranch().length).toBe(0);
+  // During a run whose request holds the line, the side request is not queued behind it and leaves the recovery flag alone.
+  runSync(life.begin("agent")); runSync(life.agentStarted);
+  const first = await run(life.acquire(owner));
+  const side = await run(life.acquireSide(owner)); runSync(side.assertAttempt);
+  expect([side.isAuxiliary, side.isRecovery, side.executionId]).toStrictEqual([true, false, ""]);
+  runSync(first.release); runSync(life.agentStarted);
+  const retry = await run(life.acquire(owner)); expect(retry.isRecovery).toBe(true); runSync(retry.release);
+  expect([first.stepIndex, side.stepIndex, retry.stepIndex]).toStrictEqual([1, 2, 3]);
+  // The run's end does not cancel it, and the next prompt opens a new run; the instance's shutdown does cancel it.
+  runSync(life.finish); runSync(side.assertAttempt);
+  runSync(life.begin("agent")); const next = await run(life.acquire(owner)); runSync(next.release);
+  expect(next.executionId).not.toBe(first.executionId);
+  runSync(life.shutdown); expect(() => runSync(side.assertAttempt)).toThrow(expect.objectContaining({ name: "AbortError" })); runSync(side.release);
+});
+
 test("a corrupt state is not silently replaced with a fresh one", () => {
   const manager = SessionManager.inMemory(); manager.appendCustomEntry(DEVIN_STATE_ENTRY, { version: 99 });
   expect(() => runSync(runSync(DevinLifecycle.make).attach(bind(manager)))).toThrow(/unsupported version/);

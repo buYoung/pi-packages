@@ -1,7 +1,7 @@
 import type { Options } from "@anthropic-ai/claude-agent-sdk";
 import type { QueryOptionsInput } from "./types.js";
 import { buildChildEnv } from "./environment.js";
-import { buildProviderLaunchSettings, buildSummaryLaunchSettings } from "./launch-settings.js";
+import { buildProviderLaunchSettings, buildSideLaunchSettings, buildSummaryLaunchSettings } from "./launch-settings.js";
 import { buildProviderRequestOptions, buildSummaryRequestOptions } from "./request-options.js";
 
 /** Builders own separate concerns. Never silently override an extraArgs flag. */
@@ -24,6 +24,22 @@ export function buildProviderQueryOptions(input: QueryOptionsInput): Options {
 	return mergeQueryOptions(
 		buildProviderLaunchSettings(input.providerSettings),
 		buildProviderRequestOptions(input),
+		{
+			cwd: input.cwd,
+			env: buildChildEnv(input.baseEnv),
+			...(input.mcpServers ? { mcpServers: input.mcpServers } : {}),
+			...(input.resumeSessionId ? { resume: input.resumeSessionId } : {}),
+			...input.debugOptions,
+		},
+	);
+}
+
+/** A side request keeps its caller's system prompt as the whole prompt, like a summary, but runs
+ *  with the provider's tool bridge so it can call the tools it declares. */
+export function buildSideQueryOptions(input: QueryOptionsInput): Options {
+	return mergeQueryOptions(
+		buildSideLaunchSettings(input.providerSettings, Boolean(input.resumeSessionId)),
+		buildSummaryRequestOptions(input),
 		{
 			cwd: input.cwd,
 			env: buildChildEnv(input.baseEnv),

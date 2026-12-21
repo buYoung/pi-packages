@@ -71,7 +71,7 @@ describe("best-effort logging", () => {
 		const { registerBridge } = await import("../tools/verify/bridge-runtime.js");
 		const runtime = createBridgeHarness();
 		try {
-			expect(() => registerBridge({ on() {}, registerProvider() {} }, runtime)).not.toThrow();
+			expect(() => registerBridge({ on() {}, registerProvider() {}, events: { on: () => () => {}, emit() {} } }, runtime)).not.toThrow();
 		} finally {
 			runtime.withdrawRebuildHook();
 			runtime.withdrawReleaseHook();
