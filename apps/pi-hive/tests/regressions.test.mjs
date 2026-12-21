@@ -4675,8 +4675,30 @@ test("readPage credits only visible head lines on >24KB reads and Boost bash des
   const firstSpan = readPage({ path: "big.txt", offset: 1 }, fullContent, builtin);
   assert.ok(firstSpan);
   assert.equal(firstSpan.first, 1);
+  assert.equal(firstSpan.truncated, true);
   assert.ok(Number.isFinite(firstSpan.last) && firstSpan.last < 400);
   assert.equal(covers([firstSpan], { first: 1, last: Infinity }, filePath), false);
+
+  // Boost verifier rejects >24KB truncated reads immediately so it paginates cleanly instead of leaving tail gaps.
+  const verifyEvidence = new BoostEvidence(cwd, builtin);
+  const verifyRead = verifyEvidence.observe(
+    [
+      {
+        name: "read",
+        description: "Read",
+        parameters: {},
+        async run() {
+          return fullContent;
+        },
+      },
+    ],
+    true,
+  )[0];
+  await assert.rejects(
+    verifyRead.run({ path: "big.txt", offset: 1 }, new AbortController().signal),
+    /exceeded the 24 KB display limit.*limit: 300/,
+  );
+  assert.match(verifyEvidence.instructions(true), /limit <= 300/);
 
   // Reading the remaining ranges completes full coverage.
   const spans = [firstSpan];

@@ -7,7 +7,7 @@ export function fileVersion(path: string) {
   return info?.isFile() ? `${info.dev}:${info.ino}:${info.size}:${info.ctimeNs}` : undefined;
 }
 
-export type Span = { end?: number; first: number; last: number; lineBytes?: number[] };
+export type Span = { end?: number; first: number; last: number; lineBytes?: number[]; truncated?: boolean };
 
 // A successful read may still return only one page, or a notice instead of a long line.
 export function readPage(input: Record<string, unknown>, result: unknown, mask: Mask): Span | undefined {
@@ -44,7 +44,12 @@ export function readPage(input: Record<string, unknown>, result: unknown, mask: 
     const visibleLast = Math.min(maxLast, first + visibleCount - 1);
     if (visibleCount === 0 || visibleLast < first) return;
     const credited = visibleLast - first + 1;
-    return { first, last: visibleLast, lineBytes: lines.slice(0, credited).map((line) => Buffer.byteLength(line)) };
+    return {
+      first,
+      last: visibleLast,
+      lineBytes: lines.slice(0, credited).map((line) => Buffer.byteLength(line)),
+      truncated: true,
+    };
   }
   const end = more ? undefined : first + lines.length - 1 - (lines.length > 1 && !lines.at(-1) ? 1 : 0);
   if (!more && lines.length < limit) return { first, last: Infinity, end };
