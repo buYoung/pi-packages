@@ -22,6 +22,7 @@ export async function mathematics(team: Team, lead: Actor, task: string, dir: st
     const supervisor = team.child(conductor, critic ? "teamwork_critic_orchestrator" : "teamwork_orchestrator");
     const lane = team.child(supervisor, "teamwork_follower");
     const result = await team.run(lane, `Task: ${task}\nStage: ${name}. ${brief}`, inspect);
+    team.finish(lane);
     atomicWrite(join(dir, `math-${round}-${name}.md`), result);
     return result;
   };
@@ -37,7 +38,8 @@ export async function mathematics(team: Team, lead: Actor, task: string, dir: st
     `${task}\nSynthesize a corrected complete proof, disclosing all unresolved gaps. Return the proof itself, without attributing verdicts to other workers.\n${improved}\n${criticism}\n${references}`,
     inspect,
   );
-  if (incomplete(report) || conductor.worker.failures.size) return { status: "blocked", report };
+  if (incomplete(report) || conductor.evidence.hasBlockingFailure) return { status: "blocked", report };
+  team.finish(conductor);
   const check = parse(await stage("verify", `Verify independently. ${verdict}\n${report}`, true));
   const evidence = string(check.evidence, "evidence");
   if (check.pass !== true || incomplete(evidence))
@@ -50,7 +52,7 @@ export async function light(team: Team, lead: Actor, task: string) {
   const report = await team.run(implementer, task, { direct: true });
   if (
     incomplete(report) ||
-    implementer.worker.failures.size ||
+    implementer.evidence.hasBlockingFailure ||
     !implementer.evidence.writes.size ||
     !implementer.evidence.current()
   )
@@ -63,10 +65,11 @@ export async function light(team: Team, lead: Actor, task: string) {
   if (
     review.pass !== true ||
     incomplete(evidence) ||
-    reviewer.worker.failures.size ||
+    reviewer.evidence.hasBlockingFailure ||
     !reviewer.evidence.examined([...implementer.evidence.writes.keys()]) ||
     !implementer.evidence.current()
   )
     return { status: "retry", report: evidence };
+  team.finishAll([implementer, reviewer]);
   return { status: "complete", report };
 }

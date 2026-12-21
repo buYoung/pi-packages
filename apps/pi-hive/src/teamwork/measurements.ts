@@ -28,7 +28,7 @@ Run the benchmark and correctness checks using bash on the current checkout. Do 
   if (
     observation.correct !== true ||
     !evaluator.evidence.commands.some(checkCommand) ||
-    evaluator.worker.failures.size ||
+    evaluator.evidence.hasBlockingFailure ||
     fingerprint(before) !== (await revision(cwd, signal))
   )
     throw new Error("BLOCKED: benchmark or correctness checks were unsuccessful or inputs changed.");

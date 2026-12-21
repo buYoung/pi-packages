@@ -75,25 +75,40 @@ export function workerContext(
   }
   const overhead = Math.ceil(baseOverhead * scale);
   const cost = (index: number) => Math.ceil(baseCosts[index] * scale);
-  let remaining = window - reserve - overhead;
-  let start = messages.length;
+  const budget = window - reserve - overhead;
   const anchor = messages.lastIndexOf(task);
-  remaining -= cost(anchor);
-  if (remaining < 0) throw new Error("The assignment exceeds this model's context window.");
+  const anchorCost = cost(anchor);
+  if (budget - anchorCost < 0) throw new Error("The assignment exceeds this model's context window.");
+  let totalCost = anchorCost;
+  for (let i = 0; i < messages.length; i++) if (i !== anchor) totalCost += cost(i);
+  if (totalCost <= budget) return { prompt, messages };
+  const notice: Message = {
+    role: "user",
+    content: "Earlier context was omitted to fit this model. Recheck missing evidence before taking action.",
+    timestamp: task.timestamp,
+  };
+  const noticeCost = Math.ceil(messageTokens(notice) * scale);
+  const maxBudget = Math.max(0, budget - anchorCost - noticeCost);
+  // Drop in chunks (~70% target) so long turns do not thrash prompt caches on every turn.
+  const targetBudget = Math.max(0, Math.floor(budget * 0.7) - anchorCost - noticeCost);
+  let used = 0;
+  let start = messages.length;
   while (start > 0) {
     let first = start - 1;
     while (first > 0 && messages[first].role === "toolResult") first--;
-    for (let i = first; i < start; i++) if (i !== anchor) remaining -= cost(i);
-    if (remaining < 0) break;
+    let batchCost = 0;
+    for (let i = first; i < start; i++) if (i !== anchor) batchCost += cost(i);
+    const limit = start === messages.length ? maxBudget : targetBudget;
+    if (used + batchCost > limit) break;
+    used += batchCost;
     start = first;
   }
-  if (start === 0) return { prompt, messages };
   if (start === messages.length) throw new Error("The latest tool batch exceeds this model's context window.");
   while (start < anchor && messages[start].role !== "user") start++;
   const tail = messages.slice(start);
-  if (start > anchor) tail.unshift(task);
+  const kept = start > anchor ? [task, notice, ...tail] : [notice, ...tail];
   return {
-    prompt: `${prompt}\nEarlier context was omitted to fit this model. Recheck missing evidence before taking action.`,
-    messages: tail,
+    prompt,
+    messages: kept,
   };
 }

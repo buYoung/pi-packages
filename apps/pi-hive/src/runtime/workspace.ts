@@ -29,6 +29,7 @@ export async function workspace(ctx: ExtensionContext, base: string, dir: string
     throw new Error("Start from the Git repository root for isolated workers.");
   const path = join(dir, "checkout");
   await git(["clone", "--quiet", mode === "share" ? "--shared" : "--no-hardlinks", "--", top, path]);
+  await git(["-C", path, "remote", "remove", "origin"]);
   return path;
 }
 

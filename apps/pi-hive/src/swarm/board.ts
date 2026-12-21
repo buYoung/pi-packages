@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
 import { hiveRoot, string } from "../runtime/values.ts";
+import type { Workspace } from "../runtime/workspace.ts";
 import { Feed, firstAfter, type Post, type Posts } from "./feed.ts";
 
 export interface Member {
@@ -20,7 +21,12 @@ export interface Member {
   nudged: number;
   brief: string;
   cwd: string;
+  workspace?: Workspace;
   files?: string[];
+  isolated?: boolean;
+  allowChecks?: boolean;
+  checks?: string[];
+  baseCommit?: string;
   file?: string;
   fork?: string;
   error?: string;
@@ -40,6 +46,7 @@ export interface State {
   channels: Channel[];
   posts: Posts;
   completed: boolean;
+  shellForbidden?: boolean;
 }
 
 export function member(s: State, name: string) {
@@ -163,6 +170,43 @@ export function address(text: string) {
   return /^@(#?[a-z0-9][a-z0-9_-]*)(?![\p{L}\p{N}_@/-]|\.[\p{L}\p{N}_-])/u.exec(text)?.[1];
 }
 
+function parseStatusTag(body: string): { mentions: string[]; tag?: "done" | "blocked"; rest: string } {
+  let rest = body.trim();
+  const mentions: string[] = [];
+  while (rest.startsWith("@")) {
+    const name = address(rest);
+    if (!name) break;
+    mentions.push(name);
+    rest = rest.slice(name.length + 1).replace(/^[\s,:]+/, "");
+  }
+  const match = /^\[(done|blocked)(?:[\s:/-][^\]]*)?\]\s*/i.exec(rest);
+  if (!match) return { mentions, rest };
+  return {
+    mentions,
+    tag: match[1].toLowerCase() as "done" | "blocked",
+    rest: rest.slice(match[0].length),
+  };
+}
+
+export function isCoordinatorDone(body: string): boolean {
+  const parsed = parseStatusTag(body);
+  return parsed.tag === "done" && parsed.mentions.every((name) => name === "all");
+}
+
+export function stripCoordinatorDone(body: string): { done: boolean; text: string } {
+  const parsed = parseStatusTag(body);
+  if (parsed.tag !== "done" || !parsed.mentions.every((name) => name === "all")) {
+    return { done: false, text: body };
+  }
+  return { done: true, text: parsed.rest };
+}
+
+// Recognizes @manager [done], @manager @peer [done W2-1], @peer @manager [blocked], etc.
+export function isManagerReport(body: string, manager: string): boolean {
+  const parsed = parseStatusTag(body);
+  return parsed.tag !== undefined && parsed.mentions.includes(manager);
+}
+
 export function post(s: State, actor: Member, body: string, channel = actor.channels[0] ?? "main") {
   activeChannel(s, channel);
   string(body, "text");
@@ -211,7 +255,7 @@ export function post(s: State, actor: Member, body: string, channel = actor.chan
   };
   s.posts.push(row);
   markSeen(s, actor, [row]);
-  if (actor.name === "coordinator" && /^\[done\]/i.test(body.trim())) {
+  if (actor.name === "coordinator" && isCoordinatorDone(body)) {
     // Publishing the result parks the team. Only an explicit kill is irreversible.
     s.completed = true;
     for (const worker of s.members) {
@@ -220,6 +264,7 @@ export function post(s: State, actor: Member, body: string, channel = actor.chan
       delete worker.inFlight;
       delete worker.retryAfter;
       worker.waitSince = seq;
+      markSeen(s, worker, [row]);
     }
   }
   return { seq, warnings };
@@ -285,7 +330,24 @@ export function killWorkers(s: State, actor: Member, name?: string) {
 
 export function roster(s: State) {
   return s.members.map(
-    ({ name, owner, model, status, channels, lastRead, waitSince, mentionsOnly, cwd, files, error, inFlight }) => ({
+    ({
+      name,
+      owner,
+      model,
+      status,
+      channels,
+      lastRead,
+      waitSince,
+      mentionsOnly,
+      cwd,
+      workspace,
+      files,
+      isolated,
+      allowChecks,
+      checks,
+      error,
+      inFlight,
+    }) => ({
       name,
       owner,
       model,
@@ -294,46 +356,96 @@ export function roster(s: State) {
       last_read_seq: lastRead,
       wait_since: waitSince,
       mentions_only: mentionsOnly,
+      workspace: workspace ?? (isolated ? "share" : "inherit"),
+      isolated: Boolean(isolated),
       cwd,
       files: files ?? [],
+      allow_checks: allowChecks ? true : undefined,
+      checks: checks?.length ? checks : undefined,
       interrupted_post: status === "stopped" ? inFlight : undefined,
       error,
     }),
   );
 }
 
+const READ_BOARD_MAX_BYTES = 40_000;
+
+function previewText(text: string, max = 120) {
+  const clean = text.replace(/\s+/g, " ").trim();
+  return clean.length <= max ? clean : `${clean.slice(0, max - 1)}…`;
+}
+
 export function readBoard(s: State, actor: Member, input: Record<string, unknown>, only?: (p: Post) => boolean) {
   if (input.status === true) return roster(s);
   const seqs = input.seqs;
   const channel = input.channel;
+  const indexMode = input.index === true;
   if (!seqs && channel && channel !== "*") channelRow(s, String(channel));
   const limit = Math.min(100, Math.max(1, Number(input.limit ?? 20)));
   const latest = !seqs && input.since === undefined;
   const selected: Post[] = [];
+  const emitted: Record<string, unknown>[] = [];
+  const remaining: number[] = [];
   let size = 0;
-  const take = (item: Post) => {
-    size += JSON.stringify(item).length;
-    if (selected.length && size > 16000) return false;
+  let truncated = false;
+  const format = (item: Post): Record<string, unknown> => {
+    if (indexMode) {
+      return {
+        seq: item.seq,
+        agent: item.agent,
+        time: item.time,
+        ...(item.channel !== "main" ? { channel: item.channel } : {}),
+        bytes: Buffer.byteLength(item.text),
+        preview: previewText(item.text),
+      };
+    }
+    const { visible: _, ...rest } = item;
+    return rest;
+  };
+  const consider = (item: Post) => {
+    const visibleInOutput = !only || only(item);
+    if (truncated) {
+      if (visibleInOutput) remaining.push(item.seq);
+      return;
+    }
+    if (!visibleInOutput) {
+      selected.push(item);
+      return;
+    }
+    const formatted = format(item);
+    const bytes = Buffer.byteLength(JSON.stringify(formatted));
+    if (emitted.length > 0 && size + bytes > READ_BOARD_MAX_BYTES) {
+      truncated = true;
+      remaining.push(item.seq);
+      return;
+    }
+    size += bytes;
     selected.push(item);
-    return true;
+    emitted.push(formatted);
   };
   if (Array.isArray(seqs)) {
     for (const seq of [...new Set<number>(seqs)].sort((a, b) => a - b)) {
       if (!Number.isSafeInteger(seq) || seq < 1) continue;
       const item = s.posts.at(seq - 1);
-      if (item && !take(item)) break;
+      if (item) consider(item);
     }
   } else {
     const start = latest ? s.posts.length - 1 : Math.max(0, Number(input.since));
-    for (let i = start; i >= 0 && i < s.posts.length && selected.length < limit; i += latest ? -1 : 1) {
+    let matched = 0;
+    for (let i = start; i >= 0 && i < s.posts.length && matched < limit; i += latest ? -1 : 1) {
       const item = s.posts.at(i);
       if (!item || !(channel === "*" || (channel ? item.channel === channel : item.visible.includes(actor.name))))
         continue;
-      if (!take(item)) break;
+      matched++;
+      consider(item);
     }
   }
-  if (latest) selected.reverse();
-  markSeen(s, actor, selected);
+  if (latest) {
+    selected.reverse();
+    emitted.reverse();
+    remaining.reverse();
+  }
+  if (!indexMode) markSeen(s, actor, selected);
   const missed = firstAfter(
     s.posts,
     actor.lastRead,
@@ -343,7 +455,9 @@ export function readBoard(s: State, actor: Member, input: Record<string, unknown
     head: s.posts.length,
     last_read_seq: actor.lastRead,
     unread_mention: missed?.seq,
-    messages: (only ? selected.filter(only) : selected).map(({ visible: _, ...p }) => p),
+    truncated,
+    ...(remaining.length ? { remaining_seqs: remaining } : {}),
+    messages: emitted,
   };
 }
 
@@ -413,6 +527,12 @@ export class Board {
       throw e;
     }
   }
+  forbidShell() {
+    this.change((s) => {
+      s.shellForbidden = true;
+    });
+  }
+
   close() {
     this.db.close();
   }

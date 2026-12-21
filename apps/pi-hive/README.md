@@ -30,7 +30,7 @@ Start Pi in a trusted project or run `/reload` in an existing session. Ask Pi to
 /boost Trace how this project loads its configuration. Cite the files without editing them.
 ```
 
-Pi should report which files it checked and how configuration loads. The main model can answer directly or delegate coding or investigation. For delegated work, one worker makes a first pass, another refines it and a verifier checks the result. The coordinator can retry with new workers for up to four rounds. Each worker makes separate model requests.
+Pi should report which files it checked and how configuration loads. The main model can answer directly or delegate coding or investigation. For delegated work, `WorkerL0` makes a first pass, `ImprovementWorker` refines it and a verifier checks the result. When a task decomposes into independent files or research angles, `WorkerL0` and `ImprovementWorker` can fan out 1–8 parallel sub-workers via `dispatch_workers` (coding sub-workers get strictly disjoint file ownership without shell access; investigation sub-workers run read-only). The coordinator can retry with new workers for up to four rounds. Each worker makes separate model requests.
 
 Boost requires the verifier to read every changed file in full after the last edit. For investigations, the verifier must recheck each source and cover the ranges the workers read. Boost returns `BLOCKED` if a source file changes during the investigation, a write or check fails without a successful retry, or the verifier cannot inspect the required evidence.
 
@@ -38,18 +38,27 @@ The main model passes file restrictions and permitted checks to `boost_run`. A f
 
 ## Choose a workflow
 
-- **`/swarm <task>`** starts a local team. List the files each worker may edit. Workers are read-only unless the coordinator assigns individual project-relative paths in `files`. Workers sharing a checkout cannot own the same file. Only the coordinator runs shell checks.
+- **`/swarm <task>`** starts a local team. List the files each worker may edit. Workers are read-only unless the coordinator assigns individual project-relative paths in `files`. Workers sharing a checkout cannot own the same file. On shared `inherit` or `worktree` checkouts, only the coordinator runs shell checks. On isolated `share` or `branch` copies, the coordinator may enable `allowChecks: true` (optionally limited to an exact `checks` command allowlist) unless the user's request forbids shell use (`forbidsShell`). Land changes from isolated copies into the main checkout before killing the worker or posting `[done]`.
 - **`/learn [focus]`** proposes a change to a project instruction file or skill based on recent conversation. For an existing file, Learn replaces a unique excerpt or appends a new item. If the excerpt is missing or ambiguous, no change is applied. Review the diff, then choose **Reject**, **Edit** or **Apply**. Without an interactive UI, only the proposal is saved. Learn only edits UTF-8 files. It checks both project skill directories (`.pi/skills` and `.agents/skills`) and validates the skill's YAML before applying. If the file or the active rule path changed during review, start again. Run `/reload` after applying.
-- **`/teamwork <task>`** asks you to approve a brief before dispatch. Use `/teamwork [skip-interview] <task>` to submit the original request directly. The general workflow separates specification, implementation, acceptance checks and independent review. Teamwork blocks delivery if checks fail or the reviewed files change.
+- **`/teamwork <task>`** asks you to approve a brief before dispatch. Use `/teamwork [skip-interview] <task>` to submit the original request directly. The general workflow separates specification, multi-wave parallel implementation on disjoint files, and two-gate verification (Gate 1 runs canonical build and tests; Gate 2 runs independent code review and empirical edge-case probing). Teamwork blocks delivery if checks fail or the reviewed files change.
   - Document reviewers must read every assigned line.
   - Lean requires `state_manager_bin claim_next` before writing the proof and an independent `lean` or `lake env lean` check of the result.
   - Optimization compares one candidate file against the baseline using the same benchmark commands and workload. The package does not install a state manager or benchmark evaluator.
 
 In Pi's interactive UI, the main model can also start Boost or Swarm when your latest message names it, as in “use boost to …” or “use swarm to …”. The message must contain the word `boost` or `swarm`, in any letter case; otherwise the model cannot start either. It can start one per message and none while another Boost, Teamwork, Learn or Swarm task is active. Boost then runs like `/boost`: the model chooses coding or investigation, file restrictions and permitted checks, and workers treat the model's task description as the whole task and read your message only for its constraints, such as files or commands you ruled out. Swarm starts after the current turn ends, then works like `/swarm`, including the board, **Alt+W** and follow-up requests. The model uses the `boost_start` and `swarm_start` tools, which are unavailable in RPC, JSON and print modes, in Hive workers and when your Pi tool selection excludes them. Only `/teamwork` starts Teamwork.
 
+## Inspect live and completed workers
+
+While Boost or Teamwork runs in Pi's fullscreen TUI, a compact **live worker widget** appears above the editor and the **Boost/Teamwork tool card** shows active workers. Click any worker row or the run header (or press **Alt+W**) to open the live worker viewer without interrupting the run. Completed runs stay clickable in the transcript and across `/resume` via persisted `hive-run` session entries.
+
+- **Mouse:** Click a worker row in the roster to inspect its live trajectory, double-click (or click again) to zoom, click a trajectory step to expand or collapse it, and scroll either pane with the mouse wheel.
+- **Keyboard:** **Tab** switches between Roster and Trajectory, **↑/↓** navigates or scrolls, **Enter** / **z** toggles zoom, `[` and `]` switch workers while zoomed, `<` and `>` switch between runs in the session, **Ctrl+O** expands or collapses all steps, **f** toggles live tail following, and **Esc** returns or closes (without aborting the active run).
+
+**Alt+W** opens whichever workflow is active (Boost, Teamwork or Swarm), or the most recent run/board when idle.
+
 ## Inspect a swarm
 
-Open the current or most recent board with `/swarm`, `/swarm board` or **Alt+W**. The board shows the roster, posts and selected message together. **Tab** cycles from Posts to Message to Roster, skipping Message when hidden. Use **↑/↓** in the active pane, **z** to zoom or restore it and **Esc** to go back.
+Open the current or most recent board with `/swarm`, `/swarm board` or **Alt+W**. The board shows the roster, posts and selected message together and supports mouse clicks and wheel scrolling in fullscreen mode. **Tab** cycles from Posts to Message to Roster, skipping Message when hidden. Use **↑/↓** in the active pane, **z** to zoom or restore it and **Esc** to go back.
 
 - **Posts:** **Enter** shows or hides the message pane. **Space** expands or collapses a post inline. **f** toggles following the latest post.
 - **Message:** Use `[` and `]` to select the previous or next post.

@@ -3,6 +3,7 @@ import type { ExtensionToolContext } from "@earendil-works/pi-coding-agent";
 import type { Mask } from "../runtime/masking.ts";
 import type { ToolRegistry } from "../runtime/mcp.ts";
 import type { ModelLevels, RecordUsage, WorkerEvents } from "../runtime/model.ts";
+import type { RunObserver } from "../runtime/run-observer.ts";
 import { atomicWrite, bounded, parse, string } from "../runtime/values.ts";
 import { checkedArtifact, completed, deliverable } from "./deliverable.ts";
 import { documentReview } from "./document.ts";
@@ -61,8 +62,14 @@ async function interview(team: Team, host: ExtensionToolContext, task: string, d
       { signal },
     );
     team.ensureTrusted();
-    if (choice === "Approve") return draft;
-    if (choice === "Use original request") return task;
+    if (choice === "Approve") {
+      team.finish(interviewer);
+      return draft;
+    }
+    if (choice === "Use original request") {
+      team.finish(interviewer);
+      return task;
+    }
     if (choice !== "Revise") return;
     const reply = await host.ui.editor("Answers or changes");
     team.ensureTrusted();
@@ -115,10 +122,11 @@ async function specialist(
     );
     if (preflight.status !== "READY") return `BLOCKED: ${JSON.stringify(preflight)}`;
     if (
-      check.worker.failures.size ||
+      check.evidence.hasBlockingFailure ||
       !(route === "document" ? check.evidence.reads.size : check.evidence.commands.some(checkCommand))
     )
       return "BLOCKED: no verified preflight evidence.";
+    team.finish(check);
     brief += `\nPreflight: ${string(preflight.evidence, "evidence")}`;
   }
   const benchmark = route === "optimizer" ? await campaign(team, lead, brief, cwd, dir, signal) : undefined;
@@ -176,7 +184,7 @@ async function specialist(
     const actors = team.contributions(lead);
     let artifact: string | undefined;
     if (route !== "mathematics" && route !== "document" && route !== "light") {
-      if (lead.worker.failures.size || !actors.length || actors.some((member) => !completed(member)))
+      if (lead.evidence.hasBlockingFailure || !actors.length || actors.some((member) => !completed(member)))
         return "BLOCKED: no complete specialist evidence for this attempt.";
       if (route === "legacy") {
         if (
@@ -235,6 +243,7 @@ async function specialist(
         { direct: true, readOnly: route === "document" },
       ),
     );
+    team.finish(reviewer);
     const evidence = string(audit.evidence, "evidence");
     const unchanged = candidate === (await revision(cwd, signal, outputs));
     team.ensureTrusted();
@@ -248,12 +257,14 @@ async function specialist(
     if (
       audit.pass === true &&
       !incomplete(evidence) &&
-      !reviewer.worker.failures.size &&
+      !reviewer.evidence.hasBlockingFailure &&
       verified &&
       unchanged &&
       (!benchmark || candidate === measuredRevision)
-    )
+    ) {
+      team.finishAll([lead, ...actors]);
       return `${report}\n\nVerified: ${evidence}`;
+    }
     request = `${brief}\nRevisit the candidate. Verification did not pass. Recheck the artifact with fresh specialists.\n${report}\n${evidence}`;
   }
   return "BLOCKED: the final audit did not pass.";
@@ -271,11 +282,12 @@ export async function teamwork(
   registry?: ToolRegistry,
   cwd?: string,
   events?: WorkerEvents,
+  observer?: RunObserver,
 ) {
   const { skip, task: original, unknown } = parameters(input);
   if (!original.trim()) throw new Error("A task is required.");
   if (unknown.length) progress(`Ignored parameters: ${unknown.join(", ")}`);
-  const team = new Team(host, dir, signal, progress, record, mask, modelLevels, registry, cwd, events);
+  const team = new Team(host, dir, signal, progress, record, mask, modelLevels, registry, cwd, events, observer);
   const request = team.protect(original);
   const task = skip ? request : await interview(team, host, request, dir, signal);
   if (!task) return "Interview cancelled; no work dispatched.";
@@ -284,6 +296,7 @@ export async function teamwork(
   team.ensureTrusted();
   atomicWrite(join(dir, "ORIGINAL_REQUEST.md"), task);
   const route = await selectRoute(team, task);
+  observer?.onRoute?.(route);
   atomicWrite(join(dir, "BRIEFING.md"), `Route: ${route}\n\n${task}`);
   const report = () => JSON.stringify(team.roster());
   let last = "";
