@@ -1,4 +1,5 @@
 import type { JsonObject } from "../../../core/types.ts";
+import type { CatalogCostState } from "../catalog/types.ts";
 import type { AccountUsage, SessionUsage, UsageLine, UsagePainter, UsageTone } from "./types.ts";
 
 const plain: UsagePainter = (_tone, text) => text;
@@ -68,14 +69,16 @@ function hasQuota(account: AccountUsage | undefined): account is AccountUsage & 
 
 /**
  * One-line status text. Example: `devin day ▕█████████░▏98% week ▕█████████░▏98% · ↑263 ↓49`.
- * Bars show the remaining quota; without quota data only tokens are shown.
+ * Bars show the remaining quota; without quota data only tokens are shown. A confirmed free variant hides the bars,
+ * but `/devin` still reports the account quota itself.
  */
-export function usageStatusText(account: AccountUsage | undefined, session: SessionUsage, paint: UsagePainter = plain): string {
-  const quota = hasQuota(account)
+export function usageStatusText(account: AccountUsage | undefined, session: SessionUsage, paint: UsagePainter = plain, cost: CatalogCostState = "unknown"): string {
+  const quota = cost !== "free" && hasQuota(account)
     ? [["day", account.dailyRemainingPercent], ["week", account.weeklyRemainingPercent]]
       .map(([label, percent]) => " " + paint(remainingTone(percent as number), `${label} ${progressBar(percent as number)}${percent}%`)).join("")
     : "";
-  return `devin${quota} · ↑${formatTokens(session.input)} ↓${formatTokens(session.output)}`;
+  const tier = cost === "free" ? " · Free tier" : "";
+  return `devin${tier}${quota} · ↑${formatTokens(session.input)} ↓${formatTokens(session.output)}`;
 }
 
 const pad = (value: number) => String(value).padStart(2, "0");

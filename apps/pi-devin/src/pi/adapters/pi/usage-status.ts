@@ -1,8 +1,10 @@
+import { clampThinkingLevel } from "@earendil-works/pi-ai";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Context, Effect, Layer } from "effect";
 import { ExtensionConfig } from "../../config.ts";
 import { Accounts } from "../../features/accounts/service.ts";
 import { ModelCatalog } from "../../features/catalog/service.ts";
+import { DEVIN_API, isFusionModelID } from "../../features/catalog/constants.ts";
 import { DisplaySettings } from "../../features/settings/service.ts";
 import { UsageChanges } from "../../features/usage/changes.ts";
 import { sessionUsage, usageStatusText } from "../../features/usage/report.ts";
@@ -17,9 +19,9 @@ export interface UsageStatusShape {
   /** Newest quota for the credential of the last model refresh. Makes no request. */
   readonly accountUsage: Effect.Effect<AccountUsage | undefined>;
   /**
-   * Draws the status in the TUI only, while the session's current model is a Devin model, from the last account status and
-   * the session records. `pendingMessage` is a response Pi has not stored yet. Another provider's model or turning the toggle
-   * off clears only this package's key; `/devin` reports usage whatever the model.
+   * Draws the status in the TUI only, while the session's current model is a Devin model, from the last account status,
+   * the accepted catalog and the session records. `pendingMessage` is a response Pi has not stored yet. Another provider's
+   * model or turning the toggle off clears only this package's key; `/devin` reports usage whatever the model.
    */
   readonly update: (context: ExtensionContext, pendingMessage?: unknown) => Effect.Effect<void>;
   /** The session whose status line follows quota changes that happen outside event handlers. */
@@ -50,9 +52,18 @@ export const UsageStatusLive = Layer.effect(UsageStatus, Effect.gen(function* ()
   // The sidekick child shows no status line.
   const update = (context: ExtensionContext, pendingMessage?: unknown) => config.isFusionChild ? Effect.void : Effect.gen(function* () {
     if (context.mode !== "tui") return;
-    const isShown = context.model?.provider === "devin" && (yield* settings.read).showUsageStatus;
-    const text = isShown
-      ? usageStatusText(yield* accountUsage, sessionUsage(branchWith(context, pendingMessage)), (tone, segment) => context.ui.theme.fg(tone, segment)) : undefined;
+    const model = context.model;
+    const isShown = model?.provider === "devin" && (yield* settings.read).showUsageStatus;
+    let text: string | undefined;
+    if (isShown && model) {
+      // Pi sends "off" as no reasoning option, which inference resolves to the model's clamped level.
+      const level = context.thinkingLevel === "off" ? clampThinkingLevel(model, "off") : context.thinkingLevel;
+      // Fusion has separate lead and sidekick variants, so one overall free-tier label would be wrong.
+      // A Pi virtual model can reuse this provider and a catalog ID while routing elsewhere.
+      const cost = model.api !== DEVIN_API || isFusionModelID(model.id) || level === undefined ? "unknown" as const
+        : yield* catalog.selectionCost(model.id, level);
+      text = usageStatusText(yield* accountUsage, sessionUsage(branchWith(context, pendingMessage)), (tone, segment) => context.ui.theme.fg(tone, segment), cost);
+    }
     context.ui.setStatus(USAGE_STATUS_KEY, text);
   });
   // The session may be replaced or reloaded meanwhile; its next session_start redraws.

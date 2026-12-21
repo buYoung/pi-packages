@@ -93,6 +93,9 @@ function sanitizedConfig(info: JsonObject, model: ModelInfo, familyName: string,
   return {
     modelUid: model.id, label: model.name, disabled: model.isDisabled, maxTokens: model.contextWindow,
     supportsImages: model.supportsImages,
+    ...(model.costTier !== undefined ? { modelCostTier: model.costTier } : {}),
+    // A promotional free tier must lapse in a stored list as well.
+    ...(model.promoEndsAtMs !== undefined ? { promoStatus: { isActive: true, endDate: { seconds: String(model.promoEndsAtMs / 1000) } } } : {}),
     // The recommended flag must survive offline restore so the list filter gives the same result.
     ...(model.isRecommended ? { isRecommended: true } : {}),
     modelInfo: {

@@ -2,9 +2,14 @@
 
 ## [Unreleased]
 
+### Improved
+
+- The TUI status line shows `Free tier` instead of quota bars when the exact variant selected by the current model and thinking level is marked as free tier in the account catalog. Fusion, paid variants, unknown costs, a free tier whose catalog promotion has ended and an unloaded catalog keep the existing quota display; `/devin` still shows the account quota.
+
 ### Fixed
 
 - Requests that are not the session's own conversation no longer join its run. This covers calls marked `disableContinuation`, such as automatic reviews and memory extraction, and calls from subagents or Hive workers whose session ID no Devin session owns. They are sent as auxiliary requests in the session's cascade, are not queued behind the conversation's requests, and are not cancelled when its run ends. They no longer mark the next conversation request as a user step, and they no longer bind a Devin account to a session that has none.
+- Models the account catalog marks as free tier run when the reported daily or weekly quota is 0, once the model list has been fetched again after the update. Paid and unknown-cost models, and free-tier models past their catalog promotion's end date, are still refused before sending, including when a payload hook changes the model.
 
 ## [0.1.19] - 2026-12-10
 

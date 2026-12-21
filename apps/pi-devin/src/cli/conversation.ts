@@ -29,6 +29,8 @@ export interface ConversationOptions {
   onWarning?: (message: string) => Effect.Effect<void>;
   onCheckpoint?: (state: SessionState) => Effect.Effect<void, DevinFailure>;
   onTool?: (name: string, isError: boolean) => Effect.Effect<void>;
+  /** Admits a model other than the caller's selection (a router assignment or the title model) before any request to it. */
+  admit?: (model: Pick<ModelInfo, "costTier" | "promoEndsAtMs">) => Effect.Effect<void, DevinFailure>;
 }
 
 const observe = (effect: Effect.Effect<void> | undefined) => effect ?? Effect.void;
@@ -53,6 +55,7 @@ function assignTurnModel(client: DevinClient, state: SessionState, models: reado
     const assignment = yield* client.assignModel(requested.id, state.cascadeId, user);
     const model = yield* getModelByUID(models, assignment.modelUid);
     if (model.isRouter) return yield* failWith("A router returned another router. It is not assigned again.");
+    if (options.admit) yield* options.admit(model);
     return { model, assignmentJwt: assignment.assignmentJwt };
   });
 }
@@ -118,8 +121,7 @@ export function runConversation(client: DevinClient, state: SessionState, models
     };
 
     let title: Fiber.Fiber<void> | undefined;
-    const launchTitle = Effect.suspend(() => {
-      if (options.generateTitle === false || state.hasTitleAttempted) return Effect.void;
+    const startTitle = Effect.suspend(() => {
       state.hasTitleAttempted = true;
       const dispatched = Deferred.makeUnsafe<void>();
       // Images are not sent again to the title generation model.
@@ -136,6 +138,14 @@ export function runConversation(client: DevinClient, state: SessionState, models
         title = yield* Effect.forkIn(generate, conversationScope);
         yield* Deferred.await(dispatched);
       });
+    });
+    // A title model this account may not run now is skipped without using up the session's title attempt.
+    const launchTitle = Effect.suspend(() => {
+      if (options.generateTitle === false || state.hasTitleAttempted) return Effect.void;
+      const admitTitle: Effect.Effect<void, DevinFailure> = options.admit?.(models.find((entry) => entry.id === TITLE_MODEL_UID) ?? {}) ?? Effect.void;
+      return Effect.andThen(admitTitle, startTitle).pipe(
+        Effect.catch((error) => observe(options.onWarning?.(`Skipped title generation: ${safeError(error, secrets)}`))),
+      );
     });
     const awaitTitle = Effect.suspend(() => title ? Fiber.join(title) : Effect.void);
 

@@ -16,7 +16,7 @@ Devin 계정으로 [Pi](https://github.com/earendil-works/pi)에서 Devin 모델
 ## 요구 사항
 
 - Node.js 22.19.0 이상과 Pi(1.4.0에서 테스트)
-- Devin CLI를 쓸 수 있고 사용량 한도가 남아 있는 Devin 계정. 둘 중 하나라도 없으면 로그인에 성공해도 대화할 수 없습니다.
+- Devin CLI를 쓸 수 있는 Devin 계정. 유료이거나 비용을 알 수 없는 모델은 사용량 한도도 남아 있어야 하며, 카탈로그가 free tier로 표시한 모델은 보고된 한도가 0이어도 실행할 수 있습니다([모델 목록](#모델-목록) 참고). Devin CLI 권한이 없거나 유료·비용 미상 모델에 남은 한도가 없으면 로그인에 성공해도 대화할 수 없습니다.
 
 ## 설치
 
@@ -55,7 +55,7 @@ pi list          # "User packages:" includes npm:@buyong/pi-devin and its instal
 2. 브라우저 로그인이나 직접 입력을 고릅니다. 직접 입력에서는 브라우저 로그인 페이지에 표시된 일회용 코드를 붙여 넣습니다. API 키와 세션 토큰은 받지 않습니다.
 3. 모델 목록이 갱신되면 `/model`에 `[devin]`으로 끝나는 항목이 나타납니다. 하나를 고릅니다.
 4. 필요하면 `/thinking`에서 추론 수준을 고릅니다. 쓸 수 있는 수준은 모델마다 다릅니다. 예를 들어 SWE-2는 medium, high, max를 제공합니다.
-5. `Please say hello briefly.` 같은 짧은 메시지를 보냅니다. 답이 오면 로그인과 모델이 동작한다는 뜻입니다. 이 메시지부터 요청이 계정 사용량을 씁니다. 모델이 호출한 도구는 Pi가 실행합니다.
+5. `Please say hello briefly.` 같은 짧은 메시지를 보냅니다. 답이 오면 로그인과 모델이 동작한다는 뜻입니다. 이 메시지부터 요청이 계정 사용량을 씁니다. 카탈로그가 free tier로 표시한 모델은 예외일 수 있습니다([모델 목록](#모델-목록) 참고). 모델이 호출한 도구는 Pi가 실행합니다.
 
 [Devin Fusion](#devin-fusion)을 써 보려면 `/model`에서 **Devin Fusion**(`fusion`)을 고르고 작은 작업을 요청합니다. 주 모델이 `devin_sidekick` 도구를 호출하고, 보조 모델의 보고를 답에 반영합니다.
 
@@ -66,6 +66,7 @@ pi list          # "User packages:" includes npm:@buyong/pi-devin and its instal
 - Fast Mode처럼 옵션이 다른 변형이 있는 계열은, ID에 옵션을 붙인 별도 항목으로 나옵니다(예: `claude-opus-4.8-fast-mode`).
 - 보이는 모델과 기능은 계정에 따라 다릅니다.
 - 가격이 `0`이면 무료가 아니라 비용을 모른다는 뜻입니다.
+- 일간 또는 주간 한도가 0이면 카탈로그가 계정의 free tier로 표시한 변형만 계속 실행하고, 유료·비용 미상 변형은 보내기 전에 거부합니다. 무료 적용 여부는 플랜과 프로모션에 따라 달라지며, 카탈로그가 진행 중인 프로모션에 묶은 free tier는 그 프로모션의 종료 시각까지만 인정합니다.
 
 ## `/devin`: 사용량과 표시 설정
 
@@ -77,7 +78,7 @@ TUI에서 `/devin`을 실행하면 다음을 한 화면에 보여 줍니다. ↑
 설정 두 개가 있으며 둘 다 기본값은 꺼짐입니다. 바꾸면 모든 세션에 한 번에 적용됩니다.
 
 - **Recommended models only**: `/model`에 Devin이 Recommended로 표시한 변형이 있는 모델과 Devin Fusion만 보여 줍니다. Devin은 `swe-2-high` 같은 개별 변형을 표시하지만, 목록에는 모델 자체(`swe-2`)가 남으므로 추론 수준은 계속 `/thinking`으로 고릅니다. 권장 수준이 자동으로 적용되지는 않습니다. 계정에 권장 모델이 없으면 전체 목록을 보여 줍니다.
-- **Usage in status line**: TUI 하단에 남은 일간·주간 사용량 막대와 이 세션의 입력·출력 토큰을 `devin day ▕█████████░▏98% week ▕█████████░▏98% · ↑263 ↓49`처럼 표시합니다. 막대는 40% 이하에서 경고 색, 20% 이하에서 오류 색으로 바뀝니다. Devin Fusion을 포함해 Devin 모델을 선택했을 때만 보이고, 다른 공급자의 모델로 바꾸면 사라집니다. `/devin`은 어떤 모델을 선택했든 사용량을 보여 줍니다.
+- **Usage in status line**: TUI 하단에 남은 일간·주간 사용량 막대와 이 세션의 입력·출력 토큰을 `devin day ▕█████████░▏98% week ▕█████████░▏98% · ↑263 ↓49`처럼 표시합니다. 현재 모델과 추론 수준이 선택한 실제 변형이 free tier로 인정되면([모델 목록](#모델-목록) 참고) 사용량 막대 대신 `devin · Free tier · ↑263 ↓49`를 표시합니다. Devin Fusion은 주 모델과 보조 모델이 서로 다른 변형을 쓸 수 있으므로 기존 사용량 표시를 유지합니다. 막대는 40% 이하에서 경고 색, 20% 이하에서 오류 색으로 바뀝니다. 상태 표시줄은 Devin 모델을 선택했을 때만 보이고, 다른 공급자의 모델로 바꾸면 사라집니다. `/devin`은 어떤 모델을 선택했든 계정 사용량 한도를 보여 줍니다.
 
 사용량 한도는 실시간이 아닙니다. 로그인할 때와 각 모델 요청 직전의 계정 확인에서 갱신되며, 같은 Pi agent 디렉터리를 쓰는 서브에이전트와 Fusion 보조 모델의 요청도 여기에 포함됩니다. 따라서 방금 보낸 메시지의 사용량은 다음 요청 뒤에 반영됩니다.
 
@@ -164,7 +165,7 @@ node "$cli" chat --model swe-2-medium --prompt "Please say hello briefly." \
   --allow-model-calls --no-title --no-analytics
 ```
 
-- `chat`은 `--allow-model-calls`가 있을 때만 모델을 호출합니다. 기본적으로 Devin CLI처럼 제목 생성 요청과 분석 이벤트도 보냅니다. `--no-title`과 `--no-analytics`로 끕니다.
+- `chat`은 `--allow-model-calls`가 있을 때만 모델을 호출합니다. 기본적으로 Devin CLI처럼 제목 생성 요청과 분석 이벤트도 보냅니다. `--no-title`과 `--no-analytics`로 끕니다. 보고된 사용량 한도가 0이면 제목 모델이 free tier가 아닌 한 경고와 함께 제목 생성 요청을 건너뜁니다.
 - `login`이 브라우저를 자동으로 여는 것은 macOS에서만 동작합니다. 브라우저를 열 수 없으면 `login --force-manual-token-flow --no-browser`로 코드를 직접 입력합니다.
 - CLI 로그인 데이터는 Pi와 별도로 `~/.local/share/devin-protocol-poc/`에 저장합니다. 위치는 `DEVIN_POC_STATE_DIR`로 바꿉니다.
 

@@ -131,6 +131,8 @@ export function registerDevinExtension(pi: ExtensionAPI, options: RegistrationOp
   });
   // Subagents and other sessions record quota in the shared store; any model's turn picks it up.
   pi.on("turn_end", (_event, context) => { loaded?.updateStatus(context); });
+  // A thinking level can select another exact variant in the same group, whose cost tier may differ.
+  pi.on("thinking_level_select", (_event, context) => { loaded?.updateStatus(context); });
   pi.on("before_agent_start", () => { runEvent({ type: "before_agent_start" }, undefined); });
   pi.on("agent_start", () => { runEvent({ type: "agent_start" }, undefined); });
   // Host retry or overflow recovery can continue after agent_end.
