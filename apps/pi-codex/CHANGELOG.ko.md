@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-21
+
 ### 새로워진 것
 
 - 번들에 `@buyong/pi-codex-persistent`를 추가했습니다. Pi 1.10.0 이상에서 GPT-6.3 Astra를 선택한 뒤 `/persistent on`으로 켤 수 있습니다.

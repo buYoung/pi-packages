@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-21
+
 ### New
 
 - The bundle now includes `@buyong/pi-codex-persistent`. On Pi 1.10.0 or later, select GPT-6.3 Astra and run `/persistent on`.
