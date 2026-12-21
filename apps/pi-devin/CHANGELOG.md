@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.1.20] - 2026-12-21
+
 ### Improved
 
 - The TUI status line shows `Free tier` instead of quota bars when the exact variant selected by the current model and thinking level is marked as free tier in the account catalog. Fusion, paid variants, unknown costs, a free tier whose catalog promotion has ended and an unloaded catalog keep the existing quota display; `/devin` still shows the account quota.
