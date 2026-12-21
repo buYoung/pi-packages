@@ -5,7 +5,7 @@ import type { Action } from "./runtime/model.ts";
 import { covers, readPage as page, fileVersion as revision, type Span } from "./runtime/read-evidence.ts";
 
 type Evidence = Map<string, Span[]>;
-const whole = { first: 1, last: Infinity };
+const whole: Span = { first: 1, last: Infinity };
 
 function source(name: string, input: Record<string, unknown>, cwd: string) {
   if (isMcp(name)) {
@@ -115,8 +115,14 @@ export class BoostEvidence {
               return result;
           }
           const span = action.name === "read" ? page(input, result, this.mask) : whole;
+          if (verify && (!span || span.truncated)) {
+            throw new Error(
+              span?.truncated
+                ? `Read exceeded the 24 KB display limit (only lines ${span.first}-${span.last} were fully visible). Retry with offset and a smaller limit (e.g., limit: 300).`
+                : "No complete page was available. Retry with a smaller positive line limit.",
+            );
+          }
           if (span) add(verify ? this.checked : this.sources, key, span);
-          else if (verify) throw new Error("No complete page was available. Retry with a smaller positive line limit.");
           else add(this.sources, key, whole);
         }
         return result;
@@ -151,7 +157,7 @@ export class BoostEvidence {
     const goal = coding
       ? "Read every changed file in full in its final state."
       : "Recheck every source and all inspected ranges independently with the same tools.";
-    return `Only within the user-authorized scope: ${goal} Sources: ${JSON.stringify(sources)}. Use consecutive read pages for large files; omit limit on the final page. Never certify an unseen change or missing evidence.`;
+    return `Only within the user-authorized scope: ${goal} Sources: ${JSON.stringify(sources)}. Use consecutive read pages (limit <= 300 for large files so no page exceeds 24 KB); omit limit on the final page. Never certify an unseen change or missing evidence.`;
   }
 
   objection(coding: boolean) {
