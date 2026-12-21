@@ -28,6 +28,8 @@ function testTarget(cwd: string, path: string) {
   );
 }
 
+type PlanMode = "coding" | "research";
+
 interface PlannedSlice {
   task: string;
   files: string[];
@@ -39,32 +41,38 @@ interface Slice extends PlannedSlice {
 }
 
 function parsePlan(plan: Record<string, unknown>, cwd: string) {
+  const rawMode = plan.mode ?? "coding";
+  if (rawMode !== "coding" && rawMode !== "research") throw new Error('Expected plan mode "coding" or "research".');
   if (!Array.isArray(plan.slices) || !plan.slices.length || plan.slices.length > 16)
     throw new Error("Expected 1–16 milestones.");
   const slices: PlannedSlice[] = plan.slices.map((raw) => {
     const item = object(raw);
-    if (!Array.isArray(item.files)) throw new Error("Missing milestone files.");
+    const rawFiles = rawMode === "research" && item.files === undefined ? [] : item.files;
+    if (!Array.isArray(rawFiles)) throw new Error("Missing milestone files.");
     const rawWave = item.wave ?? 1;
     if (typeof rawWave !== "number" || !Number.isSafeInteger(rawWave) || rawWave < 1 || rawWave > 8)
       throw new Error("Expected milestone wave 1–8.");
     return {
       task: string(item.task, "task"),
-      files: item.files.map((p) => assigned(cwd, p)),
+      files: rawFiles.map((p) => assigned(cwd, p)),
       wave: rawWave,
     };
   });
   const paths = slices.flatMap((s) => s.files);
-  const disjoint = independent(cwd, paths);
-  if (slices.length > 1 && slices.some((s) => !s.files.length))
-    throw new Error("Multiple milestones require explicit file assignments.");
-  if (slices.length > 1 && !disjoint) throw new Error("Multiple milestones require disjoint file assignments.");
   const tests = plan.testFiles ?? [];
   if (!Array.isArray(tests)) throw new Error("Invalid test assignments.");
   const testFiles = tests.map((p) => assigned(cwd, p));
-  const assignedKeys = new Set(paths.map((p) => fileKey(cwd, p)));
-  if (testFiles.some((path) => !testTarget(cwd, path) || assignedKeys.has(fileKey(cwd, path))))
-    throw new Error("Independent checks need separate test files.");
-  return { slices, paths, disjoint, testFiles };
+  const mode: PlanMode = rawMode === "research" && paths.length === 0 && testFiles.length === 0 ? "research" : "coding";
+  const disjoint = independent(cwd, paths);
+  if (mode === "coding") {
+    if (slices.length > 1 && slices.some((s) => !s.files.length))
+      throw new Error("Multiple milestones require explicit file assignments.");
+    if (slices.length > 1 && !disjoint) throw new Error("Multiple milestones require disjoint file assignments.");
+    const assignedKeys = new Set(paths.map((p) => fileKey(cwd, p)));
+    if (testFiles.some((path) => !testTarget(cwd, path) || assignedKeys.has(fileKey(cwd, path))))
+      throw new Error("Independent checks need separate test files.");
+  }
+  return { mode, slices, paths, disjoint, testFiles };
 }
 
 function topLevelEntries(cwd: string) {
@@ -139,6 +147,137 @@ function sliceLabel(cwd: string, files: string[], index: number, total: number) 
   return `implementer #${index + 1}${suffix}`;
 }
 
+function researchLabel(index: number, total: number) {
+  return total > 1 ? `researcher #${index + 1}` : "researcher";
+}
+
+async function runResearch(
+  team: Team,
+  lead: Member,
+  task: string,
+  spec: string,
+  dir: string,
+  cwd: string,
+  signal: AbortSignal,
+  plannedSlices: PlannedSlice[],
+) {
+  const child = (name: string, label?: string) => team.child(lead, `teamwork_${name}`, label);
+  const totalSlices = plannedSlices.length;
+  const slices: Slice[] = plannedSlices.map((slice, index) => ({
+    ...slice,
+    owner: child("implementer", researchLabel(index, totalSlices)),
+  }));
+  const peers = JSON.stringify(
+    slices.map((s) => ({ id: s.owner.worker.id, wave: s.wave, mode: "research", task: s.task })),
+    null,
+    2,
+  );
+  atomicWrite(join(dir, "PEERS.md"), peers);
+  const context = `Request:\n${task}\nSpec:\n${spec}\nResearchers:\n${peers}`;
+  const gate =
+    'Return JSON only: {"pass":boolean,"evidence":"specific citations/checks or reproducible issues"}. Do not modify files. Fail if evidence is insufficient.';
+  const verified = (v: Record<string, unknown>) =>
+    v.pass === true && typeof v.evidence === "string" && !!v.evidence.trim() && !incomplete(v.evidence);
+  const gateFile = join(dir, "GATE_RESULT.md");
+  const waveNumbers = [...new Set(slices.map((s) => s.wave))].sort((a, b) => a - b);
+  const allowMail = slices.length > 1;
+  const mailHint = allowMail
+    ? " You may use send_message to share findings or avoid duplicate reads with parallel sibling researchers by conversation ID."
+    : "";
+  const allInspectedFiles = new Set<string>();
+  let repairs = "";
+  for (let iteration = 0; iteration <= 3; iteration++) {
+    signal.throwIfAborted();
+    const reports = new Array<string>(slices.length).fill("");
+    const completedWaves: { wave: number; task: string; report: string }[] = [];
+    for (const wave of waveNumbers) {
+      const waveEntries = slices.map((slice, index) => ({ slice, index })).filter(({ slice }) => slice.wave === wave);
+      const priorContext = completedWaves.length ? `\nPrior wave findings:\n${JSON.stringify(completedWaves)}` : "";
+      const runSlice = ({ slice: s }: { slice: Slice; index: number }) =>
+        team.run(
+          s.owner,
+          `${context}${priorContext}\nYour research focus (wave ${s.wave}): ${s.task}. Do not edit or write files. Inspect primary sources directly using find, grep, ls, and read. Cite exact file paths, line numbers, symbols, evidence, and remaining uncertainties.${mailHint}\n${repairs}`,
+          { direct: true, readOnly: true, allowMail },
+        );
+      const waveReports =
+        waveEntries.length > 1 ? await settle(waveEntries.map(runSlice)) : [await runSlice(waveEntries[0])];
+      for (const [offset, entry] of waveEntries.entries()) {
+        const report = waveReports[offset];
+        reports[entry.index] = report;
+        completedWaves.push({ wave: entry.slice.wave, task: entry.slice.task, report: bounded(report, 4000) });
+      }
+    }
+    const researchers = slices.map((s) => s.owner);
+    if (
+      researchers.some(
+        (actor, i) =>
+          actor.evidence.hasBlockingFailure ||
+          actor.evidence.writes.size > 0 ||
+          incomplete(reports[i]) ||
+          !actor.evidence.inspected,
+      )
+    )
+      return "BLOCKED: a research slice failed or provided no evidence.";
+    for (const actor of researchers) {
+      for (const path of actor.evidence.reads.keys()) allInspectedFiles.add(path);
+    }
+    const inspectedFiles = [...allInspectedFiles];
+    const start = await revision(cwd, signal, inspectedFiles);
+    const findingsPayload = JSON.stringify(
+      slices.map((s, i) => ({ wave: s.wave, task: s.task, report: bounded(reports[i], 6000) })),
+    );
+    const sourcesList = JSON.stringify(inspectedFiles.map((p) => relative(cwd, p)));
+    const reviewer = child("reviewer");
+    const challenger = child("challenger");
+    const reviewers = [reviewer, challenger];
+    const reviews = await settle([
+      team.run(
+        reviewer,
+        `${context}\nInspected files: ${sourcesList}\nResearch findings:\n${findingsPayload}\nGate 2: Independently verify claims, file/line citations, and conclusions against primary sources using find, grep, ls, and read. ${gate}`,
+        { direct: true, readOnly: true },
+      ),
+      team.run(
+        challenger,
+        `${context}\nInspected files: ${sourcesList}\nResearch findings:\n${findingsPayload}\nGate 2: Independently verify cited sources and probe counterexamples, missed files, edge cases, and unsupported assumptions against primary sources using find, grep, ls, and read. ${gate}`,
+        { direct: true, readOnly: true },
+      ),
+    ]);
+    const verdicts = reviews.map(parse);
+    team.finishAll(reviewers);
+    const inspected = reviewers.every(
+      (actor) => actor.evidence.examined(inspectedFiles) && !actor.evidence.hasBlockingAuditFailure,
+    );
+    const unchanged = start === (await revision(cwd, signal, inspectedFiles));
+    const result = { iteration, mode: "research", revision: start, unchanged, inspected, passed: false, verdicts };
+    const save = () => atomicWrite(gateFile, JSON.stringify(result, null, 2));
+    save();
+    if (unchanged && inspected && verdicts.every(verified)) {
+      const summarizer = team.child(lead, "self", "summary");
+      const summary = await team.run(
+        summarizer,
+        `Original request:\n${task}\nIndependent verification passed. Synthesize a complete, evidence-backed final report citing verified sources, key conclusions, and remaining uncertainties, without narrating internal process:\n${JSON.stringify({ reports, verdicts })}`,
+        { direct: true, noTools: true, leanPrompt: true },
+      );
+      if (incomplete(summary) || summarizer.evidence.hasBlockingFailure)
+        return "BLOCKED: the final report did not confirm delivery.";
+      result.unchanged = start === (await revision(cwd, signal, inspectedFiles));
+      result.passed = result.unchanged;
+      save();
+      if (result.passed) {
+        team.finishAll([...researchers, summarizer, lead]);
+        return summary;
+      }
+    }
+    if (!result.unchanged) {
+      repairs = "Inspected source files changed during verification. Re-read the current files and refresh findings.";
+      continue;
+    }
+    if (!inspected && verdicts.every(verified)) return "BLOCKED: no independent Gate 2 evidence.";
+    repairs = `Address only outstanding verification findings by re-checking primary sources with find, grep, ls, and read.\n${JSON.stringify(verdicts)}`;
+  }
+  return `BLOCKED: research verification limit reached.\n${repairs}`;
+}
+
 export async function engineering(
   team: Team,
   lead: Member,
@@ -154,7 +293,7 @@ export async function engineering(
   const pathRule = `Working directory: ${cwd}. Every file path must be relative to this working directory (include any monorepo package prefix such as apps/<pkg>/...).`;
   let spec = await team.run(
     miner,
-    `Original request:\n${task}\n${pathRule}\nDraft a focused implementation and acceptance specification. Inspect relevant files with read/grep/find. Identify exact working-directory-relative file paths and group independent modules or files into disjoint ownership units, separating shared entrypoints or wiring files from leaf modules. Do not edit.`,
+    `Original request:\n${task}\n${pathRule}\nDraft a focused implementation and acceptance specification. Inspect relevant files using find, grep, ls, and read. If the request is pure investigation, audit, or architecture analysis requiring zero file edits, state that clearly and partition read-only research areas; otherwise identify exact working-directory-relative file paths and group independent modules or files into disjoint ownership units, separating shared entrypoints or wiring files from leaf modules. Do not edit.`,
     { direct: true },
   );
   for (let round = 0; ; round++) {
@@ -175,7 +314,7 @@ export async function engineering(
     parse(
       await team.run(
         lead,
-        `Original request:\n${task}\n${pathRule}\nSpecification:\n${spec}\nPlan disjoint milestones. Disjoint slices in the same wave run in parallel. Maximize parallelism by splitting independent modules, files, or layers into 2–8 slices with explicit disjoint project-relative files whenever the task touches multiple files. If a shared entrypoint or wiring file depends on outputs from earlier slices, assign it a later integer wave (1–8, default 1) so wave 1 runs in parallel before wave 2 integrates. Only use a single slice when the change is genuinely confined to one tightly coupled unit or file (use files:[] only if single-slice ownership cannot be enumerated). Return JSON only {"slices":[{"task":"...","files":["relative/path"],"wave":1}],"testFiles":["tests/example.test.ts"]}. List only the exact product files needed for each milestone. List independent test files separately; omit testFiles to reuse existing checks. Do not implement.`,
+        `Original request:\n${task}\n${pathRule}\nSpecification:\n${spec}\nPlan disjoint milestones. Set "mode":"research" ONLY when the request is pure investigation, architecture review, audit, or analysis that requires zero file edits (plan 2–8 parallel read-only focus slices with files:[] and omit testFiles). Set "mode":"coding" (default) for any implementation, fix, refactor, or file-producing task. Disjoint slices in the same wave run in parallel. For coding, maximize parallelism by splitting independent modules, files, or layers into 2–8 slices with explicit disjoint project-relative files whenever the task touches multiple files. If a shared entrypoint or wiring file depends on outputs from earlier slices, assign it a later integer wave (1–8, default 1) so wave 1 runs in parallel before wave 2 integrates. Only use a single slice when the change is genuinely confined to one tightly coupled unit or file (use files:[] only if single-slice ownership cannot be enumerated). Return JSON only {"mode":"coding","slices":[{"task":"...","files":["relative/path"],"wave":1}],"testFiles":["tests/example.test.ts"]}. List only the exact product files needed for each coding milestone. List independent test files separately; omit testFiles to reuse existing checks. Do not implement.`,
         { direct: true, noTools: true, leanPrompt: true },
       ),
     ),
@@ -188,7 +327,7 @@ export async function engineering(
       parse(
         await team.run(
           planner,
-          `Original request:\n${task}\nSpecification:\n${spec}\nThe planned paths reference top-level directories that do not exist under ${cwd}: ${JSON.stringify(check.missingDirs)} (paths: ${JSON.stringify(check.missingPaths)}). Existing top-level entries in ${cwd}: ${JSON.stringify(check.existing.slice(0, 40))}. ${pathRule} Verify exact paths with read/find/ls if needed and return the corrected JSON plan in the same format (keep a missing top-level directory only if you intentionally plan to create a brand-new top-level directory directly under ${cwd}). Do not implement.`,
+          `Original request:\n${task}\nSpecification:\n${spec}\nThe planned paths reference top-level directories that do not exist under ${cwd}: ${JSON.stringify(check.missingDirs)} (paths: ${JSON.stringify(check.missingPaths)}). Existing top-level entries in ${cwd}: ${JSON.stringify(check.existing.slice(0, 40))}. ${pathRule} Verify exact paths with find, grep, ls, and read if needed and return the corrected JSON plan in the same format (keep a missing top-level directory only if you intentionally plan to create a brand-new top-level directory directly under ${cwd}). Do not implement.`,
           { direct: true, readOnly: true },
         ),
       ),
@@ -197,6 +336,9 @@ export async function engineering(
     team.finish(planner);
   }
   team.finish(lead);
+  if (parsed.mode === "research") {
+    return runResearch(team, lead, task, spec, dir, cwd, signal, parsed.slices);
+  }
   const { paths, disjoint, testFiles } = parsed;
   const totalSlices = parsed.slices.length;
   const slices: Slice[] = parsed.slices.map((slice, index) => ({
@@ -393,7 +535,7 @@ export async function engineering(
       const reviews = await settle([
         team.run(
           reviewer,
-          `${context}\nGate 2: Independently read the assigned files and affected callers to review correctness, contracts, and regressions. Use read (or grep/find when available) for file inspection and avoid rerunning full builds already verified in Gate 1. ${gate}`,
+          `${context}\nGate 2: Independently read the assigned files and affected callers to review correctness, contracts, and regressions. Use find, grep, ls, and read for file inspection and avoid rerunning full builds already verified in Gate 1. ${gate}`,
           {
             direct: true,
             testOnly: true,
@@ -401,7 +543,7 @@ export async function engineering(
         ),
         team.run(
           challenger,
-          `${context}\nGate 2: Independently probe edge cases, error paths, boundaries, and negative cases on the integrated changes. Use read (or grep/find when available) for file inspection and keep bash checks focused and repeatable. ${gate}`,
+          `${context}\nGate 2: Independently probe edge cases, error paths, boundaries, and negative cases on the integrated changes. Use find, grep, ls, and read for file inspection and keep bash checks focused and repeatable. ${gate}`,
           {
             direct: true,
             testOnly: true,

@@ -19,21 +19,29 @@ function clean(value: string) {
 type Part = string | [ThemeColor, string];
 type Line = string | Part[];
 
-const statusColors = {
+export const statusColors = {
   working: "success",
   waiting: "mdLink",
   stopped: "warning",
   killed: "error",
 } as const satisfies Record<Member["status"], ThemeColor>;
 
+export const statusIcons = {
+  working: "●",
+  waiting: "○",
+  stopped: "◌",
+  killed: "×",
+} as const satisfies Record<Member["status"], string>;
+
 function highlight(text: string, theme: Theme) {
-  return text.replace(/(?<![\p{L}\p{N}_@])@#?[\w-]+|\[(?:done|blocked)\]/giu, (token, offset) => {
+  return text.replace(/(?<![\p{L}\p{N}_@])@#?[\w-]+|\[(?:done|blocked|stall)\]/giu, (token, offset) => {
     if (token.startsWith("@")) return address(text.slice(offset)) ? theme.fg("accent", token) : token;
-    return theme.fg(token.toLowerCase() === "[done]" ? "success" : "error", token);
+    const lower = token.toLowerCase();
+    return theme.fg(lower === "[done]" ? "success" : lower === "[stall]" ? "warning" : "error", token);
   });
 }
 
-function plain(value: string) {
+export function plain(value: string) {
   return replaceControlCharacters(clean(value));
 }
 
@@ -62,6 +70,7 @@ export interface BoardHitMap {
   readonly postsRange?: { start: number; end: number };
   readonly messageRange?: { start: number; end: number };
   readonly traceRange?: { start: number; end: number };
+  readonly overviewRange?: { start: number; end: number };
 }
 
 export interface BoardCursor {
@@ -70,6 +79,7 @@ export interface BoardCursor {
   post: number;
   follow: boolean;
   zoom: boolean;
+  overview?: boolean;
   message: boolean;
   details?: string;
   filter?: string;
@@ -85,6 +95,8 @@ export interface BoardCursor {
 
 export interface BoardFrame {
   state: State;
+  boardId?: string;
+  startedAt?: number;
   posts: Pick<Posts, "length" | "at">;
   current?: Post;
   target?: Member;
@@ -118,7 +130,7 @@ function age(time: string) {
   return `${Math.floor(seconds / 86400)}d ago`;
 }
 
-function formatTokens(count: number) {
+export function formatTokens(count: number) {
   if (count <= 0) return "";
   if (count < 1000) return `${count}`;
   if (count < 10000) return `${(count / 1000).toFixed(1)}k`;
@@ -126,12 +138,12 @@ function formatTokens(count: number) {
   return `${(count / 1000000).toFixed(1)}M`;
 }
 
-function formatCost(cost?: number) {
+export function formatCost(cost?: number) {
   if (!cost || cost <= 0) return "";
   return cost < 0.01 ? `$${cost.toFixed(4)}` : `$${cost.toFixed(2)}`;
 }
 
-function formatElapsed(startedAt?: number, now = Date.now()) {
+export function formatElapsed(startedAt?: number, now = Date.now()) {
   if (!startedAt) return "";
   const seconds = Math.max(0, Math.floor((now - startedAt) / 1000));
   if (seconds < 60) return `${seconds}s`;
@@ -152,7 +164,7 @@ function windowStart(length: number, size: number, index: number) {
   return Math.max(0, Math.min(length - size, index - Math.floor(size / 2)));
 }
 
-function liveActivity(member: Member, live?: Readonly<SwarmLiveTelemetry>, now = Date.now()) {
+export function liveActivity(member: Member, live?: Readonly<SwarmLiveTelemetry>, now = Date.now()) {
   if (!live || member.status !== "working") return undefined;
   const elapsed = formatElapsed(live.turnStartedAt, now);
   const label = live.currentTool
@@ -187,7 +199,7 @@ function rosterRows(
     },
   ];
   const names = members.reduce((max, m) => Math.max(max, m.name.length), 0);
-  const icons = { working: "●", waiting: "○", stopped: "◌", killed: "×" };
+  const icons = statusIcons;
   const selected = members[cursor.worker];
   const details: string[] = [];
   if (selected && cursor.details === selected.name) {
@@ -319,10 +331,180 @@ function footer(frame: BoardFrame, cursor: BoardCursor, showMessage: boolean): L
   if (canKill) keys.push("shift+k kill");
   if (cursor.pane === "posts") keys.push("f follow");
   keys.push(
+    "v overview",
     cursor.zoom ? "z restore" : "z zoom",
     cursor.zoom ? "esc restore" : cursor.pane === "message" ? "esc posts" : cursor.filter ? "esc show all" : "esc back",
   );
   return [[["muted", position]], [["muted", `  ${keys.join(" · ")}`]]];
+}
+
+function renderOverview(frame: BoardFrame, cursor: BoardCursor, width: number, room: number, now: number) {
+  const { state, boardId, startedAt, lastPosts, telemetry } = frame;
+  const rule: Line = [["borderMuted", "─".repeat(width)]];
+  const statusLabel = state.completed ? "completed" : "active";
+  const statusColor: ThemeColor = state.completed ? "mdLink" : "success";
+  const title = plain(state.title);
+  const shortId = boardId ? boardId.slice(0, 8) : undefined;
+  let totalTurns = 0;
+  let totalTokens = 0;
+  let totalCost = 0;
+  if (telemetry) {
+    for (const stats of telemetry.values()) {
+      totalTurns += stats.turns;
+      totalTokens += stats.usage.totalTokens;
+      totalCost += stats.usage.cost ?? 0;
+    }
+  }
+  const summaryParts: string[] = [];
+  const elapsed = formatElapsed(startedAt, now);
+  if (elapsed) summaryParts.push(`elapsed ${elapsed}`);
+  summaryParts.push(`${state.posts.length} ${state.posts.length === 1 ? "post" : "posts"}`);
+  if (totalTurns > 0) summaryParts.push(`${totalTurns}t`);
+  const tok = formatTokens(totalTokens);
+  if (tok) summaryParts.push(tok);
+  const cost = formatCost(totalCost);
+  if (cost) summaryParts.push(cost);
+
+  const headerRows: { line: Line; hit?: BoardHitTarget }[] = [
+    {
+      line: [
+        ["accent", `Swarm overview · "${truncateToWidth(title, Math.max(12, width - 38), "…")}"`],
+        ["muted", " · "],
+        [statusColor, statusLabel],
+        ...(shortId ? ([["muted", ` · id ${shortId}`]] as Part[]) : []),
+      ],
+    },
+    { line: [["muted", summaryParts.join(" · ")]] },
+  ];
+
+  const bodyRows: { line: Line; hit?: BoardHitTarget }[] = [];
+  const counts = new Map<string, number>();
+  for (const m of state.members) counts.set(m.status, (counts.get(m.status) ?? 0) + 1);
+  const breakdown = Array.from(counts, ([st, n]) => `${n} ${st}`).join(", ");
+  bodyRows.push({ line: rule });
+  bodyRows.push({
+    line: [
+      ["accent", "Members"],
+      ["muted", ` · ${state.members.length} (${breakdown})`],
+    ],
+  });
+  const namesWidth = state.members.reduce((max, m) => Math.max(max, m.name.length), 0);
+  for (let i = 0; i < state.members.length; i++) {
+    const member = state.members[i];
+    const live = telemetry?.get(member.name);
+    const last = lastPosts.get(member.name);
+    const row: Part[] = [
+      ["text", "  "],
+      [statusColors[member.status], `${statusIcons[member.status]} `],
+      ["text", `${member.name.padEnd(namesWidth)}  `],
+      [statusColors[member.status], member.status.padEnd(7)],
+    ];
+    if (member.isolated) row.push(["mdLink", `  [${member.workspace ?? "share"}]`]);
+    if (last) row.push(["muted", `  #${last.seq} (${age(last.time)})`]);
+    if (live) {
+      const metrics = [
+        live.turns > 0 ? `${live.turns}t` : "",
+        formatTokens(live.usage.totalTokens),
+        formatCost(live.usage.cost),
+      ].filter(Boolean);
+      if (metrics.length) row.push(["muted", `  ${metrics.join(" · ")}`]);
+    }
+    const activity = liveActivity(member, live, now);
+    if (activity) row.push(["muted", `  ${activity}`]);
+    else if (member.error) row.push(["error", `  ${member.error}`]);
+    bodyRows.push({ line: row, hit: { kind: "roster", workerIndex: i, memberName: member.name } });
+  }
+
+  const isolatedMembers = state.members
+    .map((member, index) => ({ member, index }))
+    .filter(({ member }) => member.isolated && member.status !== "killed");
+  if (isolatedMembers.length > 0) {
+    bodyRows.push({ line: rule });
+    bodyRows.push({
+      line: [
+        ["accent", "Isolated workspaces"],
+        ["muted", ` · ${isolatedMembers.length} active (diff/land before kill or [done])`],
+      ],
+    });
+    for (const { member, index } of isolatedMembers) {
+      bodyRows.push({
+        line: [
+          ["text", `  ${member.name} `],
+          ["mdLink", `[${member.workspace ?? "share"}]`],
+          ["muted", `  ${member.cwd}`],
+        ],
+        hit: { kind: "roster", workerIndex: index, memberName: member.name },
+      });
+    }
+  }
+
+  if (state.channels.length > 1) {
+    bodyRows.push({ line: rule });
+    bodyRows.push({
+      line: [
+        ["accent", "Channels"],
+        ["muted", ` · ${state.channels.length}`],
+      ],
+    });
+    for (const ch of state.channels) {
+      if (ch.archived) continue;
+      const subscribers = state.members.filter(
+        (m) =>
+          m.status !== "killed" && (ch.name === "main" || m.name === "coordinator" || m.channels.includes(ch.name)),
+      ).length;
+      bodyRows.push({
+        line: [
+          ["mdLink", `  #${ch.name}`],
+          ["muted", `  ${subscribers} ${subscribers === 1 ? "member" : "members"}${ch.topic ? ` · ${ch.topic}` : ""}`],
+        ],
+      });
+    }
+  }
+
+  const milestones: { post: Post; index: number }[] = [];
+  for (let i = frame.posts.length - 1; i >= 0 && milestones.length < 6; i--) {
+    const p = frame.posts.at(i);
+    if (p && /\[(?:done|blocked|stall)(?:[\s:/-][^\]]*)?\]/i.test(p.text)) {
+      milestones.push({ post: p, index: i });
+    }
+  }
+  milestones.reverse();
+  if (milestones.length > 0) {
+    bodyRows.push({ line: rule });
+    bodyRows.push({
+      line: [
+        ["accent", "Recent milestones"],
+        ["muted", ` · ${milestones.length}`],
+      ],
+    });
+    for (const { post, index } of milestones) {
+      bodyRows.push({
+        line: [
+          ["text", `  #${post.seq} `],
+          ["muted", `${clock(post.time)} `],
+          ["accent", `${post.agent}  `],
+          firstLine(post.text),
+        ],
+        hit: { kind: "post", postIndex: index, seq: post.seq },
+      });
+    }
+  }
+
+  const size = Math.max(1, room - headerRows.length);
+  const maxScroll = Math.max(0, bodyRows.length - size);
+  const scroll = Math.max(0, Math.min(cursor.scroll, maxScroll));
+  const hints: Line[] = [
+    [["muted", `Overview · ${state.members.length} members · ${state.posts.length} posts`]],
+    [["muted", "  ↑/↓ scroll · click worker to trace · v board · esc board · alt+w close"]],
+  ];
+  return {
+    rows: [...headerRows, ...bodyRows.slice(scroll, scroll + size)],
+    overviewRange: { start: headerRows.length, end: headerRows.length + size },
+    hints,
+    scroll,
+    maxScroll,
+    size,
+  };
 }
 
 function liveStepsFor(
@@ -482,6 +664,7 @@ export function renderScreen(
   let postsRange: { start: number; end: number } | undefined;
   let messageRange: { start: number; end: number } | undefined;
   let traceRange: { start: number; end: number } | undefined;
+  let overviewRange: { start: number; end: number } | undefined;
 
   if (cursor.trace && frame.target) {
     const live = frame.telemetry?.get(frame.target.name);
@@ -493,6 +676,14 @@ export function renderScreen(
     page = view.size;
     totalSteps = view.totalSteps;
     traceRange = view.traceRange;
+  } else if (cursor.overview) {
+    const view = renderOverview(frame, cursor, width, height - 3, now);
+    for (const row of view.rows) pushRow(row.line, row.hit);
+    hints = view.hints;
+    scroll = view.scroll;
+    maxScroll = view.maxScroll;
+    page = view.size;
+    overviewRange = view.overviewRange;
   } else {
     const count = state.posts.length;
     const suffix = ` · ${count} ${count === 1 ? "post" : "posts"} · [follow: ${cursor.follow ? "on" : "off"}]`;
@@ -568,6 +759,7 @@ export function renderScreen(
       postsRange,
       messageRange,
       traceRange,
+      overviewRange,
     },
     lines: lines
       .slice(0, height)

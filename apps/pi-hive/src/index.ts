@@ -19,6 +19,7 @@ import { MissingBoard } from "./swarm/board.ts";
 import { newSwarm, restore, resumeAddressed, Swarm } from "./swarm/runtime.ts";
 import { coordinatorPrompt, definitions, swarmRun } from "./swarm/tools.ts";
 import { showBoard } from "./swarm/view.ts";
+import { createSwarmWidget } from "./swarm/widget.ts";
 import { parameters, teamwork } from "./teamwork/workflow.ts";
 import { createViewerController } from "./viewer/overlay.ts";
 import { LiveRunRegistry } from "./viewer/registry.ts";
@@ -46,12 +47,41 @@ export default function register(pi: ExtensionAPI) {
   let swarm: Swarm | undefined;
   let uiCtx: ExtensionContext | undefined;
   let lastSurface: "run" | "swarm" | undefined;
+  let boardOpen = false;
   const runs = new LiveRunRegistry();
   const viewer = createViewerController(runs);
   const currentMask = () => (uiCtx ? sessionMask(pi, uiCtx) : builtin);
   const openViewer = (runId: string, workerId?: string) => {
     if (!uiCtx?.isProjectTrusted()) return;
     viewer.open(uiCtx, { runId, workerId }, sessionMask(pi, uiCtx), pi.getSettings?.().modelThinkingLevels);
+  };
+  const openSwarmBoard = (ctx: ExtensionContext, memberName?: string) => {
+    const activeCtx = uiCtx ?? ctx;
+    if (boardOpen || !swarm || !activeCtx.isProjectTrusted()) return;
+    const epoch = lifetime;
+    void board(activeCtx, undefined, memberName).catch((error) => {
+      if (!epoch.signal.aborted) message(maskedError(sessionMask(pi, activeCtx), error));
+    });
+  };
+  const mountSwarmWidget = (ctx: ExtensionContext) => {
+    uiCtx = ctx;
+    if (!ctx.hasUI || ctx.mode !== "tui" || typeof ctx.ui?.setWidget !== "function") return;
+    ctx.ui.setWidget(
+      "hive-swarm",
+      (tui, theme) =>
+        createSwarmWidget({
+          getSwarm: () => swarm,
+          getMask: currentMask,
+          onOpen: (memberName) => openSwarmBoard(ctx, memberName),
+          tui,
+          theme,
+        }),
+      { placement: "aboveEditor" },
+    );
+  };
+  const clearSwarmWidget = (ctx?: ExtensionContext) => {
+    if (ctx?.ui?.setWidget) ctx.ui.setWidget("hive-swarm", undefined);
+    else uiCtx?.ui?.setWidget?.("hive-swarm", undefined);
   };
   // A swarm_start task waits for its turn to settle (sent: false), then for its coordinator run (sent: true).
   let swarmStart: { task: string; token: string; sent: boolean; forbidShell?: boolean } | undefined;
@@ -95,6 +125,7 @@ export default function register(pi: ExtensionAPI) {
     lifetime.abort();
     viewer.close();
     uiCtx?.ui?.setWidget?.("hive-workers", undefined);
+    clearSwarmWidget();
     runs.clear();
     uiCtx = undefined;
     lastSurface = undefined;
@@ -166,6 +197,7 @@ export default function register(pi: ExtensionAPI) {
       activate(boardNames);
       swarm = session;
       lastSurface = "swarm";
+      mountSwarmWidget(ctx);
     } catch (error) {
       if (!(error instanceof MissingBoard)) throw error;
       pi.appendEntry("hive-swarm", null);
@@ -199,11 +231,13 @@ export default function register(pi: ExtensionAPI) {
         swarm = new Swarm(pi, pointer, sessionMask(pi, ctx));
         if (start.forbidShell) swarm.forbidShell();
         lastSurface = "swarm";
+        mountSwarmWidget(ctx);
         pi.appendEntry("hive-swarm", pointer);
         return;
       } catch (error) {
         const failed = swarm;
         swarm = undefined;
+        clearSwarmWidget(ctx);
         deactivate(extra);
         message(maskedError(sessionMask(pi, ctx), error));
         await failed?.close();
@@ -269,6 +303,7 @@ export default function register(pi: ExtensionAPI) {
     if (swarm.board.snapshot().completed) {
       const finished = swarm;
       swarm = undefined;
+      clearSwarmWidget(ctx);
       deactivate(boardNames);
       await finished.close();
     }
@@ -690,11 +725,26 @@ export default function register(pi: ExtensionAPI) {
     }
   });
 
-  async function board(ctx: ExtensionContext, channel?: string) {
+  async function board(ctx: ExtensionContext, channel?: string, initialTrace?: string) {
     const id = swarm?.pointer.id ?? restore(ctx)?.id;
     if (!id || !ctx.isProjectTrusted()) throw new Error("No active swarm.");
-    const report = await showBoard(ctx, id, sessionMask(pi, ctx), swarm, channel, pi.getSettings().modelThinkingLevels);
-    if (report) message(report);
+    if (boardOpen) return;
+    viewer.close();
+    boardOpen = true;
+    try {
+      const report = await showBoard(
+        ctx,
+        id,
+        sessionMask(pi, ctx),
+        swarm,
+        channel,
+        pi.getSettings?.().modelThinkingLevels,
+        initialTrace,
+      );
+      if (report) message(report);
+    } finally {
+      boardOpen = false;
+    }
   }
   pi.registerShortcut("alt+w", {
     description: "Hive workers",
@@ -727,9 +777,12 @@ export default function register(pi: ExtensionAPI) {
       if (swarm) {
         const old = swarm;
         swarm = undefined;
+        clearSwarmWidget(ctx);
         deactivate(boardNames);
         pi.appendEntry("hive-swarm", null);
         await old.close();
+      } else {
+        clearSwarmWidget(ctx);
       }
       return;
     }
@@ -750,13 +803,17 @@ export default function register(pi: ExtensionAPI) {
     const extra = activate(boardNames, needsBoard ? undefined : [swarmRun]);
     try {
       const resumed = addressed ? resumeAddressed(ctx, args) : undefined;
+      let created = false;
       if (!swarm) {
         const pointer = resumed ?? newSwarm(ctx, args, joinId);
         swarm = new Swarm(pi, pointer, mask);
+        created = true;
         lastSurface = "swarm";
         if (!resumed) pi.appendEntry("hive-swarm", pointer);
       }
       if (shellBanned || forbidsShell(args)) swarm.forbidShell();
+      if (created) mountSwarmWidget(ctx);
+      else uiCtx = ctx;
       const task = resumed
         ? `Resume the existing swarm. Use post_message to address the requested workers, then wait for their replies. Do not create replacements.\n${args}`
         : swarm.pointer.actor === "coordinator"

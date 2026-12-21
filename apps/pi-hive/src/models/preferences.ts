@@ -19,6 +19,7 @@ export const groups = {
     teamwork: "Default",
     "teamwork.planning": "Planning",
     "teamwork.work": "Work",
+    "teamwork.checks": "Checks",
     "teamwork.review": "Review",
     "teamwork.synthesis": "Synthesis",
   },
@@ -82,15 +83,13 @@ export function preferences(ctx: ExtensionContext) {
   }
   const global = layer("Global");
   const project = ctx.isProjectTrusted() ? layer("Project") : new Map<string, Selection>();
+  const lookup = (choices: Map<string, Selection>, slot: Slot, mode: string) =>
+    choices.get(slot) ?? (slot === "teamwork.checks" ? choices.get("teamwork.review") : undefined) ?? choices.get(mode);
   return {
     own: (scope: Scope, slot: Slot) => (scope === "Project" ? project : global).get(slot),
     resolve(slot: Slot, scope: Scope = "Project") {
       const [mode] = slot.split(".");
-      return (
-        (scope === "Project" ? (project.get(slot) ?? project.get(mode)) : undefined) ??
-        global.get(slot) ??
-        global.get(mode)
-      );
+      return (scope === "Project" ? lookup(project, slot, mode) : undefined) ?? lookup(global, slot, mode);
     },
   };
 }

@@ -54,6 +54,10 @@ export class BoostEvidence {
   private failedChecks = new Set<string | undefined>();
   // Permitted checks that passed since the last observed file mutation.
   private passedChecks = new Set<string>();
+  // Monotonic counters prevent concurrent sub-worker checks from clearing newer failures or crediting stale passes.
+  private writeEpoch = 0;
+  private checkSeq = 0;
+  private latestFailedCheckSeq = new Map<string, number>();
 
   constructor(cwd: string, mask: Mask = builtin, checks: string[] = []) {
     this.cwd = cwd;
@@ -68,6 +72,7 @@ export class BoostEvidence {
     } else if (name === "bash") {
       const cmd = args.command;
       if (typeof cmd === "string" && this.checks.has(cmd)) {
+        this.latestFailedCheckSeq.set(cmd, ++this.checkSeq);
         this.failedChecks.add(cmd);
         this.passedChecks.delete(cmd);
       } else {
@@ -83,26 +88,49 @@ export class BoostEvidence {
       run: async (input, signal, masked, maskedReason, onOutput) => {
         const mutation = action.name === "edit" || action.name === "write";
         const path = mutation ? resolve(this.cwd, String(input.path)) : undefined;
-        if (path) this.failed.add(path);
+        if (path) {
+          this.failed.add(path);
+          this.writeEpoch++;
+          this.passedChecks.clear();
+        }
+        const checkStartEpoch = this.writeEpoch;
+        const checkStartSeq = action.name === "bash" ? ++this.checkSeq : 0;
+        const permittedCmd =
+          action.name === "bash" && typeof input.command === "string" && this.checks.has(input.command)
+            ? input.command
+            : undefined;
         if (action.name === "bash") {
-          const cmd = typeof input.command === "string" && this.checks.has(input.command) ? input.command : undefined;
-          this.failedChecks.add(cmd);
-          if (cmd !== undefined) this.passedChecks.delete(cmd);
+          this.failedChecks.add(permittedCmd);
+          if (permittedCmd !== undefined) this.passedChecks.delete(permittedCmd);
         }
         const key = source(action.name, input, this.cwd);
         const file = action.name === "read" ? key : undefined;
         const before = file ? revision(file) : undefined;
-        const result = await action.run(input, signal, masked, maskedReason, onOutput);
+        let result: unknown;
+        try {
+          result = await action.run(input, signal, masked, maskedReason, onOutput);
+        } catch (error) {
+          if (action.name === "bash" && permittedCmd !== undefined) {
+            this.latestFailedCheckSeq.set(permittedCmd, ++this.checkSeq);
+            this.failedChecks.add(permittedCmd);
+            this.passedChecks.delete(permittedCmd);
+          }
+          throw error;
+        }
         if (action.name === "bash") {
           const cmd = String(input.command);
-          this.failedChecks.delete(cmd);
-          if (this.checks.has(cmd)) this.passedChecks.add(cmd);
+          const latestFailure = this.latestFailedCheckSeq.get(cmd) ?? 0;
+          if (checkStartSeq > latestFailure) {
+            this.failedChecks.delete(cmd);
+            if (this.checks.has(cmd) && checkStartEpoch === this.writeEpoch) this.passedChecks.add(cmd);
+          }
         } else if (path) {
           const saved = revision(path);
           if (saved) {
             this.changed.set(path, saved);
             writes?.add(relative(this.cwd, path));
             this.failed.delete(path);
+            this.writeEpoch++;
             this.passedChecks.clear();
           }
         } else if (key) {

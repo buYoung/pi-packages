@@ -4,7 +4,7 @@ export interface Role {
   key: string;
   alias: string;
   access: Access;
-  group: "planning" | "work" | "review" | "synthesis";
+  group: "planning" | "work" | "checks" | "review" | "synthesis";
   purpose: string;
   children: string[];
 }
@@ -111,7 +111,7 @@ const records: [string, string, Access, Role["group"], string, string[]][] = [
     "test_writer",
     "teamwork_test_writer",
     "write",
-    "review",
+    "checks",
     "Develop black-box acceptance tests and report the actual build and test results.",
     [],
   ],
@@ -183,7 +183,7 @@ const records: [string, string, Access, Role["group"], string, string[]][] = [
     "test_writer@swe_team",
     "teamwork_test_writer",
     "write",
-    "review",
+    "checks",
     "Own independent black-box verification. Run the canonical build and tests, not a substitute.",
     ["test_writer@swe_team"],
   ],

@@ -55,7 +55,23 @@ export interface SwarmLiveTelemetry {
   liveText?: string;
   liveTool?: string;
 }
+export interface SwarmOptions {
+  watchdogIntervalMs?: number;
+  stallThresholdMs?: number;
+}
 type Input = Record<string, unknown>;
+
+const DEFAULT_WATCHDOG_INTERVAL_MS = 60_000;
+const DEFAULT_STALL_THRESHOLD_MS = 180_000;
+const DIFF_MAX_BYTES = 12_000;
+
+function formatWatchdogElapsed(ms: number): string {
+  const seconds = Math.max(1, Math.floor(ms / 1000));
+  if (seconds < 60) return `${seconds}s`;
+  const minutes = Math.floor(seconds / 60);
+  const rem = seconds % 60;
+  return `${minutes}m${String(rem).padStart(2, "0")}s`;
+}
 
 function emptyUsage(): WorkerUsage {
   return { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: 0 };
@@ -76,10 +92,10 @@ function formatStreamTool(tool?: string, text?: string, bytes?: number, lines?: 
 
 async function gitOutput(cwd: string, args: string[], signal?: AbortSignal): Promise<string | undefined> {
   try {
-    const { stdout } = await execFileAsync("git", ["-c", "core.hooksPath=/dev/null", ...args], {
-      cwd,
+    const { stdout } = await execFileAsync("git", ["-c", "core.hooksPath=/dev/null", "-C", cwd, ...args], {
       signal,
       timeout: 15_000,
+      maxBuffer: 4 * 1024 * 1024,
       env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
     });
     return stdout.trim();
@@ -122,6 +138,21 @@ function cloneRootFor(node: string, boardId: string, target: Pick<Member, "isola
   return parent;
 }
 
+function verifiedCloneCheckout(
+  node: string,
+  boardId: string,
+  target: Pick<Member, "isolated" | "cwd">,
+): string | undefined {
+  const root = cloneRootFor(node, boardId, target);
+  if (!root) return undefined;
+  const checkoutInfo = lstatSync(target.cwd, { throwIfNoEntry: false });
+  if (!checkoutInfo?.isDirectory()) return undefined;
+  const realRoot = realpathSync(root);
+  const realCheckout = realpathSync(target.cwd);
+  if (realCheckout !== join(realRoot, "checkout")) return undefined;
+  return target.cwd;
+}
+
 export async function cleanupIsolatedClones(
   node: string,
   boardId: string,
@@ -150,6 +181,7 @@ export function newSwarm(ctx: ExtensionContext, title: string, joinId?: string) 
   const initial: State = {
     project: ctx.cwd,
     title,
+    createdAt: new Date().toISOString(),
     members: [],
     channels: [{ name: "main", creator: actor, topic: "", archived: false }],
     posts: [],
@@ -243,6 +275,7 @@ const connected = new Set<string>();
 
 export class Swarm {
   readonly board: Board;
+  readonly startedAt: number;
   private readonly connection: string;
   private closing?: Promise<void>;
   readonly pointer: Pointer;
@@ -254,27 +287,37 @@ export class Swarm {
   private parked = new Map<string, AbortController>();
   private telemetry = new Map<string, SwarmLiveTelemetry>();
   private timer?: ReturnType<typeof setInterval>;
+  private watchdogTimer?: ReturnType<typeof setInterval>;
+  private readonly watchdogIntervalMs: number;
+  private readonly stallThresholdMs: number;
+  private lastStallKey?: string;
   private queued = false;
   private busy = false;
   private awaitingReply = false;
   private reconnectNotified = false;
   private paused = false;
   private latest = 0;
-  private stalled = 0;
-  private alerts = 0;
-  private monitorAt = Date.now();
   private listeners = new Set<() => void>();
   private mask: Mask;
-  constructor(pi: ExtensionAPI, pointer: Pointer, mask: Mask = builtin) {
+  constructor(pi: ExtensionAPI, pointer: Pointer, mask: Mask = builtin, options: SwarmOptions = {}) {
     this.mask = mask;
     this.pi = pi;
     this.pointer = pointer;
+    this.watchdogIntervalMs = Math.max(10, options.watchdogIntervalMs ?? DEFAULT_WATCHDOG_INTERVAL_MS);
+    this.stallThresholdMs = Math.max(0, options.stallThresholdMs ?? DEFAULT_STALL_THRESHOLD_MS);
     this.connection = JSON.stringify([pointer.node, pointer.id, pointer.actor]);
     this.board = new Board(pointer.id);
     let state: State;
     try {
       state = this.board.snapshot();
       if (member(state, pointer.actor).node !== pointer.node) throw new Error("Swarm belongs to another session.");
+      const parsedCreated = state.createdAt ? Date.parse(state.createdAt) : Number.NaN;
+      const firstPostTime = state.posts.length > 0 ? Date.parse(state.posts.at(0)?.time ?? "") : Number.NaN;
+      this.startedAt = Number.isFinite(parsedCreated)
+        ? parsedCreated
+        : Number.isFinite(firstPostTime)
+          ? firstPostTime
+          : Date.now();
       if (connected.has(this.connection)) {
         this.lifetime.abort();
         return;
@@ -309,7 +352,10 @@ export class Swarm {
     this.latest = state.posts.length;
     this.timer = setInterval(() => this.observe(), 1000);
     this.timer.unref();
-    if (!state.completed) this.schedule();
+    if (!state.completed) {
+      this.startWatchdog();
+      this.schedule();
+    }
   }
   watch(refresh: () => void) {
     this.listeners.add(refresh);
@@ -355,10 +401,86 @@ export class Swarm {
   private refresh() {
     for (const listener of this.listeners) listener();
   }
+  private startWatchdog() {
+    if (this.watchdogTimer || this.lifetime.signal.aborted) return;
+    this.watchdogTimer = setInterval(() => this.runWatchdog(), this.watchdogIntervalMs);
+    this.watchdogTimer.unref();
+  }
+  private stopWatchdog() {
+    if (!this.watchdogTimer) return;
+    clearInterval(this.watchdogTimer);
+    this.watchdogTimer = undefined;
+  }
+  private runWatchdog() {
+    if (this.lifetime.signal.aborted || this.paused) return;
+    try {
+      const s = this.board.snapshot();
+      if (s.completed) {
+        this.stopWatchdog();
+        return;
+      }
+      // Case A: recover orphaned local working members or unwoken mentions.
+      let recovered = false;
+      for (const m of s.members) {
+        if (m.node !== this.pointer.node || m.name === this.pointer.actor || m.status === "killed") continue;
+        if (m.status === "working" && !this.workers.has(m.name)) {
+          const reset = this.board.change((next) => {
+            const self = member(next, m.name);
+            if (next.completed || self.status !== "working" || this.workers.has(m.name)) return false;
+            self.status = "stopped";
+            return true;
+          });
+          if (reset) {
+            recovered = true;
+            if (this.host) this.launch(m.name);
+            else if (!this.busy && !this.reconnectNotified) {
+              this.notify(
+                `Orphaned worker @${m.name} stopped after disconnect. Call ${swarmRun} with action status to reconnect workers.`,
+                s,
+              );
+              this.reconnectNotified = true;
+            }
+          }
+        } else if (m.status === "waiting" && !this.workers.has(m.name) && pending(s, m, m.retryAfter)) {
+          recovered = true;
+          if (this.host) this.launch(m.name);
+          else this.schedule();
+        }
+      }
+      if (recovered) {
+        this.lastStallKey = undefined;
+        return;
+      }
+      // Case B: all-idle unclosed swarm with live workers past stallThresholdMs.
+      if (this.pointer.actor !== "coordinator" || this.busy || this.workers.size > 0) return;
+      const liveWorkers = s.members.filter((m) => m.name !== "coordinator" && m.status !== "killed");
+      if (!liveWorkers.length || s.members.some((m) => m.status === "working")) {
+        this.lastStallKey = undefined;
+        return;
+      }
+      const latestPost = s.posts.length > 0 ? s.posts.at(s.posts.length - 1) : undefined;
+      const parsedLast = latestPost ? Date.parse(latestPost.time) : Number.NaN;
+      const lastActivityAt = Number.isFinite(parsedLast) ? parsedLast : this.startedAt;
+      const idleMs = Math.max(0, Date.now() - lastActivityAt);
+      if (idleMs < this.stallThresholdMs) return;
+      const stallKey = `${s.posts.length}:${liveWorkers.map((m) => `${m.name}=${m.status}`).join(",")}`;
+      if (this.lastStallKey === stallKey) return;
+      this.lastStallKey = stallKey;
+      this.notify(
+        `[stall] No active workers for ${formatWatchdogElapsed(idleMs)} and board is still open (head #${s.posts.length}); check status, dispatch next wave, or post [done].`,
+        s,
+      );
+    } catch (error) {
+      this.paused = true;
+      this.stopWatchdog();
+      this.pi.sendMessage({ customType: "hive-error", content: maskedError(this.mask, error), display: true });
+    }
+  }
   private observe() {
     if (this.lifetime.signal.aborted || this.paused) return;
     try {
       const s = this.board.snapshot();
+      if (s.completed) this.stopWatchdog();
       for (const [name, worker] of this.workers)
         if (s.completed || member(s, name).status === "killed") worker.stop.abort();
       for (const [name, stop] of this.parked)
@@ -369,25 +491,12 @@ export class Swarm {
       if (this.listeners.size) this.refresh();
       if (s.posts.length !== this.latest) {
         this.latest = s.posts.length;
-        this.alerts = this.stalled = 0;
+        this.lastStallKey = undefined;
         this.schedule();
-      }
-      if (Date.now() - this.monitorAt >= 180000) {
-        this.monitorAt = Date.now();
-        if (this.busy || s.members.some((m) => m.status === "working")) this.stalled = 0;
-        else if (
-          this.pointer.actor === "coordinator" &&
-          !s.completed &&
-          s.members.some((m) => m.owner && m.status !== "killed") &&
-          this.stalled++ % 3 === 0 &&
-          this.alerts < 3
-        ) {
-          this.alerts++;
-          this.notify("All live workers are idle. Check outstanding tasks and unread posts.", s);
-        }
       }
     } catch (error) {
       this.paused = true;
+      this.stopWatchdog();
       this.pi.sendMessage({ customType: "hive-error", content: maskedError(this.mask, error), display: true });
     }
   }
@@ -512,6 +621,7 @@ export class Swarm {
       return;
     }
     this.lifetime.abort();
+    this.stopWatchdog();
     this.parked.clear();
     this.telemetry.clear();
     clearInterval(this.timer);
@@ -923,12 +1033,43 @@ export class Swarm {
     const afterCompletion =
       tool === "read_board" ||
       tool === "swarm_wait" ||
-      (tool === swarmRun && (input.action === "status" || input.action === "kill"));
+      (tool === swarmRun && (input.action === "status" || input.action === "kill" || input.action === "diff"));
     if (state.completed && !afterCompletion) throw new Error("The swarm finished.");
     if (tool === swarmRun && input.action === "add") {
       const result = await this.add(actor, input, ctx, AbortSignal.any([signal, this.lifetime.signal]));
       this.schedule();
       return result;
+    }
+    if (tool === swarmRun && input.action === "diff") {
+      if (actor !== "coordinator") throw new Error("Only the coordinator may inspect isolated clone diffs.");
+      const targetName = string(input.name, "name");
+      const target = member(state, targetName);
+      if (target.status === "killed") throw new Error(`${targetName} was killed.`);
+      const checkout = verifiedCloneCheckout(this.pointer.node, this.pointer.id, target);
+      if (!checkout) throw new Error(`${targetName} does not have an isolated workspace clone.`);
+      const execSignal = AbortSignal.any([signal, this.lifetime.signal]);
+      const baseRef = target.baseCommit;
+      const [statusOut, logOut, statOut, diffOut] = await Promise.all([
+        gitOutput(checkout, ["status", "--short"], execSignal),
+        baseRef ? gitOutput(checkout, ["log", "--oneline", `${baseRef}..HEAD`], execSignal) : Promise.resolve(""),
+        gitOutput(checkout, ["diff", "--stat", baseRef ?? "HEAD"], execSignal),
+        gitOutput(checkout, ["diff", baseRef ?? "HEAD"], execSignal),
+      ]);
+      execSignal.throwIfAborted();
+      const safeCwd = this.mask.text(checkout);
+      const safeProject = this.mask.text(state.project);
+      const safeCommits = logOut ? this.mask.text(logOut).split("\n").filter(Boolean) : [];
+      return {
+        name: target.name,
+        workspace: target.workspace ?? "share",
+        cwd: safeCwd,
+        baseCommit: baseRef,
+        status: this.mask.text(statusOut ?? ""),
+        commits_ahead: safeCommits,
+        diff_stat: this.mask.text(statOut ?? ""),
+        diff: bounded(this.mask.text(diffOut ?? ""), DIFF_MAX_BYTES),
+        land_hint: `Inspect and land changes from ${safeCwd} into ${safeProject} before running inherit verifiers, killing @${target.name}, or posting [done].`,
+      };
     }
     if (tool === swarmRun && input.action === "models") {
       const available = [...selectedModels(ctx).values()];
@@ -953,7 +1094,10 @@ export class Swarm {
       if (s.completed && !afterCompletion) throw new Error("The swarm finished.");
       if (tool === "post_message") {
         const receipt = post(s, self, string(input.text, "text"), input.channel as string | undefined);
-        if (s.completed) stop.push(...this.workers.keys(), ...this.parked.keys());
+        if (s.completed) {
+          this.stopWatchdog();
+          stop.push(...this.workers.keys(), ...this.parked.keys());
+        }
         return receipt;
       }
       if (tool === "read_board") return this.mask.json(readBoard(s, self, input));

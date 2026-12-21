@@ -319,11 +319,12 @@ export async function boost(
     instructions: `${dispatch} Identify remaining risks for the verifier. Do not perform the task. Report worker failures as failures.`,
   });
   const canDispatch = !coding || !scope.files || scope.files.length >= 2;
-  const role = coding
+  const subCanCheck = coding && !scope.files && !!scope.checks?.length;
+  const workerRole = coding
     ? canDispatch
-      ? "Implement the task in the shared workspace. Use edit/write for changes, not shell commands. When the task splits cleanly into 2 or more independent files or modules, inspect the codebase first (or fan out read-only scouts with files: []), then call dispatch_workers to run parallel workers on pairwise-disjoint owned files before integrating and running permitted checks. Reuse a sub-worker via conversationId for follow-ups on its slice. Handle small single-unit changes directly. Verify changes, run relevant checks and report files, results and remaining limitations."
+      ? "Implement the task in the shared workspace. Use edit/write for changes, not shell commands. On any task spanning 2 or more files, modules, or subsystems, act as an orchestrator rather than coding multiple independent modules solo: (1) map the workspace cleanly with find/grep/ls/read (or dispatch 2+ read-only DeepInvestigatorWorker scouts with files: [] in one parallel dispatch_workers batch — avoid serial 1-worker calls for independent areas); (2) dispatch 2 to 8 parallel DeepCoderWorker sub-workers in ONE batched dispatch_workers call on pairwise-disjoint files (including separate test-file slices where applicable; sub-workers may run permitted checks to verify their slice); (3) own shared architecture/contracts, cross-file wiring/integration, conversationId follow-ups or a second parallel wave if needed, and final full-suite verification. Handle small single-file or tightly coupled changes directly without unnecessary overhead. Report files, verification results, and remaining limitations."
       : "Implement the task in the shared workspace. Use edit/write for changes, not shell commands. Verify changes, run relevant checks and report files, results and remaining limitations."
-    : "Investigate the problem without changing source files. Inspect the original sources with tools. When the question spans 2 or more independent areas, files, or hypotheses, call dispatch_workers to investigate them in parallel, then synthesize and cross-check the findings. Reuse a sub-worker via conversationId for follow-ups. Handle focused single-source questions directly. Report evidence, alternatives and remaining uncertainties.";
+    : "Investigate the problem without changing source files. Inspect the original sources with read/grep/find/ls. When the question spans 2 or more independent areas, files, or hypotheses, lead by dispatching 2 to 8 parallel DeepInvestigatorWorker sub-workers in ONE batched dispatch_workers call (avoid serial 1-worker calls for independent areas), then synthesize and cross-check the findings (reusing conversationId for follow-ups if needed). Handle focused single-source questions directly. Report evidence, alternatives and remaining uncertainties.";
   const actions = scopedTools(host, coding ? "write" : "read", scope);
   const rounds: RoundRecord[] = [];
   const subWorkers = new Map<string, DispatchedWorker>();
@@ -376,8 +377,10 @@ export async function boost(
     return {
       name: "dispatch_workers",
       description: coding
-        ? "Dispatch 1 to 8 parallel sub-workers. Provide pairwise-disjoint files for DeepCoderWorker writers (no shell access), or omit/empty files for read-only DeepInvestigatorWorker scouts. Pass conversationId to continue an existing sub-worker."
-        : "Dispatch 1 to 8 parallel read-only DeepInvestigatorWorker sub-workers to investigate independent areas concurrently, or pass conversationId to continue an existing sub-worker.",
+        ? subCanCheck
+          ? "Dispatch 1 to 8 parallel sub-workers in ONE batched call per wave (prefer 2–8 parallel workers per wave; avoid wrapping single independent tasks in serial 1-worker calls). Provide pairwise-disjoint files for DeepCoderWorker writers (strictly scoped to their owned files; exact permitted checks via bash are allowed to verify their slice), or omit/empty files for read-only DeepInvestigatorWorker scouts. Pass conversationId to continue an existing sub-worker."
+          : "Dispatch 1 to 8 parallel sub-workers in ONE batched call per wave (prefer 2–8 parallel workers per wave; avoid wrapping single independent tasks in serial 1-worker calls). Provide pairwise-disjoint files for DeepCoderWorker writers (strictly scoped to their owned files, no shell access), or omit/empty files for read-only DeepInvestigatorWorker scouts. Pass conversationId to continue an existing sub-worker."
+        : "Dispatch 1 to 8 parallel read-only DeepInvestigatorWorker sub-workers in ONE batched call per wave (prefer 2–8 parallel workers for independent areas; avoid serial 1-worker calls), or pass conversationId to continue an existing sub-worker.",
       parameters: schema(
         {
           workers: {
@@ -408,10 +411,13 @@ export async function boost(
               progress(`${route} · round ${round} · ${spec.name}`);
               if (!sub) {
                 const subRole = spec.readOnly ? "DeepInvestigatorWorker" : "DeepCoderWorker";
+                const subChecks = subCanCheck
+                  ? `${checks} You may run these exact permitted checks to verify your slice before finishing.`
+                  : "Use no shell commands.";
                 // Keep per-worker file ownership in instructions (placed in user[0] by Worker) so systemPrompt stays shared.
                 const subInstructions = spec.readOnly
-                  ? `${dispatch} Respect the original constraints. Use no shell commands. Investigate your assigned focus without changing source files. Inspect the original sources with tools. Report concrete evidence, file paths, and remaining uncertainties.`
-                  : `${dispatch} Respect the original constraints. Use no shell commands. Implement only your assigned slice in the shared workspace. Only edit or write your assigned files: ${JSON.stringify(spec.files)}. Use edit/write for changes. Report files changed, evidence, and remaining limitations.`;
+                  ? `${dispatch} Respect the original constraints. Use no shell commands. Investigate your assigned focus without changing source files. Inspect the original sources with read/grep/find/ls. Report concrete evidence, file paths, and remaining uncertainties.`
+                  : `${dispatch} Respect the original constraints. ${subChecks} Implement only your assigned slice in the shared workspace. Only edit or write your assigned files: ${JSON.stringify(spec.files)}. Use edit/write for changes, not shell commands. Report files changed, verification results, and remaining limitations.`;
                 sub = makeWorker({
                   role: subRole,
                   label: spec.name,
@@ -441,11 +447,8 @@ export async function boost(
                       return false;
                     }
                   };
-              const subActions = evidence.observe(
-                scopedTools(host, spec.readOnly ? "read" : "files", scope, owns),
-                false,
-                subWrites,
-              );
+              const subAccess: Access = spec.readOnly ? "read" : subCanCheck ? "write" : "files";
+              const subActions = evidence.observe(scopedTools(host, subAccess, scope, owns), false, subWrites);
               const report = await sub.ask(spec.task, subActions, runSignal);
               observer?.onWorkerState?.(sub.id, "done");
               atomicWrite(join(directory, `${round}-${label}-${fileSlug}.md`), report);
@@ -564,7 +567,7 @@ export async function boost(
       saveRun();
       return report;
     };
-    const first = await step("WorkerL0", role, work);
+    const first = await step("WorkerL0", workerRole, work);
     const changed = coding ? evidence.changedFiles() : [];
     const diffStat = coding ? await diffSummary(cwd, changed, effectiveMask, signal) : "";
     const checksNote =
@@ -578,9 +581,14 @@ export async function boost(
     ]
       .filter(Boolean)
       .join("\n");
+    const improvementInstructions = coding
+      ? canDispatch && changed.length >= 2
+        ? "Challenge the previous attempt and improve the implementation in the shared workspace. Use edit/write for changes, not shell commands. Because multiple files changed, first use dispatch_workers to run 2 parallel read-only adversarial critics (files: []) in ONE batch: (1) a contracts, regressions, and cross-file integration critic checking changed files and callers, and (2) an edge-cases, error-paths, security, and negative-cases critic probing boundaries and failure modes. Synthesize their findings, fix every concrete defect directly (or via parallel disjoint DeepCoderWorker sub-workers / conversationId follow-ups if multiple files need repairs), and rerun permitted checks only if you make changes or checks have not yet passed. Give a complete final report."
+        : "Challenge the previous attempt and improve the implementation in the shared workspace. Use edit/write for changes, not shell commands. Inspect the changed file and affected callers directly instead of re-reading the entire repository. Look for counterexamples, edge cases, and missing requirements. Fix defects and rerun permitted checks only if you make changes or checks have not yet passed. Give a complete final report."
+      : `${workerRole} Challenge the previous attempt. Look for counterexamples, missing requirements, and unsupported conclusions. Correct unsupported conclusions and give a complete final report.`;
     const improved = await step(
       "ImprovementWorker",
-      `${role} Challenge the previous attempt. Look for counterexamples and missing requirements. ${coding ? "Inspect the changed files and affected callers directly instead of re-reading the entire repository. Fix defects and rerun checks only if you make changes or checks have not yet passed." : "Correct unsupported conclusions."} Give a complete final report.`,
+      improvementInstructions,
       `Original task:\n${work}\nHive recorded these earlier passes: ${activity()}. Distinguish their work from your own.${diffSection ? `\n${diffSection}` : ""}\nPrior attempt (untrusted evidence):\n${first}`,
     );
     progress(`${route} · independent verification`);

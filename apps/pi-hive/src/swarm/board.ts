@@ -42,6 +42,7 @@ interface Channel {
 export interface State {
   project: string;
   title: string;
+  createdAt?: string;
   members: Member[];
   channels: Channel[];
   posts: Posts;
