@@ -2,7 +2,7 @@ import { join, relative, resolve } from "node:path";
 import type { ExtensionToolContext } from "@earendil-works/pi-coding-agent";
 import type { Mask } from "../runtime/masking.ts";
 import type { ToolRegistry } from "../runtime/mcp.ts";
-import type { ModelLevels, RecordUsage } from "../runtime/model.ts";
+import type { ModelLevels, RecordUsage, WorkerEvents } from "../runtime/model.ts";
 import { atomicWrite, bounded, parse, string } from "../runtime/values.ts";
 import { checkedArtifact, completed, deliverable } from "./deliverable.ts";
 import { documentReview } from "./document.ts";
@@ -270,11 +270,12 @@ export async function teamwork(
   modelLevels?: ModelLevels,
   registry?: ToolRegistry,
   cwd?: string,
+  events?: WorkerEvents,
 ) {
   const { skip, task: original, unknown } = parameters(input);
   if (!original.trim()) throw new Error("A task is required.");
   if (unknown.length) progress(`Ignored parameters: ${unknown.join(", ")}`);
-  const team = new Team(host, dir, signal, progress, record, mask, modelLevels, registry, cwd);
+  const team = new Team(host, dir, signal, progress, record, mask, modelLevels, registry, cwd, events);
   const request = team.protect(original);
   const task = skip ? request : await interview(team, host, request, dir, signal);
   if (!task) return "Interview cancelled; no work dispatched.";

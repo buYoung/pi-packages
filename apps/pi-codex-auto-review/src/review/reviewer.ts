@@ -51,7 +51,7 @@ export interface ReviewProvider {
     readonly cacheIdentity?: string;
     complete(
         request: ReviewRequest,
-        options: { signal: AbortSignal; timeoutMs: number },
+        options: { signal: AbortSignal; timeoutMs: number; sessionId?: string },
     ): Promise<unknown>;
 }
 export interface ReviewExecutionContext {
@@ -124,7 +124,7 @@ export class PiReviewProvider implements ReviewProvider {
     }
     async complete(
         request: ReviewRequest,
-        options: { signal: AbortSignal; timeoutMs: number },
+        options: { signal: AbortSignal; timeoutMs: number; sessionId?: string },
     ): Promise<unknown> {
         const model = this.model;
         const maxTokens = Math.min(
@@ -175,6 +175,12 @@ export class PiReviewProvider implements ReviewProvider {
                             maxTokens,
                             // Codex sends no temperature; the Codex backend rejects it.
                             reasoning,
+                            // The conversation's session routes the review (OpenCode requires it), while
+                            // "none" and disableContinuation keep the review out of the per-session
+                            // provider state of the conversation (threads, WebSocket cache, runs).
+                            sessionId: options.sessionId,
+                            cacheRetention: "none",
+                            disableContinuation: true,
                         })
                         .result(),
                     options.signal,
@@ -500,6 +506,7 @@ export async function reviewAction(options: {
             options.provider.complete(request, {
                 signal: deadline.signal,
                 timeoutMs: options.timeoutMs,
+                sessionId: action.sessionId,
             }),
             deadline.signal,
         );

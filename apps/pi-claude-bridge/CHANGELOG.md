@@ -1,5 +1,15 @@
 # Changelog
 
+## UNRELEASED
+
+### Fixed
+
+- Requests marked `disableContinuation: true`, such as automatic reviews and memory extraction, no longer fail with `prompt-capture: no capture for this ... system prompt`. They run in a separate Claude Code session with their own system prompt and tools, including several tool rounds, and that session is deleted afterwards. Before, such a request without `cacheRetention: "none"` failed, and one with it lost its tools.
+- A request that is not a session's own conversation can no longer change that conversation. A side request, a request that arrives while the session's own query runs, and a request without a session ID no longer resume, adopt or rebuild the session's Claude Code conversation, move its position, mark it for a rebuild when they fail or are cancelled, or use up the record of a compaction. Requests without a session ID no longer share one conversation.
+- Requests from a session ID that no Pi session in the process started, such as Hive workers, no longer leave query state behind after they end, and a request that fails before its query starts leaves none either.
+- When one Pi session ends or starts over in a process that runs several sessions, the other sessions keep their Claude Code conversations. Before, their next turn rebuilt the conversation from the start. A child session that Pi disposes without `session_shutdown` counts as ended and leaves no state behind.
+- A conversation that another extension runs under its own session ID runs in the working directory that extension announces on the `claude-bridge:session-cwd` event, such as a Hive worker's private clone. Before, it ran in the process's working directory.
+
 ## 0.14.13 — 2026-12-20
 
 ### Improved

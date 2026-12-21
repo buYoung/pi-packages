@@ -23,8 +23,9 @@ export interface SessionBinding {
   append(data: DevinSessionState): void;
 }
 
-/** One admitted model request of a run. */
+/** One admitted model request of a run, or a side request outside it. */
 export interface RequestLease {
+  /** Empty for a side request, which is auxiliary and carries no execution ID. */
   executionId: string;
   cascadeId: string;
   trajectoryId: string;

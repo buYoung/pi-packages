@@ -11,7 +11,7 @@ import { StreamEvents } from "./stream-events.js";
 import { Prompts } from "../prompt/service.js";
 import { Errors } from "../../adapters/pi/error-mapping.js";
 import { SessionSync } from "../session/service.js";
-import { buildProviderQueryOptions } from "../../adapters/claude/query-options.js";
+import { buildProviderQueryOptions, buildSideQueryOptions } from "../../adapters/claude/query-options.js";
 import { effortForReasoning } from "../../adapters/claude/request-options.js";
 import { claudeCodeModelId } from "../models/policy.js";
 import { projectPromptCapture } from "../prompt/capture.js";
@@ -46,11 +46,15 @@ export function createProviderStream({ sessions, queries, configuration, diagnos
 		return Effect.gen(function* () {
 			const stream = createAssistantMessageEventStream();
 
+			// A side request (pi-ai's disableContinuation: a review, a background summary) keeps
+			// no continuation. It never becomes, resumes or changes the conversation of the session
+			// it names; that ID only picks its cwd.
+			const isSideRequest = options?.disableContinuation === true;
 			// Which pi session this call serves — the attribution key for history rewrites
 			// (session_compact / session_tree), for SessionState, and for reentrancy: a
 			// bridge process serves several pi sessions at once, and another session's
 			// live query says nothing about whether this one is busy.
-			const piSessionId = options?.sessionId ?? null;
+			const piSessionId = isSideRequest ? null : options?.sessionId ?? null;
 
 			// DEBUG: trace followUp message triggering
 			const lastMsgRole = context.messages[context.messages.length - 1]?.role;
@@ -97,7 +101,7 @@ export function createProviderStream({ sessions, queries, configuration, diagnos
 				resultCtx.bindRunSignal?.(options?.signal);
 				// A rewrite that armed the mark after this query parked gets copied here,
 				// though markRebuildForSession usually reaches it directly.
-				if (!resultCtx.historyStale && resultCtx.piSessionId && sessions.historyRewrittenBySession.has(resultCtx.piSessionId)) {
+				if (!resultCtx.historyStale && resultCtx.piSessionId && sessions.historyRewrittenBySession.has(resultCtx.piSessionId) && queries.isTopLevelContext(resultCtx)) {
 					resultCtx.historyStale = true;
 				}
 				// User messages (steer/followUp) pi injected into context during the
@@ -116,11 +120,11 @@ export function createProviderStream({ sessions, queries, configuration, diagnos
 						{ startImmediately: true },
 					);
 				}
-				// The shared cursor tracks the top-level conversation. A reentrant subagent
-				// delivering its own results would drag it to that subagent's message count
+				// The shared cursor tracks the top-level conversation. A reentrant query or side
+				// request delivering its own results would drag it to that query's message count
 				// — observed pulling a parent from 5 back to 3, which cost the parent's next
 				// turn a full rebuild and a flushed prompt cache.
-				sessions.advanceCursor(resultCtx.piSessionId, context.messages.length);
+				if (queries.isTopLevelContext(resultCtx)) sessions.advanceCursor(resultCtx.piSessionId, context.messages.length);
 				resultCtx.latestCursor = Math.max(resultCtx.latestCursor, context.messages.length);
 				return stream;
 			}
@@ -165,8 +169,10 @@ export function createProviderStream({ sessions, queries, configuration, diagnos
 			// 1. Determine reentrancy. A query arriving while its own session's top-level
 			//    query runs gets its own QueryContext, so the two can run concurrently.
 			const isReentrant = activeQuery;
-			const queryCtx = isReentrant ? new QueryContext() : queries.sessionQueryContextFor(piSessionId);
-			diagnostics.debug(`provider: fresh query setup, isReentrant=${isReentrant}, activeContexts=${queries.activeQueryContexts.size}`);
+			// Only a session's own turns use its top-level context and its mirror. A side request, a
+			// reentrant query and a call without a session ID run on a throwaway Claude Code session.
+			const isEphemeral = isSideRequest || isReentrant || piSessionId === null;
+			diagnostics.debug(`provider: fresh query setup, isReentrant=${isReentrant}, activeContexts=${queries.activeQueryContexts.size}, isSideRequest=${isSideRequest}, isEphemeral=${isEphemeral}`);
 
 			// Resolved first: an unaccountable system prompt fails this query before anything
 			// is claimed or reset, leaving no half-built query behind — in particular no stream
@@ -181,13 +187,17 @@ export function createProviderStream({ sessions, queries, configuration, diagnos
 			// transformContext after turn_start, so ctx.getSystemPrompt() is not the head.
 			let promptCapture: PromptCapture | undefined;
 			let systemPromptAppend: string | undefined;
+			// A side request's system prompt is its caller's own instructions (a review policy, a
+			// summary prompt), not Pi's assembled prompt: it is sent whole, as the isolated summary does.
 			try {
-				promptCapture = prompts.promptCaptures.resolveOrDerive(context.systemPrompt);
-				systemPromptAppend = promptCapture
-					? projectPromptCapture(promptCapture, {
-						skillReadTool: mcpTools.some((tool) => tool.name === "read") ? "mcp" : "none",
-					})
-					: undefined;
+				if (!isSideRequest) {
+					promptCapture = prompts.promptCaptures.resolveOrDerive(context.systemPrompt);
+					systemPromptAppend = promptCapture
+						? projectPromptCapture(promptCapture, {
+							skillReadTool: mcpTools.some((tool) => tool.name === "read") ? "mcp" : "none",
+						})
+						: undefined;
+				}
 			} catch (err) {
 				// resolveOrDerive and projectPromptCapture throw to stop a turn that would lose
 				// its instructions or leak pi's harness text. Report it on the stream, as pi-ai's
@@ -209,7 +219,9 @@ export function createProviderStream({ sessions, queries, configuration, diagnos
 			}
 
 			// 2. Fresh child context — constructor already gave us clean Maps and empty
-			//    arrays. For a reused top-level context, clear explicitly.
+			//    arrays. For a reused top-level context, clear explicitly. Created only now, so a
+			//    call that failed above leaves no top-level context behind.
+			const queryCtx = isEphemeral ? new QueryContext() : queries.sessionQueryContextFor(piSessionId);
 			events.claimCurrentPiStream(stream, "fresh-query", queryCtx, options);
 			// Usage and rejection markers belong to the query that received them. A query
 			// that threw before its result must not relabel this query's error as quota exhaustion.
@@ -226,7 +238,7 @@ export function createProviderStream({ sessions, queries, configuration, diagnos
 			// The served pi session, for rewrite attribution on delivery (issue #101
 			// follow-up) and on SessionState. A fresh instance of this module inside a
 			// worktree-spawned subagent has its own contexts; each records its own.
-			queryCtx.piSessionId = options?.sessionId ?? null;
+			queryCtx.piSessionId = piSessionId;
 			// A discarded query's replacement reuses this context; without the reset its
 			// first tool result would sit on armed staleness again (the mark is consumed
 			// from the set, not from here) and re-discard a healthy query.
@@ -239,11 +251,14 @@ export function createProviderStream({ sessions, queries, configuration, diagnos
 			const cliModel = claudeCodeModelId(model, configuration.longContextSettings);
 			// Read before the consume below: with no query parked (an overflow retried
 			// after compaction), the session's mark is the only sign of the rewrite.
-			const hasHistoryRewrite = rewrittenUnderQuery || (piSessionId !== null && sessions.historyRewrittenBySession.has(piSessionId));
-			const syncResult = yield* sync.syncSharedSession(context.messages, cwd, customToolNameToSdk, cliModel, piSessionId, isReentrant);
+			const hasHistoryRewrite = rewrittenUnderQuery || (!isEphemeral && piSessionId !== null && sessions.historyRewrittenBySession.has(piSessionId));
+			const syncResult = isEphemeral
+				? yield* sync.writeEphemeralSession(context.messages, cwd, customToolNameToSdk, cliModel)
+				: yield* sync.syncSharedSession(context.messages, cwd, customToolNameToSdk, cliModel, piSessionId, isReentrant);
 			// This query starts from the history pi has now: consume this session's
-			// armed rewrite — a sibling pi session's stays armed for its own queries.
-			sessions.consumeRewrite(piSessionId);
+			// armed rewrite — a sibling pi session's stays armed for its own queries, and
+			// so does this session's while a query that is not its own conversation runs.
+			if (!isEphemeral) sessions.consumeRewrite(piSessionId);
 			const { sessionId: resumeSessionId } = syncResult;
 			const promptBlocks = prompts.extractUserPromptBlocks(context.messages);
 			let promptText = prompts.extractUserPrompt(context.messages) ?? "";
@@ -289,10 +304,10 @@ export function createProviderStream({ sessions, queries, configuration, diagnos
 			const mcpServers = tools.buildMcpServers(mcpTools, queryCtx);
 
 			const effort = effortForReasoning(model, options?.reasoning);
-			const queryOptions = buildProviderQueryOptions({
+			const queryOptions = (isSideRequest ? buildSideQueryOptions : buildProviderQueryOptions)({
 				cwd, providerSettings: configuration.providerSettings, model, cliModel,
-				reasoning: options?.reasoning, systemPrompt: systemPromptAppend,
-				resumeSessionId, mcpServers, debugOptions: diagnostics.makeCliDebugOptions("provider"),
+				reasoning: options?.reasoning, systemPrompt: isSideRequest ? context.systemPrompt : systemPromptAppend,
+				resumeSessionId, mcpServers, debugOptions: diagnostics.makeCliDebugOptions(isSideRequest ? "side-request" : "provider"),
 			});
 			const strictMcpConfigEnabled = queryOptions.strictMcpConfig === true || queryOptions.extraArgs?.["strict-mcp-config"] === null;
 
@@ -304,7 +319,7 @@ export function createProviderStream({ sessions, queries, configuration, diagnos
 
 			yield* completion.startProviderQuery({
 				queryOptions, promptStream, initialPromptAck, queryCtx, customToolNameToPi, model, options,
-				isReentrant, syncResult, cwd, cliModel, context,
+				isReentrant: isEphemeral, syncResult, cwd, cliModel, context,
 			});
 
 			return stream;

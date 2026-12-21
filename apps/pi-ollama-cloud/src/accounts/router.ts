@@ -272,6 +272,12 @@ export function createAccountRouter(options: AccountRouterOptions = {}): Account
               continue;
             }
             if (!tentative.isNewAssignment) return { ok: true, account: tentative.account };
+            // Only this model is unavailable on the session's account, for example a refused review model: another
+            // account serves this request, and the session keeps its account for every other model.
+            const bound = accounts.find((account) => account.id === previousAccountId);
+            if (bound && accountUnavailableReason(bound, snapshot, nowMs) === undefined) {
+              return { ok: true, account: tentative.account };
+            }
 
             // Re-choose under the lock so concurrent processes advance one shared rotation.
             const assigned = yield* fromPromise(() =>

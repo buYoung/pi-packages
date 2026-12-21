@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Memory extraction and consolidation requests no longer join or change the conversation's provider state. They are marked so that pi-devin no longer runs them inside the conversation's run, where they waited behind its requests and were cancelled when it ended.
+
 ## [0.3.2] - 2026-12-06
 
 ### Fixed

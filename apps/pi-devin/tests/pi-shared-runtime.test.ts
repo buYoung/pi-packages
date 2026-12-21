@@ -124,6 +124,29 @@ test("sessions sharing a model runtime: each session's requests, compaction incl
   }
 });
 
+test("side requests (flagged, or of no attached session) are auxiliary in the session's cascade and stay out of its run", { timeout: 30_000 }, async () => {
+  const shared = await sharedRuntime();
+  try {
+    const host = await shared.openHost();
+    const hostCascade = host.cascade();
+    const model = host.session.model!;
+    const context = { messages: [{ role: "user" as const, content: "review", timestamp: Date.now() }] };
+    const before = shared.chats().length;
+    const review = await shared.runtime.streamSimple(model, context,
+      { sessionId: host.manager.getSessionId(), cacheRetention: "none", disableContinuation: true }).result();
+    const worker = await shared.runtime.streamSimple(model, context, { sessionId: "worker-session" }).result();
+    expect([review.stopReason, worker.stopReason]).toStrictEqual(["stop", "stop"]);
+    const sent = shared.chats().slice(before).map((entry) => entry.body as { cascadeId: string; executionId?: string; trajectoryReference: { stepType?: string } });
+    expect(sent.map((body) => [body.cascadeId, body.executionId, body.trajectoryReference.stepType]))
+      .toStrictEqual([[hostCascade, undefined, undefined], [hostCascade, undefined, undefined]]);
+    await host.session.prompt("second");
+    expect(host.answer()).toBe("done");
+    expect(shared.errors).toStrictEqual([]);
+  } finally {
+    await shared.close();
+  }
+});
+
 test("of two sessions that join a shared model runtime together, the one whose provider Pi replaced before its refresh also gets the OAuth session and its list (#96)", { timeout: 30_000 }, async () => {
   const shared = await sharedRuntime();
   try {

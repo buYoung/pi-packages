@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Proposals and analyses from `answer` no longer join or change the conversation's provider state, for example a Devin run.
+- On Claude Bridge, a worker's Claude Code session runs in the worker's working directory, such as its private clone, instead of the process's working directory. Workers announce their directory on the `claude-bridge:session-cwd` event.
+
 ## [0.4.0] - 2026-12-20
 
 ### New

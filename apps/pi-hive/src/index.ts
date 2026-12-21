@@ -311,7 +311,19 @@ export default function register(pi: ExtensionAPI) {
       const { modelThinkingLevels } = pi.getSettings();
       const report =
         route === "Teamwork"
-          ? await teamwork(ctx, task, dir, signal, progress, record, mask, modelThinkingLevels, pi, scope.cwd)
+          ? await teamwork(
+              ctx,
+              task,
+              dir,
+              signal,
+              progress,
+              record,
+              mask,
+              modelThinkingLevels,
+              pi,
+              scope.cwd,
+              pi.events,
+            )
           : await boost(
               ctx,
               task,
@@ -323,6 +335,7 @@ export default function register(pi: ExtensionAPI) {
               mask,
               { ...scope, registry: pi },
               modelThinkingLevels,
+              pi.events,
             );
       if (route !== "Teamwork" && report.startsWith("BLOCKED")) throw new Error(report);
       return output(report);

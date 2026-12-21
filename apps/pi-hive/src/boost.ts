@@ -5,7 +5,7 @@ import { BoostEvidence } from "./boost-evidence.ts";
 import { preferences } from "./models/preferences.ts";
 import type { Mask } from "./runtime/masking.ts";
 import type { ToolRegistry } from "./runtime/mcp.ts";
-import { type ModelLevels, modelOf, type RecordUsage, Worker } from "./runtime/model.ts";
+import { type ModelLevels, modelOf, type RecordUsage, Worker, type WorkerEvents } from "./runtime/model.ts";
 import { forbidsShell, hostTools } from "./runtime/tools.ts";
 import { atomicWrite, digest, parse, string } from "./runtime/values.ts";
 
@@ -54,6 +54,7 @@ export async function boost(
   mask?: Mask,
   scope: Scope = {},
   modelLevels?: ModelLevels,
+  events?: WorkerEvents,
 ) {
   const coding = route === "DeepCoder";
   if (scope.checks && (forbidsShell(task) || (scope.mention !== undefined && forbidsShell(scope.mention))))
@@ -62,6 +63,7 @@ export async function boost(
   const { resolve: choice } = preferences(host);
   const options = {
     host,
+    events,
     cwd: scope.cwd,
     directory,
     record,

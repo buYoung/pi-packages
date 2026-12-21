@@ -18,6 +18,7 @@ import { createAccountRouter } from "../src/accounts/router.ts";
 import { createSessionAccountBinding } from "../src/accounts/session.ts";
 import { createAccountStateStore } from "../src/accounts/state.ts";
 import { createAccountStreamSimple, type StreamSimpleFunction } from "../src/pi/account-stream.ts";
+import { routeSessionBindings } from "../src/pi/session-routing.ts";
 import type { UsageData } from "../src/usage/api.ts";
 
 type Outcome = "ok" | "usage-limit" | "unauthorized" | "error-after-start" | "server-error";
@@ -240,6 +241,29 @@ describe("account stream", () => {
     expect(events).toEqual([expect.objectContaining({ type: "error", reason: "aborted" })]);
     expect((await response.result()).stopReason).toBe("aborted");
     expect(calls).toHaveLength(0);
+  });
+});
+
+describe("account stream in a shared model runtime", () => {
+  it("uses the account of the session that makes the call", async () => {
+    const { router, binding } = services([{ id: "work", apiKey: "key-work" }]);
+    binding.bind("default");
+    const other = createSessionAccountBinding(vi.fn());
+    other.start({ getSessionId: () => "session-2", getEntries: () => [] });
+    other.bind("work");
+    const own = routeSessionBindings(binding);
+    const second = routeSessionBindings(other);
+    try {
+      const { delegate, calls } = scriptedDelegate({});
+      const stream = createAccountStreamSimple({ router, binding, bindingFor: own.bindingFor, delegate });
+      for (const sessionId of ["session-2", "session-1", "worker"]) {
+        await collect(stream(model, context, { apiKey: "key-default", sessionId }));
+      }
+      expect(calls.map((call) => call.apiKey)).toEqual(["key-work", "key-default", "key-default"]);
+    } finally {
+      own.detach();
+      second.detach();
+    }
   });
 });
 

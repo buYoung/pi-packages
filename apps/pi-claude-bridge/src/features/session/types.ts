@@ -68,6 +68,8 @@ export interface MirrorStoreServices {
 	advanceCursor(sessionId: string | null | undefined, cursor: number): void;
 	consumeRewrite(sessionId: string | null): void;
 	clearHistoryRewrites(): void;
+	/** Drops the mirror and rewrite mark of every pi session `keep` rejects; returns how many mirrors it dropped. */
+	retainSessions(keep: (sessionId: string) => boolean): number;
 	clear(): void;
 }
 
@@ -80,10 +82,14 @@ export type CarriedSessionData = {
 export interface SyncResult {
 	sessionId: string | null;
 	preserveSharedSession?: boolean;
+	/** The query runs on a throwaway Claude Code session that belongs to no pi session's mirror;
+	 *  completion deletes it and touches no mirror. */
+	isEphemeral?: boolean;
 }
 
 export interface SessionSyncServices {
 	readonly syncSharedSession: (messages: Context["messages"], cwd: string, customToolNameToSdk?: Map<string, string>, modelId?: string, piSessionId?: string | null, isReentrant?: boolean) => Effect.Effect<SyncResult, unknown>;
+	readonly writeEphemeralSession: (messages: Context["messages"], cwd: string, customToolNameToSdk?: Map<string, string>, modelId?: string) => Effect.Effect<SyncResult, unknown>;
 }
 
 export type CarriedToolResultSource =

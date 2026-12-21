@@ -91,6 +91,8 @@ export function piMemoryModel(ctx: ExtensionContext): MemoryModel {
                             signal: request.signal,
                             sessionId: ctx.sessionManager.getSessionId(),
                             cacheRetention: "none",
+                            // Background stages must not join or change the conversation's provider state.
+                            disableContinuation: true,
                             maxTokens: request.maxOutputTokens,
                             reasoning:
                                 reasoning === "off" ? undefined : reasoning,

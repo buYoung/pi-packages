@@ -11,7 +11,7 @@ import { boost } from "../src/boost.ts";
 import register from "../src/index.ts";
 import { learn } from "../src/learn.ts";
 import { workerContext } from "../src/runtime/context.ts";
-import { Worker } from "../src/runtime/model.ts";
+import { answer, Worker } from "../src/runtime/model.ts";
 import { hostTools } from "../src/runtime/tools.ts";
 import { linkedWorktree } from "../src/runtime/workspace.ts";
 import { Board, killWorkers, makeMember, post } from "../src/swarm/board.ts";
@@ -221,6 +221,40 @@ test("Claude Bridge workers keep their tools on the initial request and the tool
     [undefined, "user"],
     [undefined, "toolResult"],
   ]);
+});
+
+test("Worker conversations keep prompt caching; one-shot answers keep no provider state", async (t) => {
+  const cwd = isolatedProject(t);
+  const { host, model } = fixture(cwd);
+  const seen = [];
+  const reply = (_, options) => {
+    seen.push([options.cacheRetention, options.disableContinuation]);
+    return seen.length === 1
+      ? fauxAssistantMessage([fauxToolCall("read", {})], { stopReason: "toolUse" })
+      : fauxAssistantMessage("Done");
+  };
+  model.setResponses([reply, reply, reply]);
+  const worker = new Worker({ host, model: host.model, directory: cwd, role: "reader", instructions: "Check" });
+  const read = { name: "read", parameters: { type: "object", properties: {} }, run: async () => "actual" };
+  await worker.ask("Inspect", [read], new AbortController().signal);
+  await answer(host, "Summarize", new AbortController().signal);
+  assert.deepEqual(seen, [
+    [undefined, undefined],
+    [undefined, undefined],
+    ["none", true],
+  ]);
+});
+
+test("A worker announces the cwd its conversation runs in under its own session ID", (t) => {
+  const cwd = isolatedProject(t);
+  const clone = mkdtempSync(join(tmpdir(), "hive-clone-"));
+  t.after(() => rmSync(clone, { recursive: true, force: true }));
+  const { host } = fixture(cwd);
+  const events = createEventBus();
+  const announced = [];
+  events.on("claude-bridge:session-cwd", (data) => announced.push(data));
+  const worker = new Worker({ host, events, cwd: clone, model: host.model, directory: cwd, role: "reader", instructions: "Check" });
+  assert.deepEqual(announced, [{ sessionId: worker.id, cwd: clone }]);
 });
 
 test("Workers on other providers keep prompt caching across their calls", async (t) => {
@@ -1148,8 +1182,8 @@ test("Failed non-mentions-only workers do not wake each other on blocked posts a
   const { host, model } = fixture(cwd);
   const backup = { ...host.model, id: "backup", name: "backup" };
   host.modelRegistry.getAvailable = () => [host.model, backup];
-  const counts = { alpha: 0, beta: 0 };
-  const roleOf = (context) => context.systemPrompt.match(/Worker role: (\w+)\./)[1];
+  const counts = { "peer-1": 0, "peer-2": 0 };
+  const roleOf = (context) => context.systemPrompt.match(/Worker role: ([\w-]+)\./)[1];
   const errReply = (message) => fauxAssistantMessage([], { stopReason: "error", errorMessage: message });
   let failNext = false;
   model.setResponses(
@@ -1176,11 +1210,11 @@ test("Failed non-mentions-only workers do not wake each other on blocked posts a
       check();
     });
   try {
-    await call("swarm_run", { action: "add", name: "alpha", brief: "Check alpha" });
-    await call("swarm_run", { action: "add", name: "beta", brief: "Check beta" });
+    // Add both workers in one batch so neither worker's dispatch post wakes the other on park.
+    await call("swarm_run", { action: "add", name: "peer", brief: "Check", tasks: ["Check peer 1", "Check peer 2"] });
     await waitUntil(() => {
       const members = session.board.snapshot().members;
-      return counts.alpha === 1 && counts.beta === 1 && members.slice(1).every((m) => m.status === "waiting");
+      return counts["peer-1"] === 1 && counts["peer-2"] === 1 && members.slice(1).every((m) => m.status === "waiting");
     });
 
     // Both fail on the next wake and post [blocked]. Neither may wake the other.
@@ -1193,27 +1227,27 @@ test("Failed non-mentions-only workers do not wake each other on blocked posts a
     // Broadcasts and peer chatter while errored must not wake failed workers.
     await call("post_message", { text: "@all status update while blocked" });
     await new Promise((resolve) => setTimeout(resolve, 60));
-    assert.deepEqual(counts, { alpha: 2, beta: 2 });
+    assert.deepEqual(counts, { "peer-1": 2, "peer-2": 2 });
 
     // Failed turns must not bloat the worker session file on disk.
-    for (const name of ["alpha", "beta"]) {
+    for (const name of ["peer-1", "peer-2"]) {
       const file = session.board.snapshot().members.find((m) => m.name === name).file;
       const entries = SessionManager.open(file).getBranch();
       const userMessages = entries.filter((e) => e.type === "message" && e.message.role === "user");
       assert.equal(userMessages.length, 1, `${name} kept only the successful initial turn on disk`);
     }
 
-    // Direct coordinator mention recovers alpha; action: "model" recovers beta.
+    // Direct coordinator mention recovers peer-1; action: "model" recovers peer-2.
     failNext = false;
-    await call("post_message", { text: "@alpha retry now" });
-    await call("swarm_run", { action: "model", name: "beta", model: `${backup.provider}/${backup.id}` });
+    await call("post_message", { text: "@peer-1 retry now" });
+    await call("swarm_run", { action: "model", name: "peer-2", model: `${backup.provider}/${backup.id}` });
     await waitUntil(() => {
       const members = session.board.snapshot().members.slice(1);
-      return counts.alpha >= 3 && counts.beta >= 3 && members.every((m) => m.status === "waiting" && !m.error);
+      return counts["peer-1"] >= 3 && counts["peer-2"] >= 3 && members.every((m) => m.status === "waiting" && !m.error);
     });
     // Neither worker re-wakes on stale [blocked] posts after recovery.
     await new Promise((resolve) => setTimeout(resolve, 60));
-    assert.deepEqual(counts, { alpha: 3, beta: 3 });
+    assert.deepEqual(counts, { "peer-1": 3, "peer-2": 3 });
   } finally {
     await session.close();
   }
