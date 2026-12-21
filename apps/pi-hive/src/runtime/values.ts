@@ -40,7 +40,7 @@ export function hiveRoot() {
   return join(getAgentDir(), "hive");
 }
 
-export function stateRoot(ctx: ExtensionContext) {
+export function stateRoot(ctx: Pick<ExtensionContext, "cwd" | "sessionManager">) {
   return join(hiveRoot(), digest(JSON.stringify([ctx.cwd, ctx.sessionManager.getSessionId()])));
 }
 

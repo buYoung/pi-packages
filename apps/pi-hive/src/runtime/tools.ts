@@ -1,7 +1,7 @@
 import { lstatSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import type { ExtensionToolContext } from "@earendil-works/pi-coding-agent";
-import { hasMarker } from "./masking.ts";
+import { diagnoseMaskedMutation, hasMarker } from "./masking.ts";
 import { isMcp, readOnlyMcp, type ToolRegistry } from "./mcp.ts";
 import type { Action } from "./model.ts";
 import { string } from "./values.ts";
@@ -78,7 +78,7 @@ export function hostTools(
       name: tool.name,
       description: tool.description,
       parameters: tool.parameters,
-      async run(raw, signal, masked) {
+      async run(raw, signal, masked, maskedReason, onOutput) {
         signal.throwIfAborted();
         const args = { ...raw };
         if (isMcp(tool.name)) {
@@ -93,7 +93,7 @@ export function hostTools(
             throw new Error("This MCP tool is no longer available to the worker.");
         }
         if (["edit", "write", "bash"].includes(tool.name) && (masked || hasMarker(JSON.stringify(args))))
-          throw new Error("Cannot use a masked value in a mutation.");
+          throw new Error(maskedReason || diagnoseMaskedMutation(raw, args));
         if (["read", "edit", "write", "ls", "grep", "find"].includes(tool.name)) {
           const target = localPath(cwd, string(args.path ?? ".", "path"));
           if (
@@ -108,7 +108,15 @@ export function hostTools(
           const dir = `'${cwd.replaceAll("'", "'\\''")}'`;
           args.command = `cd -- ${dir} && (\n${string(args.command, "command")}\n)`;
         }
-        const outcome = await host.executeTool(tool.name, args, { signal });
+        const outcome = await host.executeTool(tool.name, args, {
+          signal,
+          onUpdate: onOutput
+            ? (partial) => {
+                const chunk = partial.content.map((p) => (p.type === "text" ? p.text : "[image]")).join("\n");
+                if (chunk) onOutput(chunk);
+              }
+            : undefined,
+        });
         const text = outcome.result.content.map((p) => (p.type === "text" ? p.text : "[image]")).join("\n");
         if (outcome.isError) throw new Error(text || `${tool.name} failed.`);
         return text;

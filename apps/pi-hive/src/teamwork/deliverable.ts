@@ -5,7 +5,7 @@ import { checkCommand, incomplete } from "./evidence.ts";
 import type { Member } from "./team.ts";
 
 export function completed(actor: Member) {
-  return actor.state === "waiting" && !!actor.latest && !incomplete(actor.latest) && actor.worker.failures.size === 0;
+  return actor.state === "waiting" && !!actor.latest && !incomplete(actor.latest) && !actor.evidence.hasBlockingFailure;
 }
 
 export function deliverable(cwd: string, route: string, actors: Member[], value: unknown) {

@@ -24,7 +24,7 @@ function segments(map: Record<string, unknown>, ingestor: Member, preflight: Mem
     !Array.isArray(map.segments) ||
     !map.segments.length ||
     map.segments.length > 12 ||
-    ingestor.worker.failures.size
+    ingestor.evidence.hasBlockingFailure
   )
     return;
   const ends = new Map<string, number>();
@@ -63,6 +63,7 @@ export async function documentReview(team: Team, lead: Member, task: string, dir
   );
   const ranges = segments(map, ingestor, preflight);
   if (!ranges) return { status: "blocked", report: "Cannot verify complete, consecutive source coverage." };
+  team.finish(ingestor);
   const groups = ranges.map(() => team.child(lead, "teamwork_group"));
   const reviews = await settle(
     groups.map(async (group, i) => {
@@ -80,7 +81,8 @@ export async function documentReview(team: Team, lead: Member, task: string, dir
       );
       if (
         readers.some(
-          (r, index) => r.worker.failures.size || incomplete(findings[index]) || !r.evidence.covered(path, first, last),
+          (r, index) =>
+            r.evidence.hasBlockingFailure || incomplete(findings[index]) || !r.evidence.covered(path, first, last),
         )
       )
         throw new Error("Incomplete document inspection.");
@@ -90,10 +92,15 @@ export async function documentReview(team: Team, lead: Member, task: string, dir
         `${evidence}\nCheck the assigned range against both reviews. Resolve conflicting claims and identify omissions. Return a coverage assessment without delegating.`,
         inspect,
       );
-      if (incomplete(coverage) || group.worker.failures.size) throw new Error("Incomplete coverage assessment.");
+      if (incomplete(coverage) || group.evidence.hasBlockingFailure) throw new Error("Incomplete coverage assessment.");
       const synthesis = team.child(group, "teamwork_synthesizer");
-      const review = await team.run(synthesis, `${evidence}\nCoverage assessment:\n${coverage}`, inspect);
-      if (incomplete(review) || synthesis.worker.failures.size) throw new Error("Incomplete review synthesis.");
+      const review = await team.run(synthesis, `${evidence}\nCoverage assessment:\n${coverage}`, {
+        direct: true,
+        noTools: true,
+        leanPrompt: true,
+      });
+      if (incomplete(review) || synthesis.evidence.hasBlockingFailure) throw new Error("Incomplete review synthesis.");
+      team.finishAll([...readers, group, synthesis]);
       return {
         review,
         completed: {
@@ -115,9 +122,10 @@ export async function documentReview(team: Team, lead: Member, task: string, dir
   );
   const file = join(dir, "DOCUMENT_REVIEW_REPORT.md");
   const current = () => ranges.every((range) => fileVersion(range.path) === range.version);
-  if (incomplete(report) || lead.worker.failures.size || !current())
+  if (incomplete(report) || lead.evidence.hasBlockingFailure || !current())
     return { status: "blocked", report: "The document changed or the review is incomplete." };
   atomicWrite(file, report);
+  team.finish(lead);
   const saved = fileVersion(file);
   return {
     status: "complete",

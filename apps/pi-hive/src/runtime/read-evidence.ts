@@ -17,10 +17,35 @@ export function readPage(input: Record<string, unknown>, result: unknown, mask: 
   if (!Number.isSafeInteger(first) || first < 1 || (limit !== Infinity && (!Number.isSafeInteger(limit) || limit < 1)))
     return;
   const text = mask.text(result, String(input.path));
-  if (bounded(text) !== text) return;
   const more = /\n\n\[(?:Showing lines [^\n]+|\d+ more lines in file)\. Use offset=(\d+) to continue\.\]$/.exec(result);
   const body = more ? result.slice(0, more.index) : result;
   const lines = body.split("\n");
+  const capped = bounded(text);
+  if (capped !== text) {
+    // Credit only complete lines strictly inside the visible head delivered by bounded(text).
+    const markerIndex = capped.indexOf("\n[...omitted...]\n");
+    if (markerIndex <= 0) return;
+    const maskedMore = /\n\n\[(?:Showing lines [^\n]+|\d+ more lines in file)\. Use offset=(\d+) to continue\.\]$/.exec(
+      text,
+    );
+    const maskedBody = maskedMore ? text.slice(0, maskedMore.index) : text;
+    const maskedLines = maskedBody.split("\n");
+    if (maskedLines.length !== lines.length) return;
+    const maxLines = Math.min(lines.length, limit);
+    let pos = 0;
+    let visibleCount = 0;
+    for (let i = 0; i < maxLines; i++) {
+      const endPos = pos + maskedLines[i].length;
+      if (endPos > markerIndex) break;
+      visibleCount++;
+      pos = endPos + 1;
+    }
+    const maxLast = more ? Number(more[1]) - 1 : Infinity;
+    const visibleLast = Math.min(maxLast, first + visibleCount - 1);
+    if (visibleCount === 0 || visibleLast < first) return;
+    const credited = visibleLast - first + 1;
+    return { first, last: visibleLast, lineBytes: lines.slice(0, credited).map((line) => Buffer.byteLength(line)) };
+  }
   const end = more ? undefined : first + lines.length - 1 - (lines.length > 1 && !lines.at(-1) ? 1 : 0);
   if (!more && lines.length < limit) return { first, last: Infinity, end };
   const last = Math.min(more ? Number(more[1]) - 1 : Infinity, first + Math.min(lines.length, limit) - 1);

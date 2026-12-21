@@ -1,15 +1,21 @@
 import { join } from "node:path";
 import { clampThinkingLevel } from "@earendil-works/pi-ai";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { Key, matchesKey } from "@earendil-works/pi-tui";
+import {
+  Key,
+  matchesKey,
+  type OverlayHandle,
+  type TuiMouseEvent,
+  type TuiMouseEventResult,
+} from "@earendil-works/pi-tui";
 import type { Mask } from "../runtime/masking.ts";
 import { type ModelLevels, modelKey, workerThinking } from "../runtime/model.ts";
 import { bounded } from "../runtime/values.ts";
 import { Board, killWorkers, live, type Member, roster } from "./board.ts";
 import type { Post, Posts } from "./feed.ts";
 import { History } from "./history.ts";
-import { restore, type Swarm } from "./runtime.ts";
-import { type BoardCursor, type BoardFrame, type Pane, renderScreen } from "./screen.ts";
+import { cleanupIsolatedClones, restore, type Swarm } from "./runtime.ts";
+import { type BoardCursor, type BoardFrame, type Pane, type RenderedBoardScreen, renderScreen } from "./screen.ts";
 
 function modelLabel(ctx: ExtensionContext, local: string, actor: string, member: Member, levels?: ModelLevels) {
   const split = member.model.indexOf("/");
@@ -141,6 +147,7 @@ async function renderBoard(
       ),
     );
   }
+  let handle: OverlayHandle | undefined;
   await ctx.ui.custom<void>(
     (tui, theme, _keys, done) => {
       const cursor: BoardCursor = {
@@ -152,12 +159,37 @@ async function renderBoard(
         message: true,
         expanded: new Set(),
         expandSteps: false,
+        expandedSteps: new Set(),
+        traceFollow: true,
         scroll: 0,
       };
-      const history = new History(join(pointer.node, "swarm", board.id, "sessions"), mask);
-      const unwatch = swarm?.watch(() => tui.requestRender());
+      const history = new History(join(pointer.node, "swarm", board.id, "sessions"), mask, pointer.node);
+      let cleaned = false;
+      let closed = false;
+      const unwatch = swarm?.watch(() => {
+        if (!cleaned) tui.requestRender();
+      });
+      const timer = setInterval(() => {
+        if (!cleaned) tui.requestRender();
+      }, 1000);
+      timer.unref();
+      const cleanup = () => {
+        if (cleaned) return;
+        cleaned = true;
+        clearInterval(timer);
+        unwatch?.();
+      };
+      const close = () => {
+        if (closed) return;
+        closed = true;
+        cleanup();
+        done();
+      };
       const index = boardIndex(channel);
       const modelName = (m: Member) => modelLabel(ctx, pointer.node, pointer.actor, m, levels);
+      let lastScreen: RenderedBoardScreen | undefined;
+      let pressedRoster: { name: string; wasSelected: boolean } | undefined;
+      let pressedPost: { seq: number; wasSelected: boolean } | undefined;
       let page = 1;
       let lastSeq: number | undefined;
       const filterBy = (frame: BoardFrame, name?: string) => {
@@ -171,9 +203,17 @@ async function renderBoard(
         cursor.pane = "posts";
         cursor.scroll = 0;
       };
+      const openTrace = (name: string) => {
+        cursor.trace = name;
+        cursor.expandSteps = false;
+        cursor.expandedSteps?.clear();
+        cursor.traceFollow = true;
+        cursor.scroll = 0;
+      };
       const snapshot = (): BoardFrame => {
         const state = board.snapshot();
         const { posts, lastPosts } = index(state.posts, state.members.length, cursor.filter);
+        cursor.worker = Math.max(0, Math.min(state.members.length - 1, cursor.worker));
         cursor.post = Math.max(0, Math.min(posts.length - 1, cursor.follow ? posts.length - 1 : cursor.post));
         const current = posts.at(cursor.post);
         if (current?.seq !== lastSeq && !cursor.trace) cursor.scroll = 0;
@@ -190,9 +230,20 @@ async function renderBoard(
           target.name !== "coordinator" &&
           target.status !== "killed" &&
           (pointer.actor === "coordinator" || target.owner === pointer.actor);
-        return { state, posts, current, target, canOpen, canKill, lastPosts, channel, modelName };
+        return {
+          state,
+          posts,
+          current,
+          target,
+          canOpen,
+          canKill,
+          lastPosts,
+          channel,
+          modelName,
+          telemetry: swarm?.telemetrySnapshot(),
+        };
       };
-      const handle = (key: string) => {
+      const handleKey = (key: string) => {
         const frame = snapshot();
         const { state, posts, current, target, canOpen, canKill } = frame;
         cursor.notice = undefined;
@@ -201,12 +252,28 @@ async function renderBoard(
           cursor.confirm = undefined;
           if (key === "y" || key === "Y") {
             try {
-              board.change((s) => {
+              const killed = board.change((s) => {
                 const actor = live(s, pointer.actor);
                 if (actor.node !== pointer.node || s.project !== ctx.cwd) throw new Error("Session changed.");
-                killWorkers(s, actor, name);
+                return killWorkers(s, actor, name).map(({ name: workerName, isolated, cwd, baseCommit }) => ({
+                  name: workerName,
+                  isolated,
+                  cwd,
+                  baseCommit,
+                }));
               });
-              swarm?.stopLocal([name]);
+              const cleanupKill = swarm
+                ? swarm.finalizeKilled(killed)
+                : cleanupIsolatedClones(pointer.node, board.id, killed);
+              void cleanupKill
+                .then((warnings) => {
+                  const warning = warnings.get(name);
+                  if (warning && !cleaned) {
+                    cursor.notice = warning;
+                    tui.requestRender();
+                  }
+                })
+                .catch(() => {});
             } catch (error) {
               cursor.notice = error instanceof Error ? error.message : "Cannot stop worker.";
             }
@@ -217,21 +284,30 @@ async function renderBoard(
           if (canKill) cursor.confirm = target?.name;
           return;
         }
-        if (matchesKey(key, Key.alt("x"))) return done();
+        if (matchesKey(key, Key.alt("x")) || matchesKey(key, Key.alt("w"))) return close();
         if (matchesKey(key, Key.escape)) {
           if (cursor.trace) cursor.trace = undefined;
           else if (cursor.zoom) cursor.zoom = false;
           else if (cursor.pane === "message") cursor.pane = "posts";
           else if (cursor.filter) filterBy(frame);
-          else return done();
+          else return close();
           cursor.scroll = 0;
           return;
         }
         if (cursor.trace) {
           if (matchesKey(key, Key.ctrl("o")) || matchesKey(key, Key.enter)) {
             cursor.expandSteps = !cursor.expandSteps;
+            cursor.expandedSteps?.clear();
             cursor.scroll = 0;
-          } else cursor.scroll = move(key, cursor.scroll, Number.MAX_SAFE_INTEGER, page);
+          } else if (key === "f") {
+            cursor.traceFollow = !cursor.traceFollow;
+          } else {
+            const max = lastScreen?.maxScroll ?? Number.MAX_SAFE_INTEGER;
+            const next = move(key, cursor.scroll, max + 1, page);
+            if (next < cursor.scroll) cursor.traceFollow = false;
+            else if (next >= max) cursor.traceFollow = true;
+            cursor.scroll = next;
+          }
           return;
         }
         if (matchesKey(key, Key.tab) || matchesKey(key, Key.shift("tab"))) {
@@ -239,11 +315,8 @@ async function renderBoard(
         } else if (key === "z") cursor.zoom = !cursor.zoom;
         else if (key === "f") cursor.follow = !cursor.follow;
         else if (key === "p" && (target || cursor.filter)) filterBy(frame, cursor.filter ? undefined : target?.name);
-        else if (key === "o" && canOpen && target) {
-          cursor.trace = target.name;
-          cursor.expandSteps = false;
-          cursor.scroll = 0;
-        } else if (matchesKey(key, Key.enter)) {
+        else if (key === "o" && canOpen && target) openTrace(target.name);
+        else if (matchesKey(key, Key.enter)) {
           if (cursor.pane === "roster") cursor.details = cursor.details ? undefined : target?.name;
           else if (current) {
             if (cursor.expanded.delete(current.seq)) cursor.message = true;
@@ -272,21 +345,140 @@ async function renderBoard(
           cursor.worker = next;
         } else cursor.scroll = move(key, cursor.scroll, Number.MAX_SAFE_INTEGER, page);
       };
+      const handleMouse = (event: TuiMouseEvent): TuiMouseEventResult | undefined => {
+        if (handle && !handle.isFocused()) return undefined;
+        const screen = lastScreen;
+        if (!screen) return { handled: true };
+        const frame = snapshot();
+        if (event.type === "wheel" && event.wheelDelta) {
+          const { rosterRange, postsRange, messageRange, traceRange } = screen.hitMap;
+          const delta = event.wheelDelta < 0 ? -1 : 1;
+          if (cursor.trace && traceRange) {
+            const next = Math.max(0, Math.min(screen.maxScroll, screen.scroll + event.wheelDelta));
+            cursor.scroll = next;
+            if (event.wheelDelta < 0) cursor.traceFollow = false;
+            else if (next >= screen.maxScroll) cursor.traceFollow = true;
+            return { handled: true, render: true };
+          }
+          if (rosterRange && event.y >= rosterRange.start && event.y < rosterRange.end && frame.state.members.length) {
+            cursor.pane = "roster";
+            const next = Math.max(0, Math.min(frame.state.members.length - 1, cursor.worker + delta));
+            if (next !== cursor.worker) cursor.details = undefined;
+            cursor.worker = next;
+            return { handled: true, render: true };
+          }
+          if (postsRange && event.y >= postsRange.start && event.y < postsRange.end && frame.posts.length) {
+            cursor.pane = "posts";
+            const next = Math.max(0, Math.min(frame.posts.length - 1, cursor.post + delta));
+            cursor.post = next;
+            cursor.follow = next === frame.posts.length - 1;
+            cursor.scroll = 0;
+            return { handled: true, render: true };
+          }
+          if (messageRange && event.y >= messageRange.start && event.y < messageRange.end) {
+            cursor.pane = "message";
+            cursor.scroll = Math.max(0, Math.min(screen.maxScroll, screen.scroll + event.wheelDelta));
+            return { handled: true, render: true };
+          }
+          return { handled: true };
+        }
+        if (event.button !== "left") return { handled: true };
+        const hit = screen.hitMap.rows[event.y];
+        if (event.type === "press") {
+          pressedRoster = undefined;
+          pressedPost = undefined;
+          if (hit?.kind === "roster") {
+            const wasSelected = cursor.pane === "roster" && cursor.worker === hit.workerIndex;
+            pressedRoster = { name: hit.memberName, wasSelected };
+            cursor.pane = "roster";
+            if (cursor.worker !== hit.workerIndex) cursor.details = undefined;
+            cursor.worker = hit.workerIndex;
+            return { handled: true, focus: true, render: true };
+          }
+          if (hit?.kind === "post") {
+            const wasSelected = cursor.pane !== "roster" && cursor.post === hit.postIndex;
+            pressedPost = { seq: hit.seq, wasSelected };
+            cursor.pane = "posts";
+            cursor.post = hit.postIndex;
+            cursor.follow = hit.postIndex === frame.posts.length - 1;
+            cursor.scroll = 0;
+            return { handled: true, focus: true, render: true };
+          }
+          if (hit?.kind === "step") {
+            return { handled: true, focus: true, render: true };
+          }
+          if (hit?.kind === "pane" && hit.pane !== "trace") {
+            cursor.pane = hit.pane;
+            return { handled: true, focus: true, render: true };
+          }
+          return { handled: true, focus: true };
+        }
+        if (event.type === "click") {
+          const priorRoster = pressedRoster;
+          const priorPost = pressedPost;
+          pressedRoster = undefined;
+          pressedPost = undefined;
+          if (hit?.kind === "roster") {
+            if ((event.clickCount ?? 1) >= 2 || (priorRoster?.name === hit.memberName && priorRoster.wasSelected)) {
+              const member = frame.state.members[hit.workerIndex];
+              if (member && member.node === pointer.node && member.name !== pointer.actor) {
+                openTrace(member.name);
+              } else if (member) {
+                cursor.details = cursor.details === member.name ? undefined : member.name;
+              }
+            }
+            return { handled: true, render: true };
+          }
+          if (hit?.kind === "post") {
+            if ((event.clickCount ?? 1) >= 2 || (priorPost?.seq === hit.seq && priorPost.wasSelected)) {
+              if (!cursor.expanded.delete(hit.seq)) cursor.expanded.add(hit.seq);
+            }
+            return { handled: true, render: true };
+          }
+          if (hit?.kind === "step") {
+            if (!cursor.expandedSteps) cursor.expandedSteps = new Set();
+            const expandedSteps = cursor.expandedSteps;
+            cursor.traceFollow = false;
+            if (cursor.expandSteps) {
+              cursor.expandSteps = false;
+              expandedSteps.clear();
+              for (let i = 0; i < screen.totalSteps; i++) {
+                if (i !== hit.stepIndex) expandedSteps.add(i);
+              }
+            } else if (!expandedSteps.delete(hit.stepIndex)) {
+              expandedSteps.add(hit.stepIndex);
+            }
+            return { handled: true, render: true };
+          }
+          return { handled: true };
+        }
+        return undefined;
+      };
       return {
-        dispose: unwatch,
+        capturesViewportInput: true,
+        dispose: cleanup,
         invalidate() {},
         handleInput(key) {
-          handle(key);
+          handleKey(key);
           tui.requestRender();
         },
+        handleMouse,
         render(width) {
+          if (handle && !handle.isFocused()) return [];
           const screen = renderScreen(snapshot(), cursor, history, mask, theme, width, Math.max(1, tui.terminal.rows));
+          lastScreen = screen;
           page = screen.page;
           cursor.scroll = screen.scroll;
           return screen.lines;
         },
       };
     },
-    { overlay: true, overlayOptions: { width: "100%", maxHeight: "100%" } },
+    {
+      overlay: true,
+      overlayOptions: { width: "100%", maxHeight: "100%" },
+      onHandle: (overlayHandle) => {
+        handle = overlayHandle;
+      },
+    },
   );
 }

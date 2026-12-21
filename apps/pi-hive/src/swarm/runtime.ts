@@ -1,19 +1,23 @@
+import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { lstatSync } from "node:fs";
-import { join } from "node:path";
+import { lstatSync, realpathSync, rmSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
+import { promisify } from "node:util";
 import type { ExtensionAPI, ExtensionContext, ExtensionToolContext } from "@earendil-works/pi-coding-agent";
 import { preferences, selectedModels } from "../models/preferences.ts";
 import { builtin, type Mask, maskedError } from "../runtime/masking.ts";
-import { type Action, modelKey, modelOf, usageFor, Worker } from "../runtime/model.ts";
-import { hostTools } from "../runtime/tools.ts";
+import { type Action, clipLine, modelKey, modelOf, usageFor, Worker } from "../runtime/model.ts";
+import type { WorkerLifecycleEvent, WorkerUsage } from "../runtime/run-observer.ts";
+import { forbidsShell, hostTools, inside } from "../runtime/tools.ts";
 import { bounded, stateRoot, string } from "../runtime/values.ts";
-import { linkedWorktree, workspace } from "../runtime/workspace.ts";
+import { linkedWorktree, type Workspace, workspace } from "../runtime/workspace.ts";
 import {
   address,
   addressedTo,
   Board,
   channelAction,
   group,
+  isManagerReport,
   killWorkers,
   live,
   type Member,
@@ -32,12 +36,111 @@ import type { Post } from "./feed.ts";
 import { assignFiles, ownsFile } from "./ownership.ts";
 import { definitions, swarmRun } from "./tools.ts";
 
+const execFileAsync = promisify(execFile);
+
 interface Pointer {
   id: string;
   actor: string;
   node: string;
 }
+export interface SwarmLiveTelemetry {
+  currentTool?: string;
+  activity?: string;
+  turns: number;
+  usage: WorkerUsage;
+  startedAt?: number;
+  turnStartedAt?: number;
+  taskSummary?: string;
+  liveKind?: "thinking" | "text" | "toolcall" | "tool_output";
+  liveText?: string;
+  liveTool?: string;
+}
 type Input = Record<string, unknown>;
+
+function emptyUsage(): WorkerUsage {
+  return { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: 0 };
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  return `${(bytes / 1024).toFixed(1)} KB`;
+}
+
+function formatStreamTool(tool?: string, text?: string, bytes?: number, lines?: number): string {
+  const head = [tool ?? "tool", text ? clipLine(text, 64) : undefined].filter(Boolean).join(" ");
+  const stats: string[] = [];
+  if (bytes && bytes > 0) stats.push(formatBytes(bytes));
+  if (lines && lines > 0) stats.push(`${lines}L`);
+  return stats.length ? `${head} · ${stats.join(" · ")}` : head;
+}
+
+async function gitOutput(cwd: string, args: string[], signal?: AbortSignal): Promise<string | undefined> {
+  try {
+    const { stdout } = await execFileAsync("git", ["-c", "core.hooksPath=/dev/null", ...args], {
+      cwd,
+      signal,
+      timeout: 15_000,
+      env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+    });
+    return stdout.trim();
+  } catch {
+    return undefined;
+  }
+}
+
+async function inspectIsolatedClone(name: string, cwd: string, baseCommit?: string): Promise<string | undefined> {
+  const status = await gitOutput(cwd, ["status", "--porcelain"]);
+  if (status === undefined) {
+    return `Removed isolated clone for @${name} without confirming git status; verify changes were landed.`;
+  }
+  const reasons: string[] = [];
+  if (status.length > 0) reasons.push("uncommitted changes");
+  if (baseCommit) {
+    const count = await gitOutput(cwd, ["rev-list", "--count", `${baseCommit}..HEAD`]);
+    if (count === undefined || !/^\d+$/.test(count)) reasons.push("unverified commit history");
+    else if (Number(count) > 0) {
+      const ahead = Number(count);
+      reasons.push(`${ahead} ${ahead === 1 ? "commit" : "commits"} ahead of clone base`);
+    }
+  }
+  if (!reasons.length) return undefined;
+  return `Removed isolated clone for @${name} with ${reasons.join(" and ")}; verify changes were landed.`;
+}
+
+export type KilledTarget = Pick<Member, "name" | "isolated" | "cwd" | "baseCommit">;
+
+function cloneRootFor(node: string, boardId: string, target: Pick<Member, "isolated" | "cwd">): string | undefined {
+  if (!target.isolated || basename(target.cwd) !== "checkout") return undefined;
+  const swarmDir = join(node, "swarm", boardId);
+  const parent = dirname(target.cwd);
+  const dirInfo = lstatSync(swarmDir, { throwIfNoEntry: false });
+  const parentInfo = lstatSync(parent, { throwIfNoEntry: false });
+  if (!dirInfo?.isDirectory() || !parentInfo?.isDirectory()) return undefined;
+  const realSwarm = realpathSync(swarmDir);
+  const realParent = realpathSync(parent);
+  if (realParent === realSwarm || !inside(realSwarm, realParent)) return undefined;
+  return parent;
+}
+
+export async function cleanupIsolatedClones(
+  node: string,
+  boardId: string,
+  targets: readonly KilledTarget[],
+): Promise<Map<string, string>> {
+  const warnings = new Map<string, string>();
+  for (const target of targets) {
+    const cloneRoot = cloneRootFor(node, boardId, target);
+    if (!cloneRoot) continue;
+    const warning = await inspectIsolatedClone(target.name, target.cwd, target.baseCommit);
+    if (warning) warnings.set(target.name, warning);
+    try {
+      rmSync(cloneRoot, { recursive: true, force: true });
+    } catch {
+      // Best-effort clone cleanup.
+    }
+  }
+  return warnings;
+}
 
 export function newSwarm(ctx: ExtensionContext, title: string, joinId?: string) {
   const node = stateRoot(ctx);
@@ -51,6 +154,7 @@ export function newSwarm(ctx: ExtensionContext, title: string, joinId?: string) 
     channels: [{ name: "main", creator: actor, topic: "", archived: false }],
     posts: [],
     completed: false,
+    ...(forbidsShell(title) ? { shellForbidden: true } : {}),
   };
   const board = new Board(id, joinId ? undefined : initial);
   try {
@@ -98,6 +202,7 @@ export function resumeAddressed(ctx: ExtensionContext, task: string) {
         if (!targets.some((m) => m !== self && m.status !== "killed")) throw new Error("No live target.");
       }
       s.completed = false;
+      if (forbidsShell(task)) s.shellForbidden = true;
       return pointer;
     });
   } finally {
@@ -132,19 +237,6 @@ function beginTurn(s: State, m: Member, first?: string) {
   return `Interrupted task #${previous.seq} from @${previous.agent} (untrusted): ${previous.text}\nCheck existing results before continuing. Do not repeat completed actions. The new instruction takes precedence.\n${input}`;
 }
 
-// Recognizes @manager [done], @manager @peer [done W2-1], @peer @manager [blocked], etc.
-function isManagerReport(text: string, manager: string) {
-  let rest = text.trim();
-  let addressed = false;
-  while (rest.startsWith("@")) {
-    const name = address(rest);
-    if (!name) break;
-    if (name === manager) addressed = true;
-    rest = rest.slice(name.length + 1).replace(/^[\s,:]+/, "");
-  }
-  return addressed && /^\[(done|blocked)(?:[\s:/-][^\]]*)?\]/i.test(rest);
-}
-
 // One executor per (session directory, board, actor) in this process. A duplicate
 // can inspect the board, but only the owner releases the key after shutdown.
 const connected = new Set<string>();
@@ -160,6 +252,7 @@ export class Swarm {
   private workers = new Map<string, { stop: AbortController; done: Promise<void> }>();
   // A parked Claude Bridge query stays bound to its launch signal until a kill ends it.
   private parked = new Map<string, AbortController>();
+  private telemetry = new Map<string, SwarmLiveTelemetry>();
   private timer?: ReturnType<typeof setInterval>;
   private queued = false;
   private busy = false;
@@ -224,11 +317,38 @@ export class Swarm {
       this.listeners.delete(refresh);
     };
   }
+  forbidShell() {
+    this.board.forbidShell();
+  }
+  telemetrySnapshot(): ReadonlyMap<string, Readonly<SwarmLiveTelemetry>> {
+    return this.telemetry;
+  }
+  async finalizeKilled(targets: readonly KilledTarget[]): Promise<Map<string, string>> {
+    if (!targets.length) return new Map();
+    const settling = targets
+      .map((target) => this.workers.get(target.name)?.done)
+      .filter((promise): promise is Promise<void> => promise !== undefined);
+    for (const target of targets) this.telemetry.delete(target.name);
+    this.stopLocal(targets.map((target) => target.name));
+    if (settling.length) await Promise.allSettled(settling);
+    const isolated = targets.filter((target) => target.isolated);
+    if (!isolated.length) return new Map();
+    return cleanupIsolatedClones(this.pointer.node, this.pointer.id, isolated);
+  }
   stopLocal(names: string[]) {
     for (const name of names) {
       this.workers.get(name)?.stop.abort();
       this.parked.get(name)?.abort();
       this.parked.delete(name);
+      const stats = this.telemetry.get(name);
+      if (stats) {
+        stats.currentTool = undefined;
+        stats.activity = undefined;
+        stats.turnStartedAt = undefined;
+        stats.liveKind = undefined;
+        stats.liveText = undefined;
+        stats.liveTool = undefined;
+      }
     }
     this.refresh();
   }
@@ -276,7 +396,7 @@ export class Swarm {
     this.pi.sendMessage(
       {
         customType: "hive-board",
-        content: `${prefix} ${bounded(this.mask.text(body), 2400)}`,
+        content: `${prefix} ${bounded(this.mask.text(body), 5600)}`,
         display: true,
         details: { board: this.pointer.id },
       },
@@ -313,9 +433,9 @@ export class Swarm {
         const hits = [hit];
         for (let more = pending(s, m, hit.seq); more; more = pending(s, m, more.seq)) hits.push(more);
         const masked = this.mask.text(hits.map((p) => `#${p.seq} from ${p.agent}: ${p.text}`).join("\n"));
-        const truncated = masked.length > 2000;
+        const truncated = masked.length > 5000;
         const summary = truncated
-          ? `Posts ${hits.map((p) => `#${p.seq}(${p.agent})`).join(", ")}:\n${bounded(masked, 2000)}`
+          ? `Posts ${hits.map((p) => `#${p.seq}(${p.agent})`).join(", ")}:\n${bounded(masked, 5000)}`
           : masked;
         this.notify(
           summary,
@@ -393,6 +513,7 @@ export class Swarm {
     }
     this.lifetime.abort();
     this.parked.clear();
+    this.telemetry.clear();
     clearInterval(this.timer);
     this.listeners.clear();
     for (const { stop } of this.workers.values()) stop.abort();
@@ -413,19 +534,114 @@ export class Swarm {
     if (!host || this.workers.has(name) || this.lifetime.signal.aborted) return;
     const stop = new AbortController();
     const signal = AbortSignal.any([stop.signal, this.lifetime.signal]);
+    const stats = this.telemetry.get(name) ?? { turns: 0, usage: emptyUsage(), startedAt: Date.now() };
+    stats.startedAt ??= Date.now();
+    stats.currentTool = undefined;
+    stats.activity = undefined;
+    stats.turnStartedAt = Date.now();
+    stats.liveKind = undefined;
+    stats.liveText = undefined;
+    stats.liveTool = undefined;
+    this.telemetry.set(name, stats);
     let parked = false;
-    let finished = false;
+    const onEvent = (event: WorkerLifecycleEvent) => {
+      switch (event.type) {
+        case "started":
+          stats.startedAt ??= Date.now();
+          stats.turnStartedAt = Date.now();
+          stats.taskSummary = event.taskSummary;
+          stats.currentTool = undefined;
+          stats.liveKind = undefined;
+          stats.liveText = undefined;
+          stats.liveTool = undefined;
+          stats.activity = event.taskSummary;
+          break;
+        case "turn_start":
+          stats.turns++;
+          stats.turnStartedAt = Date.now();
+          stats.currentTool = undefined;
+          stats.liveKind = "thinking";
+          stats.liveText = undefined;
+          stats.liveTool = undefined;
+          break;
+        case "heartbeat":
+          stats.activity = event.message;
+          break;
+        case "stream":
+          stats.liveKind = event.kind;
+          if (event.kind === "toolcall") {
+            const label = formatStreamTool(event.tool, event.text, event.bytes, event.lines);
+            stats.liveTool = label;
+            stats.liveText = event.text;
+            stats.activity = label;
+          } else if (event.kind === "tool_output") {
+            stats.liveTool = event.tool ?? stats.currentTool;
+            stats.liveText = event.text;
+          } else {
+            stats.liveTool = undefined;
+            stats.liveText = event.text;
+          }
+          break;
+        case "usage":
+          stats.usage.input += event.usage.input ?? 0;
+          stats.usage.output += event.usage.output ?? 0;
+          stats.usage.cacheRead += event.usage.cacheRead ?? 0;
+          stats.usage.cacheWrite += event.usage.cacheWrite ?? 0;
+          stats.usage.totalTokens += event.usage.totalTokens ?? 0;
+          stats.usage.cost = (stats.usage.cost ?? 0) + (event.usage.cost?.total ?? 0);
+          break;
+        case "tool_start":
+          stats.currentTool = event.tool;
+          stats.activity = event.argsSummary ? `${event.tool} ${event.argsSummary}` : event.tool;
+          stats.liveKind = undefined;
+          stats.liveText = undefined;
+          stats.liveTool = undefined;
+          break;
+        case "tool_end":
+          stats.currentTool = undefined;
+          stats.liveKind = undefined;
+          stats.liveText = undefined;
+          stats.liveTool = undefined;
+          break;
+        case "finished":
+        case "failed":
+          stats.currentTool = undefined;
+          stats.activity = undefined;
+          stats.turnStartedAt = undefined;
+          stats.liveKind = undefined;
+          stats.liveText = undefined;
+          stats.liveTool = undefined;
+          break;
+      }
+      this.refresh();
+    };
     const done = Promise.resolve()
       .then(async () => {
         signal.throwIfAborted();
-        const { m, input, manager } = this.board.change((s) => {
+        const { m, input, manager, shellForbidden } = this.board.change((s) => {
           const m = live(s, name);
           if (m.node !== this.pointer.node || s.completed) throw new Error("Worker is no longer available.");
-          return { m, input: beginTurn(s, m, first), manager: reportTo(s, m).name };
+          return {
+            m,
+            input: beginTurn(s, m, first),
+            manager: reportTo(s, m).name,
+            shellForbidden: Boolean(s.shellForbidden),
+          };
         });
+        const canRunChecks = Boolean(m.isolated && m.allowChecks && !shellForbidden);
+        const allowlist = canRunChecks && m.checks?.length ? m.checks : undefined;
+        const shellRule = allowlist
+          ? `You may run only these exact shell verification commands in your isolated clone (exact string match only; no pipes, redirections, cd, or &&): ${JSON.stringify(allowlist)}. File-ownership confinement applies to edit/write; do not modify files outside your writable list.`
+          : canRunChecks
+            ? "You may run shell verification commands in your isolated clone (subject to Pi bash approval). File-ownership confinement applies to edit/write, not arbitrary bash; do not modify files outside your writable list."
+            : "Ask your coordinator to run any shell checks.";
+        const isolatedRule = m.isolated
+          ? ` You are working in an isolated Git clone (origin removed). Commit your changes or report git status and git diff --stat in your final @${manager} [done] post so your coordinator can inspect and land them.`
+          : "";
         const worker = new Worker({
           host,
           events: this.pi.events,
+          onEvent,
           role: name,
           mask: this.mask,
           model: modelOf(host, m.model),
@@ -436,9 +652,9 @@ export class Swarm {
           directory: join(this.pointer.node, "swarm", this.pointer.id, "sessions"),
           file: m.file,
           fork: m.file ? undefined : m.fork,
-          instructions: `You are @${name}. Your manager is @${manager}. Assignment: ${m.brief}. Writable files: ${JSON.stringify(m.files ?? [])}. An empty list means read-only. Ask your coordinator to run any shell checks. Work only on your slice. No other conversation is visible unless forked. Use the board, not external agent tools. Ask peers by @name, cite prior posts by #seq. Never put secrets on the board. Post a final @${manager} [done] with evidence, or @${manager} [blocked] with a specific reason. End by parking with swarm_wait; it defaults to your last read sequence. If you have completed the assignment you can instead return a final text report.`,
+          instructions: `You are @${name}. Your manager is @${manager}. Assignment: ${m.brief}. Writable files: ${JSON.stringify(m.files ?? [])}. An empty list means read-only. ${shellRule}${isolatedRule} Work only on your slice. No other conversation is visible unless forked. Use the board, not external agent tools. Ask peers by @name, cite prior posts by #seq. Never put secrets on the board. Combine multi-part reports into one post, post a final @${manager} [done] with evidence (or @${manager} [blocked] with a specific reason), and batch that post_message with swarm_wait in the same turn; swarm_wait defaults to your last read sequence. If you have completed the assignment you can instead return a final text report.`,
         });
-        if (!m.file) worker.session.appendCustomEntry("hive-worker-start", worker.id);
+        if (!m.file && !m.fork) worker.session.appendCustomEntry("hive-worker-start", worker.id);
         const file = worker.session.getSessionFile();
         this.board.change((s) => {
           live(s, name).file = file;
@@ -471,15 +687,23 @@ export class Swarm {
             return value;
           },
         }));
-        const tools = hostTools(
-          host,
-          m.files?.length ? "files" : "read",
-          m.cwd,
-          (path) => ownsFile(live(this.board.snapshot(), name), path),
-          this.pi,
-        );
+        const access = canRunChecks ? (m.files?.length ? "write" : "test") : m.files?.length ? "files" : "read";
+        const owns = m.files?.length ? (path: string) => ownsFile(live(this.board.snapshot(), name), path) : undefined;
+        const tools: Action[] = hostTools(host, access, m.cwd, owns, this.pi).map((tool) => {
+          if (tool.name !== "bash" || !allowlist) return tool;
+          const note = `Allowed commands (exact string match only; no pipes, redirections, cd, or &&): ${JSON.stringify(allowlist)}.`;
+          return {
+            ...tool,
+            description: `${tool.description}\n${note}`,
+            async run(...args: Parameters<Action["run"]>) {
+              const [toolInput] = args;
+              if (typeof toolInput.command !== "string" || !allowlist.includes(toolInput.command))
+                throw new Error("Command is outside the checks allowlist for this worker.");
+              return tool.run(...args);
+            },
+          };
+        });
         const report = await worker.ask(input, [...tools, ...actions], signal);
-        finished = true;
         signal.throwIfAborted();
         parked = !report;
         this.board.change((s) => {
@@ -506,12 +730,19 @@ export class Swarm {
       })
       .finally(() => {
         this.workers.delete(name);
+        stats.currentTool = undefined;
+        stats.activity = undefined;
+        stats.turnStartedAt = undefined;
+        stats.liveKind = undefined;
+        stats.liveText = undefined;
+        stats.liveTool = undefined;
         if (parked && !signal.aborted) this.parked.set(name, stop);
-        else if (finished || signal.aborted) this.parked.delete(name);
+        else this.parked.delete(name);
         if (!this.lifetime.signal.aborted) {
           this.board.change((s) => {
             const self = member(s, name);
-            if (!s.completed && self.status !== "killed") self.status = signal.aborted ? "stopped" : "waiting";
+            if (self.status === "killed") this.telemetry.delete(name);
+            else if (!s.completed) self.status = signal.aborted ? "stopped" : "waiting";
           });
           this.schedule();
         }
@@ -533,6 +764,21 @@ export class Swarm {
       throw new Error("Only the coordinator may choose a worktree.");
     if (args.worktree !== undefined && args.workspace !== undefined && args.workspace !== "inherit")
       throw new Error("Use either worktree or workspace.");
+    if (args.allowChecks !== undefined && typeof args.allowChecks !== "boolean")
+      throw new Error("allowChecks must be a boolean.");
+    const allowChecks = args.allowChecks === true;
+    const isolated = args.workspace === "share" || args.workspace === "branch";
+    const workspaceMode: Workspace = isolated ? (args.workspace as Workspace) : "inherit";
+    if (allowChecks && !ctx.isProjectTrusted()) throw new Error("Shell checks require a trusted project.");
+    if (allowChecks && actor !== "coordinator") throw new Error("Only the coordinator may grant shell checks.");
+    if (allowChecks && !isolated) throw new Error("Shell checks require an isolated workspace (share or branch).");
+    let checks: string[] | undefined;
+    if (args.checks !== undefined) {
+      if (!allowChecks) throw new Error("checks requires allowChecks: true.");
+      if (!Array.isArray(args.checks) || !args.checks.length)
+        throw new Error("checks must be a non-empty list of commands.");
+      checks = args.checks.map((item) => string(item, "check"));
+    }
     const tasks = (args.tasks ?? []) as string[];
     const n = Number(args.n ?? (tasks.length || 1));
     if (!Number.isSafeInteger(n) || n < 1 || n > 16 || (tasks.length && tasks.length !== n))
@@ -548,7 +794,7 @@ export class Swarm {
       name: n > 1 || tasks.length ? `${name}-${i + 1}` : name,
       brief: tasks.length ? `${brief}\nAssigned slice: ${string(tasks[i], "task")}` : brief,
     }));
-    const prepare = (s: State, dirs: string[]) => {
+    const prepare = (s: State, dirs: string[], baseCommit?: string) => {
       const parent = live(s, actor);
       if (
         s.members.some(
@@ -561,6 +807,16 @@ export class Swarm {
         throw new Error("Name conflicts with an existing worker or group.");
       if (s.completed || s.members.filter((m) => m.status !== "killed").length + n > 33)
         throw new Error("Swarm completed or live worker limit reached.");
+      const coordinatorBrief = s.members.find((m) => m.name === "coordinator")?.brief ?? "";
+      if (
+        allowChecks &&
+        (s.shellForbidden ||
+          forbidsShell(s.title) ||
+          forbidsShell(coordinatorBrief) ||
+          forbidsShell(brief) ||
+          launch.some((item) => forbidsShell(item.brief)))
+      )
+        throw new Error("Shell commands are forbidden for this swarm.");
       let fork: string | undefined;
       if (args.fork) {
         const source = member(s, String(args.fork));
@@ -579,6 +835,11 @@ export class Swarm {
           dirs[index] ?? base,
           (args.channels as string[] | undefined) ?? parent.channels,
         );
+        row.workspace = workspaceMode;
+        if (isolated) row.isolated = true;
+        if (allowChecks) row.allowChecks = true;
+        if (checks?.length) row.checks = checks;
+        if (baseCommit) row.baseCommit = baseCommit;
         if (dirs.length || !args.workspace || args.workspace === "inherit") assignFiles(s, row, args.files);
         if (choice && modelKey(choice.model) === model) row.thinkingLevel = choice.thinkingLevel;
         row.fork = fork;
@@ -592,20 +853,44 @@ export class Swarm {
       return receipts;
     };
     prepare(this.board.snapshot(), []);
-    const dirs: string[] = [];
-    for (const _ of launch)
-      dirs.push(
-        await workspace(
-          ctx,
-          base,
-          join(this.pointer.node, "swarm", this.pointer.id, randomUUID()),
-          args.workspace,
-          signal,
-        ),
+    const baseCommit = isolated ? await gitOutput(base, ["rev-parse", "HEAD"], signal) : undefined;
+    const cloneRoots: string[] = [];
+    const cloneAbort = new AbortController();
+    const cloneSignal = AbortSignal.any([signal, cloneAbort.signal]);
+    const cleanup = () => {
+      for (const dir of cloneRoots) {
+        try {
+          rmSync(dir, { recursive: true, force: true });
+        } catch {
+          // Continue removing remaining clones if one removal fails.
+        }
+      }
+    };
+    let dirs: string[];
+    let receipts: ReturnType<typeof prepare>;
+    try {
+      const settled = await Promise.allSettled(
+        launch.map(async () => {
+          const root = join(this.pointer.node, "swarm", this.pointer.id, randomUUID());
+          if (isolated) cloneRoots.push(root);
+          try {
+            return await workspace(ctx, base, root, args.workspace, cloneSignal);
+          } catch (error) {
+            cloneAbort.abort();
+            throw error;
+          }
+        }),
       );
-    signal.throwIfAborted();
-    this.lifetime.signal.throwIfAborted();
-    const receipts = this.board.change((s) => prepare(s, dirs));
+      const failed = settled.find((item): item is PromiseRejectedResult => item.status === "rejected");
+      if (failed) throw failed.reason;
+      dirs = settled.map((item) => (item as PromiseFulfilledResult<string>).value);
+      signal.throwIfAborted();
+      this.lifetime.signal.throwIfAborted();
+      receipts = this.board.change((s) => prepare(s, dirs, baseCommit));
+    } catch (error) {
+      cleanup();
+      throw error;
+    }
     for (const item of launch) this.launch(item.name, item.brief);
     return {
       added: launch.map((item, i) => ({ name: item.name, cwd: dirs[i], ...receipts[i] })),
@@ -662,6 +947,7 @@ export class Swarm {
     }
     const stop: string[] = [];
     const resume: string[] = [];
+    let killedTargets: KilledTarget[] = [];
     const result = this.board.change((s) => {
       const self = live(s, actor);
       if (s.completed && !afterCompletion) throw new Error("The swarm finished.");
@@ -685,13 +971,22 @@ export class Swarm {
             id: this.pointer.id,
             title: s.title,
             head: s.posts.length,
-            members: roster(s),
+            members: roster(s).map((item) => {
+              if (!this.workers.has(item.name)) return item;
+              const liveStats = this.telemetry.get(item.name);
+              if (!liveStats) return item;
+              return {
+                ...item,
+                ...(liveStats.currentTool ? { current_tool: liveStats.currentTool } : {}),
+                turns: liveStats.turns,
+              };
+            }),
             open_board: ctx.mode === "tui" ? "/swarm board" : "",
           };
         case "kill": {
           if (input.all === true && input.name !== undefined) throw new Error("Omit name to kill all workers.");
           const targets = killWorkers(s, self, input.all === true ? undefined : string(input.name, "name"));
-          stop.push(...targets.map((m) => m.name));
+          killedTargets = targets.map(({ name, isolated, cwd, baseCommit }) => ({ name, isolated, cwd, baseCommit }));
           return targets.map((m) => ({ name: m.name, status: m.status, model: m.model }));
         }
         case "model": {
@@ -719,8 +1014,18 @@ export class Swarm {
     });
     if (tool === "swarm_wait" && actor === this.pointer.actor) this.awaitingReply = true;
     if (stop.length) this.stopLocal(stop);
+    let finalResult: unknown = result;
+    if (killedTargets.length) {
+      const warnings = await this.finalizeKilled(killedTargets);
+      if (warnings.size && Array.isArray(result)) {
+        finalResult = (result as { name: string; status: string; model: string }[]).map((row) => {
+          const warning = warnings.get(row.name);
+          return warning ? { ...row, warning } : row;
+        });
+      }
+    }
     for (const name of resume) this.launch(name, "Resume the interrupted task on the new model.");
     this.schedule();
-    return result;
+    return finalResult;
   }
 }

@@ -10,8 +10,9 @@ import type {
 import { boost } from "./boost.ts";
 import { learn } from "./learn.ts";
 import { showModels } from "./models/picker.ts";
-import { type Mask, maskedError, sessionMask } from "./runtime/masking.ts";
+import { builtin, type Mask, maskedError, sessionMask } from "./runtime/masking.ts";
 import { modelOf, recent, usageFor } from "./runtime/model.ts";
+import { forbidsShell } from "./runtime/tools.ts";
 import { bounded, choices, schema, stateRoot, string, strings, text } from "./runtime/values.ts";
 import { linkedWorktree, worktreeParameter } from "./runtime/workspace.ts";
 import { MissingBoard } from "./swarm/board.ts";
@@ -19,6 +20,9 @@ import { newSwarm, restore, resumeAddressed, Swarm } from "./swarm/runtime.ts";
 import { coordinatorPrompt, definitions, swarmRun } from "./swarm/tools.ts";
 import { showBoard } from "./swarm/view.ts";
 import { parameters, teamwork } from "./teamwork/workflow.ts";
+import { createViewerController } from "./viewer/overlay.ts";
+import { LiveRunRegistry } from "./viewer/registry.ts";
+import { createLiveRunWidget, createRunToolRenderers } from "./viewer/widget.ts";
 
 interface Request {
   id: string;
@@ -31,17 +35,26 @@ type Route = "DeepCoder" | "DeepInvestigator" | "Teamwork";
 
 const runNames = { boost: "boost_run", teamwork: "teamwork_run" } as const;
 const startNames = { boost: "boost_start", swarm: "swarm_start" } as const;
-const output = (value: unknown) => ({
+const output = (value: unknown, details: Record<string, unknown> = {}) => ({
   content: [{ type: "text" as const, text: typeof value === "string" ? bounded(value) : JSON.stringify(value) }],
-  details: {},
+  details,
 });
 const boardNames = definitions.map((d) => d.name);
 
 export default function register(pi: ExtensionAPI) {
   let request: Request | undefined;
   let swarm: Swarm | undefined;
+  let uiCtx: ExtensionContext | undefined;
+  let lastSurface: "run" | "swarm" | undefined;
+  const runs = new LiveRunRegistry();
+  const viewer = createViewerController(runs);
+  const currentMask = () => (uiCtx ? sessionMask(pi, uiCtx) : builtin);
+  const openViewer = (runId: string, workerId?: string) => {
+    if (!uiCtx?.isProjectTrusted()) return;
+    viewer.open(uiCtx, { runId, workerId }, sessionMask(pi, uiCtx), pi.getSettings?.().modelThinkingLevels);
+  };
   // A swarm_start task waits for its turn to settle (sent: false), then for its coordinator run (sent: true).
-  let swarmStart: { task: string; token: string; sent: boolean } | undefined;
+  let swarmStart: { task: string; token: string; sent: boolean; forbidShell?: boolean } | undefined;
   // The user message that already started Boost or Swarm.
   let consumed: string | undefined;
   // Only a run started by a user message may start Boost or Swarm.
@@ -80,6 +93,11 @@ export default function register(pi: ExtensionAPI) {
   };
   const shutdown = async () => {
     lifetime.abort();
+    viewer.close();
+    uiCtx?.ui?.setWidget?.("hive-workers", undefined);
+    runs.clear();
+    uiCtx = undefined;
+    lastSurface = undefined;
     teamTurn = false;
     request = undefined;
     swarmStart = undefined;
@@ -95,6 +113,7 @@ export default function register(pi: ExtensionAPI) {
   };
   const setup = async (ctx: ExtensionContext) => {
     await shutdown();
+    uiCtx = ctx;
     const starts: string[] = Object.values(startNames);
     deactivate([...Object.values(runNames), ...boardNames, ...starts]);
     lifetime = new AbortController();
@@ -130,14 +149,23 @@ export default function register(pi: ExtensionAPI) {
         query.pending = !!swarmStart || !!swarm?.hasPendingWork();
     });
     lifetime.signal.addEventListener("abort", untrack, { once: true });
+    if (!ctx.isProjectTrusted()) return;
+    const mask = sessionMask(pi, ctx);
+    runs.hydrateBranch(ctx, mask);
+    for (const entry of ctx.sessionManager.getBranch()) {
+      if (entry.type !== "custom") continue;
+      if (entry.customType === "hive-run") lastSurface = "run";
+      else if (entry.customType === "hive-swarm" && entry.data) lastSurface = "swarm";
+    }
     const pointer = restore(ctx);
-    if (!pointer || !ctx.isProjectTrusted()) return;
+    if (!pointer) return;
     let session: Swarm | undefined;
     try {
-      session = new Swarm(pi, pointer, sessionMask(pi, ctx));
+      session = new Swarm(pi, pointer, mask);
       if (session.board.snapshot().completed) return;
       activate(boardNames);
       swarm = session;
+      lastSurface = "swarm";
     } catch (error) {
       if (!(error instanceof MissingBoard)) throw error;
       pi.appendEntry("hive-swarm", null);
@@ -169,6 +197,8 @@ export default function register(pi: ExtensionAPI) {
         extra = activate(boardNames, [swarmRun]);
         const pointer = newSwarm(ctx, start.task);
         swarm = new Swarm(pi, pointer, sessionMask(pi, ctx));
+        if (start.forbidShell) swarm.forbidShell();
+        lastSurface = "swarm";
         pi.appendEntry("hive-swarm", pointer);
         return;
       } catch (error) {
@@ -291,6 +321,8 @@ export default function register(pi: ExtensionAPI) {
     throw new Error(`The user's latest message does not ask for ${label}.`);
   }
   async function run(
+    toolCallId: string,
+    runId: string,
     ctx: ExtensionToolContext,
     route: Route,
     task: string,
@@ -301,11 +333,54 @@ export default function register(pi: ExtensionAPI) {
     scope: { files?: string[]; checks?: string[]; cwd?: string; mention?: string },
   ) {
     active = true;
+    uiCtx = ctx;
     const epoch = lifetime;
     const signal = abort ? AbortSignal.any([abort, epoch.signal]) : epoch.signal;
-    const progress = (event: string) => {
-      if (!signal.aborted) onUpdate?.(output(event));
+    const mode = route === "Teamwork" ? "teamwork" : "boost";
+    const handle = runs.startRun({ id: runId, toolCallId, mode, route, task, dir, cwd: ctx.cwd, mask });
+    lastSurface = "run";
+    const hasWidget = ctx.hasUI && ctx.mode === "tui" && typeof ctx.ui?.setWidget === "function";
+    if (hasWidget) {
+      ctx.ui.setWidget("hive-workers", createLiveRunWidget(runs, handle.id, mask, openViewer), {
+        placement: "aboveEditor",
+      });
+    }
+    let progressText: string = route;
+    let lastEmitAt = 0;
+    let updateTimer: ReturnType<typeof setTimeout> | undefined;
+    let lastStructure = "";
+    const emitUpdate = (immediate = false) => {
+      if (signal.aborted || !onUpdate) return;
+      const now = Date.now();
+      const elapsed = now - lastEmitAt;
+      if (immediate || elapsed >= 250) {
+        if (updateTimer) {
+          clearTimeout(updateTimer);
+          updateTimer = undefined;
+        }
+        lastEmitAt = now;
+        onUpdate(output(progressText, { hiveRunId: handle.id }));
+        return;
+      }
+      if (!updateTimer) {
+        updateTimer = setTimeout(() => {
+          updateTimer = undefined;
+          emitUpdate(true);
+        }, 250 - elapsed);
+        updateTimer.unref();
+      }
     };
+    const unwatchRun = runs.watch(() => {
+      const nextStructure = runs.structureKey(handle.id);
+      const changed = nextStructure !== lastStructure;
+      lastStructure = nextStructure;
+      emitUpdate(changed);
+    });
+    const progress = (event: string) => {
+      progressText = event;
+      emitUpdate(false);
+    };
+    emitUpdate(true);
     const record = usageFor(pi, route === "Teamwork" ? runNames.teamwork : runNames.boost);
     try {
       const { modelThinkingLevels } = pi.getSettings();
@@ -323,6 +398,7 @@ export default function register(pi: ExtensionAPI) {
               pi,
               scope.cwd,
               pi.events,
+              handle.observer,
             )
           : await boost(
               ctx,
@@ -336,11 +412,34 @@ export default function register(pi: ExtensionAPI) {
               { ...scope, registry: pi },
               modelThinkingLevels,
               pi.events,
+              handle.observer,
             );
-      if (route !== "Teamwork" && report.startsWith("BLOCKED")) throw new Error(report);
-      return output(report);
+      const blocked = report.startsWith("BLOCKED");
+      const aborted =
+        route === "Teamwork" && (report.startsWith("PAUSED:") || report === "Interview cancelled; no work dispatched.");
+      const status = blocked ? "failed" : aborted ? "aborted" : "completed";
+      const persisted = handle.finish(status, {
+        summary: report,
+        error: blocked ? report : undefined,
+      });
+      if (persisted && epoch === lifetime) pi.appendEntry?.("hive-run", persisted);
+      if (route !== "Teamwork" && blocked) throw new Error(report);
+      return output(report, persisted ? { hiveRun: persisted } : {});
+    } catch (error) {
+      if (runs.get(handle.id)?.status === "running") {
+        const persisted = handle.finish(signal.aborted ? "aborted" : "failed", {
+          error: signal.aborted ? undefined : maskedError(mask, error),
+        });
+        if (persisted && epoch === lifetime) pi.appendEntry?.("hive-run", persisted);
+      }
+      throw error;
     } finally {
-      if (epoch === lifetime) active = false;
+      if (updateTimer) clearTimeout(updateTimer);
+      unwatchRun();
+      if (epoch === lifetime) {
+        active = false;
+        if (hasWidget && !runs.activeRun()) ctx.ui.setWidget("hive-workers", undefined);
+      }
     }
   }
   command("hive-model", "Configure worker models and thinking levels", (_args, ctx) =>
@@ -429,7 +528,14 @@ export default function register(pi: ExtensionAPI) {
       reachesTools: (input) => (mode === "boost" && Array.isArray(input.files) ? ["read", "edit", "write"] : "all"),
       exposure: "model-only",
       executionMode: "sequential",
-      async execute(_id, params, abort, onUpdate, ctx) {
+      ...createRunToolRenderers({
+        registry: runs,
+        mode,
+        getContext: () => uiCtx,
+        getMask: currentMask,
+        onOpen: openViewer,
+      }),
+      async execute(toolCallId, params, abort, onUpdate, ctx) {
         const input = params as Record<string, unknown>;
         const pending = request;
         if (!pending || pending.mode !== mode || input.id !== pending.id || pending.root !== stateRoot(ctx))
@@ -450,11 +556,22 @@ export default function register(pi: ExtensionAPI) {
           input.worktree === undefined ? undefined : await linkedWorktree(ctx, input.worktree, worktreeSignal);
         if (epoch !== lifetime || request !== pending) throw new Error("No matching explicit request.");
         request = undefined;
-        return run(ctx, route as Route, task, join(pending.root, pending.mode, pending.id), mask, abort, onUpdate, {
-          files: input.files as string[] | undefined,
-          checks: input.checks as string[] | undefined,
-          cwd,
-        });
+        return run(
+          toolCallId,
+          pending.id,
+          ctx,
+          route as Route,
+          task,
+          join(pending.root, pending.mode, pending.id),
+          mask,
+          abort,
+          onUpdate,
+          {
+            files: input.files as string[] | undefined,
+            checks: input.checks as string[] | undefined,
+            cwd,
+          },
+        );
       },
     });
   }
@@ -484,7 +601,14 @@ export default function register(pi: ExtensionAPI) {
     reachesTools: (input) => (Array.isArray(input.files) ? ["read", "edit", "write"] : "all"),
     exposure: "model-only",
     executionMode: "sequential",
-    async execute(_id, params, abort, onUpdate, ctx) {
+    ...createRunToolRenderers({
+      registry: runs,
+      mode: "boost",
+      getContext: () => uiCtx,
+      getMask: currentMask,
+      onOpen: openViewer,
+    }),
+    async execute(toolCallId, params, abort, onUpdate, ctx) {
       const input = params as Record<string, unknown>;
       const route = input.route;
       if (route !== "DeepCoder" && route !== "DeepInvestigator") throw new Error("Wrong route for this request.");
@@ -498,13 +622,25 @@ export default function register(pi: ExtensionAPI) {
       if (latestRequest(ctx, "Boost", /\bboost\b/i).id !== latest.id)
         throw new Error("The user's latest message changed.");
       consumed = latest.id;
+      const runId = randomUUID();
       // The user's own wording keeps its constraints and shell limits without becoming the requirement.
-      return run(ctx, route, mask.text(task), join(stateRoot(ctx), "boost", randomUUID()), mask, abort, onUpdate, {
-        files: input.files as string[] | undefined,
-        checks: input.checks as string[] | undefined,
-        cwd,
-        mention: mask.text(latest.body),
-      });
+      return run(
+        toolCallId,
+        runId,
+        ctx,
+        route,
+        mask.text(task),
+        join(stateRoot(ctx), "boost", runId),
+        mask,
+        abort,
+        onUpdate,
+        {
+          files: input.files as string[] | undefined,
+          checks: input.checks as string[] | undefined,
+          cwd,
+          mention: mask.text(latest.body),
+        },
+      );
     },
   });
   pi.registerTool({
@@ -526,7 +662,12 @@ export default function register(pi: ExtensionAPI) {
       consumed = latest.id;
       // Providers can freeze the tool list per run, so the board starts with the next run. The turn
       // ends normally: Claude Bridge would resume a query parked at this call with the old tools.
-      swarmStart = { task: masked, token: randomUUID(), sent: false };
+      swarmStart = {
+        task: masked,
+        token: randomUUID(),
+        sent: false,
+        forbidShell: forbidsShell(latest.body) || forbidsShell(task),
+      };
       return output("Swarm starts after this turn. End your turn now.");
     },
   });
@@ -556,9 +697,26 @@ export default function register(pi: ExtensionAPI) {
     if (report) message(report);
   }
   pi.registerShortcut("alt+w", {
-    description: "Swarm board",
+    description: "Hive workers",
     handler: async (ctx) => {
-      if (ctx.isProjectTrusted() && (swarm || restore(ctx))) await board(ctx);
+      if (!ctx.isProjectTrusted()) return;
+      uiCtx = ctx;
+      const running = runs.activeRun();
+      if (running) {
+        viewer.toggle(ctx, { runId: running.id }, sessionMask(pi, ctx), pi.getSettings?.().modelThinkingLevels);
+        return;
+      }
+      if (swarm) {
+        await board(ctx);
+        return;
+      }
+      const latest = runs.latestRun();
+      const savedSwarm = restore(ctx);
+      if (latest && (lastSurface === "run" || !savedSwarm)) {
+        viewer.toggle(ctx, { runId: latest.id }, sessionMask(pi, ctx), pi.getSettings?.().modelThinkingLevels);
+        return;
+      }
+      if (savedSwarm) await board(ctx);
     },
   });
   command("swarm", "Coordinate parallel workers or open the live board", async (args, ctx) => {
@@ -578,6 +736,7 @@ export default function register(pi: ExtensionAPI) {
     available(ctx);
     if (!ctx.isProjectTrusted()) throw new Error("Swarm requires a trusted project.");
     const mask = sessionMask(pi, ctx);
+    const shellBanned = forbidsShell(args);
     args = mask.text(args);
     const joinId = /^join\s+(\S+)$/.exec(args)?.[1];
     if (/^board\s+--/.test(args) || args === "join")
@@ -594,8 +753,10 @@ export default function register(pi: ExtensionAPI) {
       if (!swarm) {
         const pointer = resumed ?? newSwarm(ctx, args, joinId);
         swarm = new Swarm(pi, pointer, mask);
+        lastSurface = "swarm";
         if (!resumed) pi.appendEntry("hive-swarm", pointer);
       }
+      if (shellBanned || forbidsShell(args)) swarm.forbidShell();
       const task = resumed
         ? `Resume the existing swarm. Use post_message to address the requested workers, then wait for their replies. Do not create replacements.\n${args}`
         : swarm.pointer.actor === "coordinator"

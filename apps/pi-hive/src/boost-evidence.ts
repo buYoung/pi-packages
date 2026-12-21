@@ -50,8 +50,10 @@ export class BoostEvidence {
   private versions = new Map<string, string | undefined>();
   private unstable = false;
   private checks: Set<string>;
-  // Unavailable commands have no approved identity; only a successful permitted check can resolve them.
+  // Unavailable or unapproved commands have no approved identity (`undefined`).
   private failedChecks = new Set<string | undefined>();
+  // Permitted checks that passed since the last observed file mutation.
+  private passedChecks = new Set<string>();
 
   constructor(cwd: string, mask: Mask = builtin, checks: string[] = []) {
     this.cwd = cwd;
@@ -65,7 +67,12 @@ export class BoostEvidence {
       this.failed.add(typeof args.path === "string" ? resolve(this.cwd, args.path) : "");
     } else if (name === "bash") {
       const cmd = args.command;
-      this.failedChecks.add(typeof cmd === "string" && this.checks.has(cmd) ? cmd : undefined);
+      if (typeof cmd === "string" && this.checks.has(cmd)) {
+        this.failedChecks.add(cmd);
+        this.passedChecks.delete(cmd);
+      } else {
+        this.failedChecks.add(undefined);
+      }
     }
   }
 
@@ -73,23 +80,30 @@ export class BoostEvidence {
     if (verify) this.checked.clear();
     return actions.map((action) => ({
       ...action,
-      run: async (input, signal, masked) => {
+      run: async (input, signal, masked, maskedReason, onOutput) => {
         const mutation = action.name === "edit" || action.name === "write";
         const path = mutation ? resolve(this.cwd, String(input.path)) : undefined;
         if (path) this.failed.add(path);
+        if (action.name === "bash") {
+          const cmd = typeof input.command === "string" && this.checks.has(input.command) ? input.command : undefined;
+          this.failedChecks.add(cmd);
+          if (cmd !== undefined) this.passedChecks.delete(cmd);
+        }
         const key = source(action.name, input, this.cwd);
         const file = action.name === "read" ? key : undefined;
         const before = file ? revision(file) : undefined;
-        const result = await action.run(input, signal, masked);
+        const result = await action.run(input, signal, masked, maskedReason, onOutput);
         if (action.name === "bash") {
-          this.failedChecks.delete(undefined);
-          this.failedChecks.delete(String(input.command));
+          const cmd = String(input.command);
+          this.failedChecks.delete(cmd);
+          if (this.checks.has(cmd)) this.passedChecks.add(cmd);
         } else if (path) {
           const saved = revision(path);
           if (saved) {
             this.changed.set(path, saved);
             writes?.add(relative(this.cwd, path));
             this.failed.delete(path);
+            this.passedChecks.clear();
           }
         } else if (key) {
           if (file) {
@@ -108,6 +122,26 @@ export class BoostEvidence {
         return result;
       },
     }));
+  }
+
+  changedFiles(): string[] {
+    return [...this.changed.keys()].map((path) => relative(this.cwd, path)).sort();
+  }
+
+  allChecksPassed(): boolean {
+    return (
+      this.checks.size > 0 &&
+      !this.hasUnresolvedCheckFailure() &&
+      [...this.checks].every((cmd) => this.passedChecks.has(cmd))
+    );
+  }
+
+  private hasUnresolvedCheckFailure() {
+    if (!this.failedChecks.size) return false;
+    for (const cmd of this.failedChecks) {
+      if (cmd !== undefined) return true;
+    }
+    return !this.checks.size || ![...this.checks].every((cmd) => this.passedChecks.has(cmd));
   }
 
   instructions(coding: boolean) {
@@ -133,7 +167,7 @@ export class BoostEvidence {
         return "Not all investigation sources were independently checked.";
       return;
     }
-    if (this.failedChecks.size) return "A verification command failed or was denied.";
+    if (this.hasUnresolvedCheckFailure()) return "A verification command failed or was denied.";
     if (this.failed.size) return "A requested file change failed or was denied.";
     if (!this.changed.size) return "No successful file change was observed.";
     for (const [path, version] of this.changed) {
