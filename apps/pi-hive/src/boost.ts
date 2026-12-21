@@ -13,13 +13,18 @@ interface Scope {
   files?: string[];
   checks?: string[];
   registry?: ToolRegistry;
+  // A Git worktree of the session's repository. Defaults to the session directory.
+  cwd?: string;
+  // The user's message when the main model started Boost from it, quoted for its constraints.
+  mention?: string;
 }
 
 // Narrow the tools before either pass or the verifier sees them. Pi still
 // handles approvals and executes every allowed call in the parent session.
 function scopedTools(host: ExtensionToolContext, access: "read" | "write" | "test", scope: Scope) {
-  const files = scope.files && new Set(scope.files.map((path) => resolve(host.cwd, path)));
-  const tools = hostTools(host, access, host.cwd, undefined, files ? undefined : scope.registry);
+  const cwd = scope.cwd ?? host.cwd;
+  const files = scope.files && new Set(scope.files.map((path) => resolve(cwd, path)));
+  const tools = hostTools(host, access, cwd, undefined, files ? undefined : scope.registry);
   return tools
     .filter((tool) => {
       if (files) return ["read", "edit", "write"].includes(tool.name);
@@ -29,7 +34,7 @@ function scopedTools(host: ExtensionToolContext, access: "read" | "write" | "tes
       ...tool,
       async run(...args: Parameters<typeof tool.run>) {
         const [input] = args;
-        if (files && (typeof input.path !== "string" || !files.has(resolve(host.cwd, input.path))))
+        if (files && (typeof input.path !== "string" || !files.has(resolve(cwd, input.path))))
           throw new Error("File is outside the scope of this Boost request.");
         if (tool.name === "bash" && (typeof input.command !== "string" || !scope.checks?.includes(input.command)))
           throw new Error("Command is outside the scope of this Boost request.");
@@ -52,12 +57,14 @@ export async function boost(
   events?: WorkerEvents,
 ) {
   const coding = route === "DeepCoder";
-  if (scope.checks && forbidsShell(task)) scope = { ...scope, checks: undefined };
-  const evidence = new BoostEvidence(host.cwd, mask, scope.checks);
+  if (scope.checks && (forbidsShell(task) || (scope.mention !== undefined && forbidsShell(scope.mention))))
+    scope = { ...scope, checks: undefined };
+  const evidence = new BoostEvidence(scope.cwd ?? host.cwd, mask, scope.checks);
   const { resolve: choice } = preferences(host);
   const options = {
     host,
     events,
+    cwd: scope.cwd,
     directory,
     record,
     mask,
@@ -69,7 +76,10 @@ export async function boost(
     coding && !scope.files && scope.checks?.length
       ? `Permitted checks: ${JSON.stringify(scope.checks)}.`
       : "Use no shell commands.";
-  const dispatch = `The parent already invoked boost_run for ${route}. Hive validated the request ID. Only the parent handles routing and relays the final verification.`;
+  const dispatch =
+    scope.mention === undefined
+      ? `The parent already invoked boost_run for ${route}. Hive validated the request ID. Only the parent handles routing and relays the final verification.`
+      : `The parent started this ${route} Boost run because the user's latest message asked for Boost. The request is the whole task. The parent handled the rest of the user's message, which is quoted only for its constraints: ${JSON.stringify(scope.mention)}. Only the parent handles routing and relays the final verification.`;
   const permissions = `${dispatch} Respect the original constraints, including any limits on verification. ${checks}`;
   const check = new Worker({
     ...options,

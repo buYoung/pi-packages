@@ -77,6 +77,8 @@ export class Team {
   private readonly registry?: ToolRegistry;
   private readonly events?: WorkerEvents;
   private retired = new Map<string, Member>();
+  // The team's working directory: the session directory or a Git worktree of its repository.
+  readonly cwd: string;
   constructor(
     host: ExtensionToolContext,
     directory: string,
@@ -86,8 +88,10 @@ export class Team {
     mask?: Mask,
     modelLevels?: ModelLevels,
     registry?: ToolRegistry,
+    cwd = host.cwd,
     events?: WorkerEvents,
   ) {
+    this.cwd = cwd;
     this.registry = registry;
     this.events = events;
     this.modelLevels = modelLevels;
@@ -98,7 +102,7 @@ export class Team {
     this.progress = progress;
     this.signal = signal;
     this.choices = preferences(host);
-    this.root = this.create(role("sentinel@external"), host.cwd);
+    this.root = this.create(role("sentinel@external"), cwd);
   }
 
   restrictShell(request: string) {

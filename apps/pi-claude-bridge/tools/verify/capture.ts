@@ -65,7 +65,7 @@ export function observeOptions(options: Options): Facts {
 		mcpServers: Object.keys(options.mcpServers ?? {}),
 		resume: options.resume,
 		extraArgs: Object.fromEntries(["model", "strict-mcp-config", "thinking-display"].filter(key => Object.hasOwn(options.extraArgs ?? {}, key)).map(key => [key, options.extraArgs![key]])),
-		settings: Object.fromEntries(["autoMemoryEnabled", "includeCoAuthoredBy", "includeGitInstructions", "disableAllHooks", "claudeMdExcludes", "skills"].filter(key => Object.hasOwn(settings, key)).map(key => [key, settings[key]])),
+		settings: Object.fromEntries(["autoMemoryEnabled", "includeCoAuthoredBy", "includeGitInstructions", "disableAllHooks", "claudeMdExcludes", "skills", "promptCacheTtl"].filter(key => Object.hasOwn(settings, key)).map(key => [key, settings[key]])),
 		env: Object.fromEntries(OBSERVED_ENV_KEYS.filter(key => options.env?.[key] !== undefined).map(key => [key, options.env![key]])),
 		systemPrompt: observeSystemPrompt(system),
 	};

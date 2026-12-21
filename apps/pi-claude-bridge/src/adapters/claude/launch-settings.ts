@@ -19,7 +19,12 @@ export function buildProviderLaunchSettings(provider: Config["provider"] = {}): 
 		permissionMode: "dontAsk",
 		allowedTools: ["mcp__custom-tools"],
 		includePartialMessages: true,
-		settings: providerClaudeSettings(provider),
+		settings: {
+			...providerClaudeSettings(provider),
+			// Unset, Claude Code uses 5 minutes on an API key and once a subscription exceeds
+			// its usage limits. CLAUDE_CODE_PROMPT_CACHE_TTL in the child env still takes precedence.
+			promptCacheTtl: "1h",
+		},
 		strictMcpConfig: true,
 		...(provider.pathToClaudeCodeExecutable ? { pathToClaudeCodeExecutable: provider.pathToClaudeCodeExecutable } : {}),
 	};

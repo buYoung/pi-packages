@@ -10,6 +10,17 @@
 - When one Pi session ends or starts over in a process that runs several sessions, the other sessions keep their Claude Code conversations. Before, their next turn rebuilt the conversation from the start. A child session that Pi disposes without `session_shutdown` counts as ended and leaves no state behind.
 - A conversation that another extension runs under its own session ID runs in the working directory that extension announces on the `claude-bridge:session-cwd` event, such as a Hive worker's private clone. Before, it ran in the process's working directory.
 
+## 0.14.13 — 2026-12-20
+
+### Improved
+
+- Model requests now always use Claude Code's one-hour prompt cache. Before, Claude Code switched to a five-minute cache when a subscription went over its usage limits, and always used five minutes with an API key, Bedrock, Vertex, or Foundry. One-hour cache writes cost more than five-minute ones; to use five minutes, set `CLAUDE_CODE_PROMPT_CACHE_TTL=5m`. Summary requests keep Claude Code's default.
+
+### Fixed
+
+- A session forked from another session that is waiting for a tool result no longer takes over that session's Claude Code query. The fork's copied history ends with the same tool result, so the bridge sent the fork's request to the waiting query, and the original session's next turn started with only its newest message instead of its full history.
+- A request without a Pi session ID no longer picks up the waiting Claude Code query of a named session. It starts its own query instead.
+
 ## 0.14.12 — 2026-12-12
 
 ### Fixed
