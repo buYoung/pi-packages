@@ -14,12 +14,149 @@ export function incomplete(value: string) {
   );
 }
 
+const readOnlyBinaries = new Set([
+  "cd",
+  "pwd",
+  "ls",
+  "find",
+  "grep",
+  "egrep",
+  "fgrep",
+  "rg",
+  "cat",
+  "head",
+  "tail",
+  "wc",
+  "stat",
+  "file",
+  "which",
+  "type",
+  "awk",
+]);
+const readOnlyGitSubcommands = new Set(["status", "diff", "log", "show", "ls-files", "rev-parse", "branch"]);
+
+function splitShellSegments(command: string): string[] | undefined {
+  const segments: string[] = [];
+  let current = "";
+  let quote: "'" | '"' | undefined;
+  let escaped = false;
+  for (let i = 0; i < command.length; i++) {
+    const ch = command[i];
+    if (escaped) {
+      current += ch;
+      escaped = false;
+      continue;
+    }
+    if (ch === "\\" && quote !== "'") {
+      current += ch;
+      escaped = true;
+      continue;
+    }
+    if (quote) {
+      if (ch === quote) quote = undefined;
+      current += ch;
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+      current += ch;
+      continue;
+    }
+    if (ch === "\n" || ch === "\r" || ch === "`") return undefined;
+    if ((ch === "$" || ch === "<" || ch === ">") && command[i + 1] === "(") return undefined;
+    if (ch === ">") {
+      // Allow harmless stderr silencing (`2>/dev/null` or `2>&1`) only.
+      const prev = i > 0 ? command[i - 1] : "";
+      const rest = command.slice(i);
+      if (prev === "2" && (/^>\s*\/dev\/null(?=\s|[;|&]|$)/.test(rest) || /^>&1(?=\s|[;|&]|$)/.test(rest))) {
+        current += ch;
+        continue;
+      }
+      return undefined;
+    }
+    if (ch === ";") {
+      segments.push(current.trim());
+      current = "";
+      continue;
+    }
+    if ((ch === "&" && command[i + 1] === "&") || (ch === "|" && command[i + 1] === "|")) {
+      segments.push(current.trim());
+      current = "";
+      i++;
+      continue;
+    }
+    if (ch === "|") {
+      segments.push(current.trim());
+      current = "";
+      continue;
+    }
+    if (ch === "&") {
+      const prev = i > 0 ? command[i - 1] : "";
+      const next = command[i + 1] ?? "";
+      if (prev === ">" && next === "1") {
+        current += ch;
+        continue;
+      }
+      return undefined;
+    }
+    current += ch;
+  }
+  if (quote || escaped) return undefined;
+  segments.push(current.trim());
+  return segments.filter(Boolean);
+}
+
+// Pure read-only shell inspection (e.g. `grep`/`sed -n`/`cat`/`ls` when host has no grep/find tools).
+// Never qualifies as a verification checkCommand and never permanently wedges failedCommands on 0-match exit 1.
+export function isReadOnlyShell(command: string) {
+  const segments = splitShellSegments(command.trim());
+  if (!segments?.length) return false;
+  let hasInspector = false;
+  for (const segment of segments) {
+    const tokens = segment.match(/(?:'[^']*'|"[^"]*"|\S)+/g);
+    if (!tokens?.length) return false;
+    const rawCmd = tokens[0].replace(/^['"]|['"]$/g, "");
+    const cmd = rawCmd.includes("/") ? rawCmd.slice(rawCmd.lastIndexOf("/") + 1) : rawCmd;
+    if (cmd === "sed") {
+      if (tokens.slice(1).some((tok) => /^-[a-zA-Z]*i|^--in-place\b/.test(tok))) return false;
+      hasInspector = true;
+      continue;
+    }
+    if (cmd === "find") {
+      if (tokens.slice(1).some((tok) => /^-(?:delete|exec|execdir|ok|okdir)$/.test(tok))) return false;
+      hasInspector = true;
+      continue;
+    }
+    if (cmd === "git") {
+      let sub: string | undefined;
+      for (let i = 1; i < tokens.length; i++) {
+        const tok = tokens[i];
+        if (tok === "-C" || tok === "-c") {
+          i++;
+          continue;
+        }
+        if (tok.startsWith("-")) continue;
+        sub = tok;
+        break;
+      }
+      if (!sub || !readOnlyGitSubcommands.has(sub)) return false;
+      hasInspector = true;
+      continue;
+    }
+    if (!readOnlyBinaries.has(cmd)) return false;
+    if (cmd !== "cd") hasInspector = true;
+  }
+  return hasInspector;
+}
+
 // A successful shell exit alone is not evidence of a check.
 export function checkCommand(command: string) {
+  const trimmed = command.trim();
   return (
-    !!command.trim() &&
-    !/^(?:[.:#]|(?:\S*\/)?(?:true|false|echo|printf|noop|pwd|sleep|exit|return))(?=[;&|\s]|$)/i.test(command.trim()) &&
-    !/\|\|\s*(?:true|:|exit\s+0)\s*$/.test(command)
+    !!trimmed &&
+    !isReadOnlyShell(trimmed) &&
+    !/^(?:[.:#]|(?:\S*\/)?(?:true|false|echo|printf|noop|pwd|sleep|exit|return))(?=[;&|\s]|$)/i.test(trimmed) &&
+    !/\|\|\s*(?:true|:|exit\s+0)\s*$/.test(trimmed)
   );
 }
 
@@ -43,6 +180,7 @@ export class Evidence {
   private readonly unchecked = new Set<string>();
   private hasAdHocBashFailure = false;
   private hasMaskedBashFailure = false;
+  private hasTrailingCommandFailure = false;
   private searched = false;
   private invalid = false;
 
@@ -50,6 +188,19 @@ export class Evidence {
     return (
       this.failedWrites.size > 0 ||
       this.failedCommands.size > 0 ||
+      this.hasAdHocBashFailure ||
+      this.hasMaskedBashFailure ||
+      this.failedControl.size > 0
+    );
+  }
+
+  // Gate 2 auditors run after Gate 1 has already passed canonical checks on an unchanged tree.
+  // Exploratory bash probes are cleared once a subsequent substantive checkCommand succeeds,
+  // while failed writes, control errors, masked/ad-hoc bash, or trailing failed checks still block.
+  get hasBlockingAuditFailure() {
+    return (
+      this.failedWrites.size > 0 ||
+      this.hasTrailingCommandFailure ||
       this.hasAdHocBashFailure ||
       this.hasMaskedBashFailure ||
       this.failedControl.size > 0
@@ -70,10 +221,13 @@ export class Evidence {
       const command = typeof args.command === "string" ? args.command.trim() : "";
       if (command && hasMarker(command)) {
         this.hasMaskedBashFailure = true;
+      } else if (command && isReadOnlyShell(command)) {
+        this.probeFailures.push("bash");
       } else if (command && !checkCommand(command)) {
         this.hasAdHocBashFailure = true;
       } else {
         this.failedCommands.add(command || undefined);
+        this.hasTrailingCommandFailure = true;
       }
     } else if (readOnlyProbes.has(name) || isMcp(name)) {
       this.probeFailures.push(name);
@@ -121,7 +275,9 @@ export class Evidence {
         const pendingBash =
           action.name === "bash" ? (typeof input.command === "string" ? input.command.trim() : "") : undefined;
         const maskedBash = action.name === "bash" && (Boolean(masked) || (!!pendingBash && hasMarker(pendingBash)));
-        const adHocBash = action.name === "bash" && !maskedBash && !!pendingBash && !checkCommand(pendingBash);
+        const readOnlyBash = action.name === "bash" && !maskedBash && !!pendingBash && isReadOnlyShell(pendingBash);
+        const adHocBash =
+          action.name === "bash" && !maskedBash && !readOnlyBash && !!pendingBash && !checkCommand(pendingBash);
         let path: string | undefined;
         let result: unknown;
         let before: string | undefined;
@@ -136,8 +292,12 @@ export class Evidence {
               this.failedWrites.add(path ?? "");
             } else if (action.name === "bash") {
               if (maskedBash) this.hasMaskedBashFailure = true;
+              else if (readOnlyBash) this.probeFailures.push("bash");
               else if (adHocBash) this.hasAdHocBashFailure = true;
-              else this.failedCommands.add(pendingBash || undefined);
+              else {
+                this.failedCommands.add(pendingBash || undefined);
+                this.hasTrailingCommandFailure = true;
+              }
             } else if (readOnlyProbes.has(action.name) || isMcp(action.name)) {
               this.probeFailures.push(action.name);
             } else {
@@ -154,6 +314,7 @@ export class Evidence {
             this.failedCommands.delete(undefined);
             this.hasAdHocBashFailure = false;
             this.hasMaskedBashFailure = false;
+            this.hasTrailingCommandFailure = false;
           }
           if (typeof result === "string" && /declaration uses ['`]?sorry\b|unsolved goals/i.test(result))
             this.unchecked.add(command);
