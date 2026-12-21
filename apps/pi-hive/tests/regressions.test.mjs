@@ -5255,3 +5255,53 @@ test("Teamwork Evidence re-reading a file updated by a parallel sibling resets r
   await tornRead.run({ path: "shared.ts" }, new AbortController().signal);
   assert.equal(tornEvidence.current(), false);
 });
+
+test("Teamwork Evidence treats read-only shell grep/cat probes as non-blocking without weakening checkCommand or Gate 1", async (t) => {
+  const { checkCommand, isReadOnlyShell } = await import("../src/teamwork/evidence.ts");
+  assert.equal(
+    isReadOnlyShell('cd apps/pi-claude-bridge && sed -n 1,5p package.json; grep -n "missing" package.json'),
+    true,
+  );
+  assert.equal(checkCommand('grep -n "missing" package.json'), false);
+  assert.equal(checkCommand("ls -la"), false);
+  assert.equal(isReadOnlyShell("sed -i '' 's/a/b/' file.ts"), false);
+  assert.equal(isReadOnlyShell("find . -exec rm {} +"), false);
+  assert.equal(isReadOnlyShell("cat a.ts > b.ts"), false);
+  assert.equal(isReadOnlyShell("git checkout -- ."), false);
+
+  const cwd = project(t);
+  const signal = new AbortController().signal;
+  const makeBash = (failSet) => ({
+    name: "bash",
+    description: "Run shell",
+    parameters: {},
+    async run({ command }) {
+      if (failSet.has(command)) throw new Error("Command exited with code 1");
+      return "ok";
+    },
+  });
+
+  // Gate 1: passing canonical checks followed by a 0-match read-only grep does not poison hasBlockingFailure.
+  const gate1 = new Evidence();
+  const grepCmd = 'cd apps/pi-claude-bridge && sed -n 1,10p package.json; grep -n "nope" package.json';
+  const b1 = gate1.observe(makeBash(new Set([grepCmd])), cwd, builtin);
+  await b1.run({ command: "pnpm test:unit" }, signal);
+  await assert.rejects(b1.run({ command: grepCmd }, signal), /exit/);
+  assert.equal(gate1.hasBlockingFailure, false);
+  assert.equal(gate1.hasFailedCommand, false);
+
+  // Gate 2: failed compound exploratory bash probe stays blocked on `ls`/`echo ok`, clears after passing checkCommand,
+  // while strict Gate 1 `hasBlockingFailure` remains true until exact command re-passes.
+  const gate2 = new Evidence();
+  const probeCmd = 'cd apps/pi-claude-bridge && npx biome format src/index.ts | tail -4; grep -rn "nope" package.json';
+  const b2 = gate2.observe(makeBash(new Set([probeCmd])), cwd, builtin);
+  await assert.rejects(b2.run({ command: probeCmd }, signal), /exit/);
+  assert.equal(gate2.hasBlockingAuditFailure, true);
+  assert.equal(gate2.hasBlockingFailure, true);
+  await b2.run({ command: "ls" }, signal);
+  await b2.run({ command: "echo ok" }, signal);
+  assert.equal(gate2.hasBlockingAuditFailure, true);
+  await b2.run({ command: "pnpm test:unit" }, signal);
+  assert.equal(gate2.hasBlockingAuditFailure, false);
+  assert.equal(gate2.hasBlockingFailure, true);
+});
