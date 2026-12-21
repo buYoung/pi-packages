@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.8.6] - 2026-12-21
+
 ### 해결된 것
 
 - `opencode-go` 같은 OpenCode 모델에서 자동 리뷰가 `Auto-review failed (provider)`로 실패하지 않습니다. 이제 리뷰 요청에 대화의 세션 ID를 함께 보냅니다. OpenCode는 이 ID로 요청을 보낼 곳을 정합니다.

@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.8.6] - 2026-12-21
+
 ### Fixed
 
 - Automatic reviews on OpenCode models, such as `opencode-go`, no longer fail with `Auto-review failed (provider)`. The review request now carries the conversation's session ID, which OpenCode requires for routing.
