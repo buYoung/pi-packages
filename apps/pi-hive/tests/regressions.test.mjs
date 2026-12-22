@@ -5911,6 +5911,10 @@ test("Preferences route teamwork.checks with Project > Global fallback and Teamw
     const runDir = project(t);
     writeFileSync(join(cwd, "auth.ts"), "export const auth = true;\n");
     writeFileSync(join(cwd, "cache.ts"), "export const cache = true;\n");
+    mkdirSync(join(cwd, ".store", "pkg"), { recursive: true });
+    writeFileSync(join(cwd, ".store", "pkg", "dep.js"), "export const dep = 1;\n");
+    mkdirSync(join(cwd, "node_modules"), { recursive: true });
+    symlinkSync(join(cwd, ".store", "pkg"), join(cwd, "node_modules", "pkg"));
     const { host, model } = fixture(cwd);
     const readTool = createReadTool(cwd);
     host.tools = [
@@ -5971,6 +5975,10 @@ test("Preferences route teamwork.checks with Project > Global fallback and Teamw
               await wave1Barrier.promise;
               activeWave1--;
               return toolUse("read", { path: target });
+            }
+            if (turn === 2 && target === "cache.ts") {
+              // Reading a pnpm-style symlinked dependency under node_modules must not crash research revision().
+              return toolUse("read", { path: "node_modules/pkg/dep.js" });
             }
             return fauxAssistantMessage(`Evidence from ${target}`);
           }

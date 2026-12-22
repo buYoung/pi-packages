@@ -222,7 +222,15 @@ async function runResearch(
       for (const path of actor.evidence.reads.keys()) allInspectedFiles.add(path);
     }
     const inspectedFiles = [...allInspectedFiles];
-    const start = await revision(cwd, signal, inspectedFiles);
+    const trackedInspected = inspectedFiles.filter((file) => {
+      try {
+        fileIn(cwd, file);
+        return true;
+      } catch {
+        return false;
+      }
+    });
+    const start = await revision(cwd, signal, trackedInspected);
     const findingsPayload = JSON.stringify(
       slices.map((s, i) => ({ wave: s.wave, task: s.task, report: bounded(reports[i], 6000) })),
     );
@@ -247,7 +255,7 @@ async function runResearch(
     const inspected = reviewers.every(
       (actor) => actor.evidence.examined(inspectedFiles) && !actor.evidence.hasBlockingAuditFailure,
     );
-    const unchanged = start === (await revision(cwd, signal, inspectedFiles));
+    const unchanged = start === (await revision(cwd, signal, trackedInspected));
     const result = { iteration, mode: "research", revision: start, unchanged, inspected, passed: false, verdicts };
     const save = () => atomicWrite(gateFile, JSON.stringify(result, null, 2));
     save();
@@ -260,7 +268,7 @@ async function runResearch(
       );
       if (incomplete(summary) || summarizer.evidence.hasBlockingFailure)
         return "BLOCKED: the final report did not confirm delivery.";
-      result.unchanged = start === (await revision(cwd, signal, inspectedFiles));
+      result.unchanged = start === (await revision(cwd, signal, trackedInspected));
       result.passed = result.unchanged;
       save();
       if (result.passed) {
