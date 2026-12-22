@@ -11,6 +11,7 @@ body:
       label: Package
       description: Which package is affected?
       options:
+        - "@buyong/pi-audio-input"
         - "@buyong/pi-background-exec"
         - "@buyong/pi-claude-bridge"
         - "@buyong/pi-codex"
