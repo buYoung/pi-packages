@@ -2,6 +2,35 @@
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-22
+
+### New
+
+- Boost can run 2–8 parallel sub-workers per wave through `dispatch_workers` on multi-file or multi-area tasks. Coding sub-workers own disjoint files and run only the permitted `checks` commands. Investigation sub-workers are read-only.
+- On multi-file coding runs, Boost's `ImprovementWorker` first dispatches parallel read-only adversarial critics, then fixes the defects they find.
+- Teamwork coding tasks run implementation as multi-wave parallel work on disjoint files. Verification has two gates: Gate 1 runs the canonical build and tests, and Gate 2 does an independent code review with edge-case probing.
+- Teamwork has a non-coding research mode (`"mode": "research"`) for investigation, architecture review and audit tasks. It skips file edits and Gate 1 checks, runs parallel read-only researchers, then does independent Gate 2 verification and synthesis.
+- `/hive-model` has a Checks slot for Teamwork Gate 1 test writing and checks. It uses the Review setting when unset.
+- In Pi's fullscreen TUI, a live worker widget above the editor and the Boost/Teamwork tool card show worker status while a run is active. Click a worker row or the run header, or press Alt+W, to open a live worker viewer without interrupting the run.
+- Completed Boost and Teamwork runs can be reopened from the transcript, including after `/resume`. In the viewer, `<` and `>` switch between runs in the session, `[` and `]` switch workers while zoomed, Ctrl+O expands or collapses all steps, and f toggles live following.
+- While a Swarm is active in the fullscreen TUI, a clickable live Swarm widget appears above the editor. Click its header to open the board, or click a worker row to open that worker's live history.
+- The Swarm board supports mouse clicks and wheel scrolling in fullscreen mode. Press v for an Overview mode that shows progress, totals, member states, isolated workspaces and recent milestone posts.
+- On isolated `share` and `branch` copies, a Swarm coordinator can allow shell checks with `allowChecks: true`, optionally limited to an exact `checks` list. This is not allowed when the request forbids shell use.
+- `swarm_run` with `action: "diff"` shows an isolated copy's git status, commits and diff without changing anything. Use it before landing changes, killing the worker or posting `[done]`.
+- A Swarm stall watchdog wakes workers that missed a mention or were orphaned, and alerts `@coordinator` when an open board sits idle.
+- When the host has no `grep`, `find` or `ls` tool, workers get built-in read-only versions limited to their working directory.
+
+### Improved
+
+- Boost sub-workers' shell checks and Teamwork read-only shell inspection are less likely to block a run. Failed read-only shell probes in Teamwork no longer count as blocking failures. Gate 2 auditors are told to use file tools for inspection and repeatable bash checks.
+- Boost verification now rejects a read whose output is cut off at 24 KB. The error tells the verifier to retry with `offset` and a smaller `limit`, and the verifier instructions now say to use `limit` of 300 or less for large files.
+
+### Fixed
+
+- Teamwork research mode no longer fails on symlinked paths such as a symlinked `node_modules` when it hashes inspected files.
+- Exploratory shell commands that failed but were later recovered no longer block Gate 2 auditors once checks pass.
+- Boost no longer treats a file as unread after a parallel sibling worker updates it. Re-reading the file now counts as fresh evidence.
+
 ## [0.4.1] - 2026-12-21
 
 ### Fixed
