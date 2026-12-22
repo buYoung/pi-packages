@@ -15,6 +15,7 @@ Extensions and libraries for the [Pi coding agent](https://pi.dev). Each package
 | [`@buyong/pi-ollama-cloud`](apps/pi-ollama-cloud) | Ollama Cloud provider, web tools, and usage reports |
 | [`@buyong/pi-refuseless`](apps/pi-refuseless) | Refuseless model provider with API-key login |
 | [`@buyong/pi-hive`](apps/pi-hive) | Boost and Teamwork delegation, a local Swarm board, and reviewable Learn proposals |
+| [`@buyong/pi-audio-input`](apps/pi-audio-input) | Audio input for GPT-6.3 Astra and Gemini (Pi 1.10.0+) |
 | [`@buyong/pi-background-exec`](apps/pi-background-exec) | Background shell jobs that wake the agent on completion, with Herdr status support |
 | [`@buyong/pi-mcp-adapter`](apps/pi-mcp-adapter) | MCP adapter with configurable output limits and tool `_meta` support (Pi 1.4.0+) |
 | [`@buyong/pi-codex`](apps/pi-codex) | Six Codex extensions and the `imagegen` skill (Pi 1.10.0+) |
@@ -62,4 +63,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for workspace conventions and PR guidelin
 The repository root is licensed under the [MIT License](LICENSE). Individual packages carry their own `LICENSE` (and `NOTICE`, where applicable):
 
 - **MIT:** `pi-claude-bridge`, `pi-devin`, `pi-hive`, `pi-mcp-adapter`, `pi-ollama-cloud`, `pi-refuseless`, `typescript-config`
-- **Apache-2.0:** `pi-background-exec`, `pi-codex`, `pi-codex-auto-review`, `pi-codex-computer-use`, `pi-codex-fast-mode`, `pi-codex-image-gen`, `pi-codex-memory`, `pi-codex-persistent`, `pi-redact`, `redact`
+- **Apache-2.0:** `pi-audio-input`, `pi-background-exec`, `pi-codex`, `pi-codex-auto-review`, `pi-codex-computer-use`, `pi-codex-fast-mode`, `pi-codex-image-gen`, `pi-codex-memory`, `pi-codex-persistent`, `pi-redact`, `redact`

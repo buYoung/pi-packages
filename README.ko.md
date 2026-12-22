@@ -15,6 +15,7 @@
 | [`@buyong/pi-ollama-cloud`](apps/pi-ollama-cloud) | Ollama Cloud 공급자, 웹 도구, 사용량 조회 |
 | [`@buyong/pi-refuseless`](apps/pi-refuseless) | API 키 로그인을 지원하는 Refuseless 모델 공급자 |
 | [`@buyong/pi-hive`](apps/pi-hive) | Boost·Teamwork 작업 위임, Swarm 로컬 게시판, Learn 규칙·스킬 변경 검토 |
+| [`@buyong/pi-audio-input`](apps/pi-audio-input) | GPT-6.3 Astra와 Gemini 모델의 오디오 입력 (Pi 1.10.0+) |
 | [`@buyong/pi-background-exec`](apps/pi-background-exec) | 완료 시 에이전트를 깨우는 백그라운드 셸 작업과 Herdr 상태 연동 |
 | [`@buyong/pi-mcp-adapter`](apps/pi-mcp-adapter) | 출력 한도 설정과 도구 `_meta`를 지원하는 MCP 어댑터 (Pi 1.4.0+) |
 | [`@buyong/pi-codex`](apps/pi-codex/README.ko.md) | Codex 확장 6개와 `imagegen` 스킬을 묶은 패키지 (Pi 1.10.0+) |
@@ -62,4 +63,4 @@ pi -e ./apps/pi-ollama-cloud   # Pi에서 확장을 한 세션 동안 직접 로
 저장소 루트는 [MIT License](LICENSE)를 따릅니다. 각 패키지는 자체 `LICENSE`(해당 시 `NOTICE` 포함)를 가집니다.
 
 - **MIT:** `pi-claude-bridge`, `pi-devin`, `pi-hive`, `pi-mcp-adapter`, `pi-ollama-cloud`, `pi-refuseless`, `typescript-config`
-- **Apache-2.0:** `pi-background-exec`, `pi-codex`, `pi-codex-auto-review`, `pi-codex-computer-use`, `pi-codex-fast-mode`, `pi-codex-image-gen`, `pi-codex-memory`, `pi-codex-persistent`, `pi-redact`, `redact`
+- **Apache-2.0:** `pi-audio-input`, `pi-background-exec`, `pi-codex`, `pi-codex-auto-review`, `pi-codex-computer-use`, `pi-codex-fast-mode`, `pi-codex-image-gen`, `pi-codex-memory`, `pi-codex-persistent`, `pi-redact`, `redact`

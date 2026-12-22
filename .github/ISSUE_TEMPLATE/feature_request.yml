@@ -11,6 +11,7 @@ body:
       label: Package
       description: Which package does this apply to?
       options:
+        - "@buyong/pi-audio-input"
         - "@buyong/pi-background-exec"
         - "@buyong/pi-claude-bridge"
         - "@buyong/pi-codex"
