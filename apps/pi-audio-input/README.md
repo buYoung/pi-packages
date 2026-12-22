@@ -14,10 +14,10 @@ pi install npm:@buyong/pi-audio-input
 
 ## Models
 
-| Provider | Models |
+| Models | Providers |
 | --- | --- |
-| `openai-codex` | `gpt-6.3-astra` |
-| `google-ai-ultra` | `gemini-4-neon`, `gemini-4-hydrogen`, `gemini-4-carbon`, `gemini-3.5-flash-lite`, `gemini-helium` (Pi 1.11.0+) |
+| `gpt-6.3-astra` | `openai-codex`, `openai`, `github-copilot`, `opencode`, `cloudflare-ai-gateway` |
+| `gemini-4-neon`, `gemini-4-hydrogen`, `gemini-4-carbon`, `gemini-3.5-flash-lite`, `gemini-helium` (Pi 1.11.0+) | `google-ai-ultra` |
 
 Nothing changes for other models.
 

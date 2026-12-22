@@ -18,7 +18,12 @@
   "github": { "release": false },
   "gitlab": { "release": false },
   "hooks": {
-    "before:init": ["node ../../scripts/release/changelog.mjs check", "pnpm run lint", "pnpm run typecheck"],
+    "before:init": [
+      "node ../../scripts/release/changelog.mjs check",
+      "pnpm run lint",
+      "pnpm run typecheck",
+      "pnpm run test:unit"
+    ],
     "after:bump": "node ../../scripts/release/changelog.mjs stamp ${version}"
   }
 }

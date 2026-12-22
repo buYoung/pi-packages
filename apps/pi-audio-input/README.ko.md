@@ -14,10 +14,10 @@ pi install npm:@buyong/pi-audio-input
 
 ## 지원 모델
 
-| 제공자 | 모델 |
+| 모델 | 제공자 |
 | --- | --- |
-| `openai-codex` | `gpt-6.3-astra` |
-| `google-ai-ultra` | `gemini-4-neon`, `gemini-4-hydrogen`, `gemini-4-carbon`, `gemini-3.5-flash-lite`, `gemini-helium`(Pi 1.11.0 이상) |
+| `gpt-6.3-astra` | `openai-codex`, `openai`, `github-copilot`, `opencode`, `cloudflare-ai-gateway` |
+| `gemini-4-neon`, `gemini-4-hydrogen`, `gemini-4-carbon`, `gemini-3.5-flash-lite`, `gemini-helium`(Pi 1.11.0 이상) | `google-ai-ultra` |
 
 다른 모델의 동작은 그대로입니다.
 
