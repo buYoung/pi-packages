@@ -1,6 +1,6 @@
 {
   "name": "@buyong/pi-audio-input",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Audio input for GPT-6.3 Astra and Gemini in Pi.",
   "license": "Apache-2.0",
   "engines": {
