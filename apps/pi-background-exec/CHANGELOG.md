@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Improved
+
+- The guidance that is always in the system prompt is now one rule: when to use `background_exec` instead of `bash`, and not to sleep or poll while waiting. The advice on handling results stays in the skill and the completion message. The guidance also no longer mentions `bg_wait`, which pi-subagents removed.
+- The model can cancel a job it started by mistake or no longer needs. Before, the guidance allowed `background_job` only when you asked for it.
+
+### Fixed
+
+- The package no longer tells the model how to delegate to agents. Before, its guidance allowed Herdr role sessions only when project instructions required them and banned running agent CLIs through `bash`, so a model could refuse Herdr work you had asked for directly.
+
 ## [0.1.4] - 2026-11-28
 
 ### Improved
