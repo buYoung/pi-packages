@@ -87,16 +87,21 @@ export function getBridgeModels() {
 // Claude Code 2.1.322 by a prompt over 200K tokens. Under Claude Code 2.1.319
 // its bare id stopped locally with "Prompt is too long" before 200K tokens
 // even though a one-turn probe's modelUsage reported 1M, so a short probe
-// alone does not prove a 1M window.
+// alone does not prove a 1M window. opus-5-6 served prompts up to 371K tokens
+// on Max with Claude Code 2.1.354. sonnet-5-6 is not measured here; it relies on
+// Claude Code's docs, which list 1M as its default window on every plan and say
+// `[1m]` has no effect on Sonnet 5 and later.
 const MEASURED_ONE_M = new Set([
 	"claude-fable-5",
 	"claude-fable-5-1",
 	"claude-fable-5-2",
+	"claude-opus-5-6",
 	"claude-opus-5-5",
 	"claude-opus-5",
 	"claude-opus-4-8",
 	"claude-opus-4-7",
   "claude-sonnet-5",
+	"claude-sonnet-5-6",
 	"claude-sonnet-5-5",
 	"claude-haiku-5-5",
 ]);

@@ -1,5 +1,11 @@
 # Changelog
 
+## UNRELEASED
+
+### Fixed
+
+- Claude Opus 5.6 and Sonnet 5.6 now get their 1M context window. Before, they were registered at 200K, so Pi compacted the conversation too early.
+
 ## 0.14.15 — 2026-12-22
 
 ### Improved
