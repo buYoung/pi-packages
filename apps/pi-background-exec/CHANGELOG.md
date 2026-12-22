@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.1.5] - 2026-12-22
+
 ### Improved
 
 - The guidance that is always in the system prompt is now one rule: when to use `background_exec` instead of `bash`, and not to sleep or poll while waiting. The advice on handling results stays in the skill and the completion message. The guidance also no longer mentions `bg_wait`, which pi-subagents removed.
