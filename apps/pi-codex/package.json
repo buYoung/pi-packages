@@ -1,6 +1,6 @@
 {
     "name": "@buyong/pi-codex",
-    "version": "0.8.0",
+    "version": "0.8.1",
     "description": "Codex bundle for Pi: installs automatic approval review, Computer Use, Fast mode, image generation, memory, and persistent reasoning together.",
     "license": "Apache-2.0",
     "keywords": [
