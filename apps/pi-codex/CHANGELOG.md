@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Improved
+
+- Computer Use uses `@earendil-works/pi-mcp` 1.11.0.
+
 ## [0.8.0] - 2026-12-21
 
 ### New

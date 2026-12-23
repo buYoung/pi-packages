@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Improved
+
+- Update `@earendil-works/pi-mcp` to 1.11.0.
+
 ## [0.3.10] - 2026-12-12
 
 ### Improved
