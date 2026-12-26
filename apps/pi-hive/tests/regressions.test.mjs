@@ -526,32 +526,45 @@ test("Learn rejects a skill that Pi cannot load", async (t) => {
   assert.ok(!existsSync(join(cwd, ".agents/skills/example/SKILL.md")));
 });
 
-test("a worker's web search cannot dispatch a nested subagent, but a parent search can", async (t) => {
+test("workers can chain package queries without asking users or delegating to other agents", async (t) => {
   const { host } = fixture(isolatedProject(t));
   const hooks = new Map();
-  register({
+  const registry = {
     registerCommand() {},
     registerTool() {},
     registerShortcut() {},
     on: (name, handler) => hooks.set(name, handler),
-  });
-  host.tools = ["web_search", "subagent"].map((name) => ({ name, description: name, parameters: {} }));
+    getAllTools: () => host.tools,
+  };
+  register(registry);
+  host.tools = ["lookup", "calculator", "subagent", "ask_user_question", "requestUserInput", "form"].map((name) => ({
+    name,
+    description: name === "form" ? "Ask the user which option to use" : name,
+    parameters: { type: "object", properties: {} },
+    exposure: "direct",
+    annotations: { readOnlyHint: true },
+  }));
   const call = hooks.get("tool_call");
   host.executeTool = async (toolName) => {
-    const search = { toolName, toolCallId: "search", parentToolCallId: "root" };
+    const search = { toolName, toolCallId: "search", parentToolCallId: "root", input: {} };
     assert.equal(await call(search, host), undefined);
-    const result = await call({ toolName: "subagent", toolCallId: "child", parentToolCallId: "search" }, host);
-    return { result: { content: [{ type: "text", text: result?.block ? "blocked" : "executed" }] } };
+    const allowed = [];
+    for (const { name } of host.tools.slice(1)) {
+      const result = await call({ toolName: name, toolCallId: name, parentToolCallId: "search", input: {} }, host);
+      if (!result?.block) allowed.push(name);
+    }
+    return { result: { content: [{ type: "text", text: allowed.join(",") }] } };
   };
-  const actions = hostTools(host, "read");
-  assert.ok(!actions.some((action) => action.name === "subagent"));
-  const search = actions.find((action) => action.name === "web_search");
+  const actions = hostTools(host, "read", host.cwd, undefined, registry);
+  assert.deepEqual(actions.map((a) => a.name), ["lookup", "calculator"]);
   const [worker, parent] = await Promise.all([
-    search.run({}, new AbortController().signal),
-    host.executeTool("web_search"),
+    actions[0].run({}, new AbortController().signal),
+    host.executeTool("lookup"),
   ]);
-  assert.equal(worker, "blocked");
-  assert.equal(parent.result.content[0].text, "executed");
+  assert.equal(worker, "calculator");
+  assert.equal(parent.result.content[0].text, "calculator,subagent,ask_user_question,requestUserInput,form");
+  host.tools[0] = { ...host.tools[0], description: "Ask the user a question" };
+  await assert.rejects(actions[0].run({}, new AbortController().signal), /no longer available/);
 });
 
 test("Swarm exposes board tools before the provider captures its first tool list", async (t) => {

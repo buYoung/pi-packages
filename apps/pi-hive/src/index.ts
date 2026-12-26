@@ -11,11 +11,12 @@ import { boost } from "./boost.ts";
 import { learn } from "./learn.ts";
 import { showModels } from "./models/picker.ts";
 import { rememberWorkerContext } from "./runtime/context.ts";
-import { blocksDelegation } from "./runtime/delegation.ts";
-import { imageRequest } from "./runtime/images.ts";
+import { restrictCoordinator } from "./runtime/coordinator.ts";
+import { asksUser, blocksDelegation, delegates, launchesAgent } from "./runtime/delegation.ts";
+import { imageTask } from "./runtime/images.ts";
 import { builtin, type Mask, maskedError, sessionMask } from "./runtime/masking.ts";
 import { modelOf, recent, usageFor } from "./runtime/model.ts";
-import { forbidsShell, workerRegistry } from "./runtime/tools.ts";
+import { forbidsShell } from "./runtime/tools.ts";
 import { bounded, choices, schema, stateRoot, string, strings, text } from "./runtime/values.ts";
 import { linkedWorktree, worktreeParameter } from "./runtime/workspace.ts";
 import { MissingBoard } from "./swarm/board.ts";
@@ -34,7 +35,6 @@ interface Request {
   mode: "boost" | "teamwork";
   task: string;
   history: string;
-  imageGen: boolean;
 }
 type Route = "DeepCoder" | "DeepInvestigator" | "Teamwork";
 
@@ -88,7 +88,7 @@ export default function register(pi: ExtensionAPI) {
     else uiCtx?.ui?.setWidget?.("hive-swarm", undefined);
   };
   // A swarm_start task waits for its turn to settle (sent: false), then for its coordinator run (sent: true).
-  let swarmStart: { task: string; token: string; sent: boolean; forbidShell?: boolean; imageGen: boolean } | undefined;
+  let swarmStart: { task: string; token: string; sent: boolean; forbidShell?: boolean } | undefined;
   // The user message that already started Boost or Swarm.
   let consumed: string | undefined;
   // Only a run started by a user message may start Boost or Swarm.
@@ -96,6 +96,8 @@ export default function register(pi: ExtensionAPI) {
   let lifetime = new AbortController();
   let active = false;
   let teamTurn = false;
+  let hiveTurn = false;
+  restrictCoordinator(pi, () => hiveTurn);
   let learning = false;
   const endingBatch = new Set<string>();
   const added = new Set<string>();
@@ -133,7 +135,7 @@ export default function register(pi: ExtensionAPI) {
     runs.clear();
     uiCtx = undefined;
     lastSurface = undefined;
-    teamTurn = false;
+    teamTurn = hiveTurn = false;
     request = undefined;
     swarmStart = undefined;
     consumed = undefined;
@@ -218,7 +220,11 @@ export default function register(pi: ExtensionAPI) {
   pi.on("before_agent_start", async (event, ctx) => {
     rememberWorkerContext(ctx, event.systemPromptOptions);
     userRun = event.messageType === "user";
-    if (userRun) swarm?.setImageGen(false);
+    hiveTurn =
+      event.messageType === "custom" &&
+      ["hive-boost-request", "hive-teamwork-request", "hive-swarm-request", "hive-board"].includes(
+        event.message.customType,
+      );
     const start = swarmStart;
     if (start && (swarm || (start.sent && userRun))) swarmStart = undefined;
     // Another extension's run can start first. Keep the start for our own request.
@@ -235,7 +241,6 @@ export default function register(pi: ExtensionAPI) {
         extra = activate(boardNames, [swarmRun]);
         const pointer = newSwarm(ctx, start.task);
         swarm = new Swarm(pi, pointer, sessionMask(pi, ctx));
-        swarm.setImageGen(start.imageGen);
         if (start.forbidShell) swarm.forbidShell();
         lastSurface = "swarm";
         mountSwarmWidget(ctx);
@@ -260,7 +265,20 @@ export default function register(pi: ExtensionAPI) {
     };
   });
   pi.on("tool_call", (event) => {
-    if (blocksDelegation(event)) return { block: true, reason: "Hive worker tools cannot call other Pi tools." };
+    if (blocksDelegation(event))
+      return { block: true, reason: "This nested tool call is not allowed for this worker." };
+    if (hiveTurn) {
+      const tool = pi.getAllTools().find((t) => t.name === event.toolName);
+      if (
+        asksUser(event.toolName, tool, event.input) ||
+        delegates(event.toolName, tool, event.input) ||
+        (["bash", "powershell", "background_exec"].includes(event.toolName) &&
+          "command" in event.input &&
+          typeof event.input.command === "string" &&
+          launchesAgent(event.input.command))
+      )
+        return { block: true, reason: "Hive cannot request user input or delegate to external agents." };
+    }
     if (teamTurn && !event.parentToolCallId && event.toolName !== runNames.teamwork)
       return { block: true, reason: `Use ${runNames.teamwork} for the current Teamwork request.` };
   });
@@ -278,7 +296,7 @@ export default function register(pi: ExtensionAPI) {
   });
   pi.on("agent_settled", async (event, ctx) => {
     endingBatch.clear();
-    teamTurn = false;
+    teamTurn = hiveTurn = false;
     if (request) {
       if (!event.aborted && request.mode === "teamwork") message("No team was dispatched.");
       request = undefined;
@@ -373,7 +391,7 @@ export default function register(pi: ExtensionAPI) {
     mask: Mask,
     abort: AbortSignal | undefined,
     onUpdate: ((update: ReturnType<typeof output>) => void) | undefined,
-    scope: { files?: string[]; checks?: string[]; cwd?: string; mention?: string; imageGen: boolean },
+    scope: { files?: string[]; checks?: string[]; cwd?: string; mention?: string },
   ) {
     active = true;
     uiCtx = ctx;
@@ -427,7 +445,6 @@ export default function register(pi: ExtensionAPI) {
     const record = usageFor(pi, route === "Teamwork" ? runNames.teamwork : runNames.boost);
     try {
       const { modelThinkingLevels } = pi.getSettings();
-      const registry = workerRegistry(pi, () => scope.imageGen);
       const report =
         route === "Teamwork"
           ? await teamwork(
@@ -439,7 +456,7 @@ export default function register(pi: ExtensionAPI) {
               record,
               mask,
               modelThinkingLevels,
-              registry,
+              pi,
               scope.cwd,
               pi.events,
               handle.observer,
@@ -453,7 +470,7 @@ export default function register(pi: ExtensionAPI) {
               progress,
               record,
               mask,
-              { ...scope, registry },
+              { ...scope, registry: pi },
               modelThinkingLevels,
               pi.events,
               handle.observer,
@@ -503,8 +520,7 @@ export default function register(pi: ExtensionAPI) {
       async (input, ctx) => {
         available(ctx);
         if (swarm) throw new Error("Finish the active swarm first.");
-        const { task: original, imageGen } = imageRequest(input);
-        let task = original;
+        let task = imageTask(input);
         const missing = mode === "teamwork" ? !parameters(task).task.trim() : !task;
         if (missing && ctx.hasUI) {
           const { signal } = lifetime;
@@ -522,7 +538,6 @@ export default function register(pi: ExtensionAPI) {
           root: stateRoot(ctx),
           task: mask.text(task),
           history: mask.text(recent(ctx, true)),
-          imageGen,
         };
         const context = pending.history
           ? "Omit context unless an earlier user message is needed. Only use a verbatim excerpt of that message."
@@ -615,7 +630,6 @@ export default function register(pi: ExtensionAPI) {
           {
             files: input.files as string[] | undefined,
             checks: input.checks as string[] | undefined,
-            imageGen: pending.imageGen,
             cwd,
           },
         );
@@ -669,6 +683,7 @@ export default function register(pi: ExtensionAPI) {
       if (latestRequest(ctx, "Boost", /\bboost\b/i).id !== latest.id)
         throw new Error("The user's latest message changed.");
       consumed = latest.id;
+      hiveTurn = true;
       const runId = randomUUID();
       // The user's own wording keeps its constraints and shell limits without becoming the requirement.
       return run(
@@ -686,7 +701,6 @@ export default function register(pi: ExtensionAPI) {
           checks: input.checks as string[] | undefined,
           cwd,
           mention: mask.text(latest.body),
-          imageGen: imageRequest(latest.body).imageGen,
         },
       );
     },
@@ -708,6 +722,7 @@ export default function register(pi: ExtensionAPI) {
       const latest = latestRequest(ctx, "Swarm", /\bswarm\b/i);
       const masked = sessionMask(pi, ctx).text(task);
       consumed = latest.id;
+      hiveTurn = true;
       // Providers can freeze the tool list per run, so the board starts with the next run. The turn
       // ends normally: Claude Bridge would resume a query parked at this call with the old tools.
       swarmStart = {
@@ -715,7 +730,6 @@ export default function register(pi: ExtensionAPI) {
         token: randomUUID(),
         sent: false,
         forbidShell: forbidsShell(latest.body) || forbidsShell(task),
-        imageGen: imageRequest(latest.body).imageGen,
       };
       return output("Swarm starts after this turn. End your turn now.");
     },
@@ -804,8 +818,7 @@ export default function register(pi: ExtensionAPI) {
     if (!ctx.isProjectTrusted()) throw new Error("Swarm requires a trusted project.");
     const mask = sessionMask(pi, ctx);
     const shellBanned = forbidsShell(args);
-    const { task: original, imageGen } = imageRequest(args);
-    args = mask.text(original);
+    args = mask.text(imageTask(args));
     const joinId = /^join\s+(\S+)$/.exec(args)?.[1];
     if (/^board\s+--/.test(args) || args === "join")
       throw new Error("Expected board [--channel <name>] or join <board-id>.");
@@ -826,7 +839,6 @@ export default function register(pi: ExtensionAPI) {
         lastSurface = "swarm";
         if (!resumed) pi.appendEntry("hive-swarm", pointer);
       }
-      swarm.setImageGen(imageGen);
       if (shellBanned || forbidsShell(args)) swarm.forbidShell();
       if (created) mountSwarmWidget(ctx);
       else uiCtx = ctx;

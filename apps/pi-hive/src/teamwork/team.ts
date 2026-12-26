@@ -404,28 +404,30 @@ When the assignment requires JSON, return exactly one JSON object without Markdo
             ? "files"
             : member.role.access;
       const hasMail = !options.noTools && (!options.direct || options.allowMail === true);
-      const rawActions = options.noTools
-        ? []
-        : hostTools(this.host, access, member.cwd, options.owns, this.registry).filter(
-            (action) => !this.shellBlocked || action.name !== "bash",
-          );
-      if (!options.noTools) {
-        if (!options.direct) rawActions.push(...this.actions(member));
-        else if (options.allowMail) rawActions.push(this.mailAction(member));
-      }
-      const checked = rawActions.map((action) =>
-        member.evidence.observe(
-          {
-            ...action,
-            run: async (...args: Parameters<Action["run"]>) => {
-              this.ensureTrusted();
-              return action.run(...args);
+      const checked = () => {
+        const rawActions = options.noTools
+          ? []
+          : hostTools(this.host, access, member.cwd, options.owns, this.registry).filter(
+              (action) => !this.shellBlocked || action.name !== "bash",
+            );
+        if (!options.noTools) {
+          if (!options.direct) rawActions.push(...this.actions(member));
+          else if (options.allowMail) rawActions.push(this.mailAction(member));
+        }
+        return rawActions.map((action) =>
+          member.evidence.observe(
+            {
+              ...action,
+              run: async (...args: Parameters<Action["run"]>) => {
+                this.ensureTrusted();
+                return action.run(...args);
+              },
             },
-          },
-          member.cwd,
-          this.mask,
-        ),
-      );
+            member.cwd,
+            this.mask,
+          ),
+        );
+      };
       const assignment = options.direct
         ? "Hive dispatches the other stages. Perform only this assignment. Do not infer that other stages were skipped from your local tool list.\n"
         : "";

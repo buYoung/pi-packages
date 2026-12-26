@@ -91,19 +91,14 @@ For thinking levels, **Default** uses the level set for that model in `--models`
 
 ## Worker extensions
 
-Workers use the session's project instructions and their own tool list, not the parent model's full prompt. With `@buyong/pi-codex-fast-mode` loaded, the session, model and global speed settings apply to each supported worker model.
+Workers discover tools from installed Pi packages and MCP servers in the parent session. They get project instructions and their own tool list, not a copy of the parent's full prompt. Hive checks availability each turn and again before execution. A worker's `tool_search` loads deferred tools for that worker without activating them for the parent.
 
-To allow image generation for one request, load `@buyong/pi-codex-image-gen` in Pi and put `[image-gen]` first:
+- Unrestricted writers can use ordinary package tools. Reviewers and workers with assigned files can use read-only queries. File and shell permissions still apply. Parent-checkout package tools are unavailable in a separate worktree or clone and in file-limited Boost requests.
+- Hive excludes user-question tools such as `ask_user_question` and blocks external agent launches, including nested Pi calls. Status queries and Hive's own delegation still work. The initial Teamwork interview and Pi permission checks are separate from worker questions.
+- `@capdiem/pi-todo` and `@juicesharp/rpiv-todo` run with separate task lists per worker. Other extensions can share state with the parent. Workers cannot manage parent background jobs.
+- With Fast Mode loaded, speed settings apply to each supported worker model. When `image_gen` is active, writers can generate images without a prefix. Calls can incur charges. Workers can reference readable workspace images, not the parent conversation's images. They receive the saved path.
 
-```text
-/boost [image-gen] Generate a cover and put its saved path in cover.md.
-/teamwork [image-gen] [skip-interview] Generate a cover and update cover.md.
-/swarm [image-gen] Assign cover.md to a worker to generate and link a cover.
-```
-
-For a plain message asking for Boost or Swarm, start the message with `[image-gen]`. Only workers with write access can use an active `image_gen` tool. Boost file restrictions disable it. Each call can incur charges. Workers can reference readable images in their workspace, not images from the parent conversation. They receive the saved path, not the image data. Repeat the prefix for a new request, including a Swarm follow-up.
-
-Hive's own delegation still works. Workers cannot start another Hive run or call external agent tools through Pi, even through another tool. Hive filters agent-related MCP names and rejects explicit shell launches such as `pi`, `claude` and `codex`. This does not isolate arbitrary scripts or third-party extensions.
+Use only trusted extensions. Pi does not identify every interactive or agent tool. Hive checks tool metadata and operations, not arbitrary code an extension or shell script runs.
 
 ## Execution and storage
 
@@ -112,8 +107,6 @@ Pi records worker usage by workflow: `boost_run`, `swarm_run`, `teamwork_run` an
 On Gemini 4 Neon, Teamwork may use Hydrogen for routing and document review. For Neon only, start Pi with `--models google-ai-ultra/gemini-4-neon`.
 
 Long worker conversations stay on disk. When a request approaches the model's context limit, Pi Hive omits older messages, keeping the active assignment and recent tool calls with their results.
-
-Boost, Swarm and Teamwork workers can use MCP tools that Pi allows and the server marks as read-only (`readOnlyHint: true`). Pi still handles approvals. Workers in separate Git copies or other worktrees and Boost tasks restricted to specific files cannot use MCP.
 
 File and shell tools run through Pi's nested tool calls. When the host does not expose `grep`, `find` or `ls`, Hive provides built-in read-only fallbacks strictly confined to the worker's working directory. The default workspace is shared. A separate Git working copy (`share` or `branch`) starts at committed HEAD, not your uncommitted changes. Integrate its changes yourself. To work in an existing Git worktree of the same repository instead, ask for it by path; the main model passes it to Boost, Swarm or Teamwork, and workers read and write only inside that worktree. Hive does not create worktrees. A Teamwork request turn cannot run other tools, so create the worktree before `/teamwork`. Forking a conversation does not isolate files. A shell command is not sandboxed by file ownership checks.
 
