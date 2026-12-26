@@ -6,11 +6,7 @@ import type { PlatformInfo } from "../runtime/platform.js";
  * exercised on this platform. `user-owned`: only the user can satisfy it. `skipped`: not applicable.
  */
 export type CheckStatus =
-    | "ok"
-    | "missing"
-    | "unverified"
-    | "user-owned"
-    | "skipped";
+    "ok" | "missing" | "unverified" | "user-owned" | "skipped";
 
 export interface PrerequisiteCheck {
     id: string;

@@ -45,6 +45,4 @@ export interface AccountState {
 }
 
 export type AccountFailure =
-  | { kind: "usage-limit"; window: UsageLimitWindow }
-  | { kind: "unauthorized" }
-  | { kind: "forbidden" };
+  { kind: "usage-limit"; window: UsageLimitWindow } | { kind: "unauthorized" } | { kind: "forbidden" };

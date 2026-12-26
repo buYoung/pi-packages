@@ -32,9 +32,7 @@ export interface RunPosition {
 }
 
 export type ScreenHitTarget =
-  | { kind: "roster"; workerId: string }
-  | { kind: "step"; stepIndex: number }
-  | { kind: "pane"; pane: ViewerPane };
+  { kind: "roster"; workerId: string } | { kind: "step"; stepIndex: number } | { kind: "pane"; pane: ViewerPane };
 
 export interface ScreenHitMap {
   readonly rows: readonly (ScreenHitTarget | undefined)[];

@@ -33,7 +33,8 @@ const inFiles = (path) => path === "package.json" || (
   !fileEntries.some((entry) => entry.startsWith("!") && matchesEntry(path, entry.slice(1))));
 const isDevOnly = (path) => devOnly.some((entry) => entry.endsWith("/") ? path.startsWith(entry) : path === entry);
 const packageName = (specifier) => specifier.startsWith("@") ? specifier.split("/").slice(0, 2).join("/") : specifier.split("/")[0];
-const SPECIFIER = /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)["']([^"']+)["']/g;
+// A minified property check like `"from" in value` is not an import clause.
+const SPECIFIER = /(?<!["'`])(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)["']([^"']+)["']/g;
 // Pi strips `import type` and `export type` statements, so their modules are never loaded.
 const TYPE_ONLY = /^\s*(?:import|export)\s+type\s[^;]*?\bfrom\s*["'][^"']+["'];?/gm;
 const RESOURCE = /new URL\(\s*["']([^"']+)["']\s*,\s*import\.meta\.url\s*\)/g;

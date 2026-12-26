@@ -25,8 +25,7 @@ export interface OpenAiCredentials {
 }
 
 export type CredentialResolution =
-    | { ok: true; credentials: OpenAiCredentials }
-    | { ok: false; error: string };
+    { ok: true; credentials: OpenAiCredentials } | { ok: false; error: string };
 
 /** Reads `chatgpt_account_id` from the access token in memory; never logged or persisted. */
 function chatgptAccountId(token: string): string | undefined {

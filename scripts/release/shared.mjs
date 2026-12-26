@@ -212,10 +212,20 @@ export function releaseOptions(options, { modeOptions, target, currentVersion, s
       requireCleanWorkingDir: false,
       // The dry run reports branch and upstream problems as checks and still previews the commands.
       ...(isDryRun ? { requireBranch: false, requireUpstream: false } : {}),
+      // Since 21.3.0 the built-in push checks refspecs before the selected tag exists.
+      // The release plugin runs the same atomic push after the Git plugin creates the tag.
+      push: false,
       pushRepo: "",
-      pushArgs: pushArgs(tagNameFor(target, selectedVersion)),
     },
-    plugins: { [guardPath]: { currentVersion, selectedVersion, isDryRun }, ...options.plugins },
+    plugins: {
+      [guardPath]: {
+        currentVersion,
+        selectedVersion,
+        isDryRun,
+        pushArgs: options.git.push ? pushArgs(tagNameFor(target, selectedVersion)) : false,
+      },
+      ...options.plugins,
+    },
   };
 }
 
