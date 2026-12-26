@@ -67,9 +67,10 @@ try:
     # Pi's settings layout: rows with values, the highlighted row explained, Pi's key hint.
     read_until(
         "Enabled",
+        "off",
         "Saved memories",
         "Turns closed conversations into memories",
-        "Enter/Space to change · Esc to cancel",
+        "enter/space to change · escape/ctrl+c to cancel",
     )
     settle_input()
     # The memory model row opens Pi's searchable option list in place, led by the current Pi model.
@@ -87,7 +88,7 @@ try:
         "Create memories after",
         "Stop a model call after",
         "Other repositories",
-        "Type to search · Enter/Space to change · Esc to cancel",
+        "Type to search · enter/space to change · escape/ctrl+c to cancel",
     )
     settle_input()
     os.write(master, b"\x1b")

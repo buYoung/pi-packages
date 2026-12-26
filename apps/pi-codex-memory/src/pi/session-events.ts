@@ -1,4 +1,5 @@
 import type {
+    ContextWithSystemEvent,
     CustomEntry,
     ExtensionAPI,
 } from "@earendil-works/pi-coding-agent";
@@ -9,6 +10,57 @@ import {
 import { branchExposure } from "../sources/exposure.js";
 import { ORIGIN_ENTRY } from "../sources/session-sources.js";
 import type { RuntimeHost } from "./runtime-host.js";
+import { memoryToolNames, recallGuidelines } from "./tools.js";
+
+const memoryRules = new Set(recallGuidelines.map((rule) => `- ${rule}`));
+
+/** Pi replays past tool declarations. Hide them and their calls only in the outgoing request. */
+function withoutMemory({ messages }: ContextWithSystemEvent) {
+    const visible: typeof messages = [];
+    for (const message of messages) {
+        if (
+            message.role === "toolResult" &&
+            memoryToolNames.has(message.toolName)
+        )
+            continue;
+        if (
+            message.role === "custom" &&
+            (message.customType === "pi-codex-memory.status" ||
+                message.customType === "pi-codex-memory.error")
+        )
+            continue;
+        if (message.role === "system") {
+            const next = { ...message };
+            if (next.toolsAdded)
+                next.toolsAdded = next.toolsAdded.filter(
+                    (tool) => !memoryToolNames.has(tool.name),
+                );
+            if (next.toolsRemoved)
+                next.toolsRemoved = next.toolsRemoved.filter(
+                    (tool) => !memoryToolNames.has(tool.name),
+                );
+            const rules = next.sections?.rules;
+            if (rules)
+                next.sections = {
+                    ...next.sections,
+                    rules: rules
+                        .split("\n")
+                        .filter((line) => !memoryRules.has(line))
+                        .join("\n"),
+                };
+            visible.push(next);
+        } else if (message.role === "assistant") {
+            const content = message.content.filter(
+                (part) =>
+                    part.type !== "toolCall" || !memoryToolNames.has(part.name),
+            );
+            if (content.length === message.content.length)
+                visible.push(message);
+            else if (content.length) visible.push({ ...message, content });
+        } else visible.push(message);
+    }
+    return { messages: visible };
+}
 
 /**
  * Follows Pi's session events: records where an interactive session began, starts and stops the
@@ -121,10 +173,14 @@ export function registerSessionEvents(
             ],
         };
     });
+    pi.on("context_with_system", (event) => {
+        if (!host.toolsEnabled) return withoutMemory(event);
+    });
     pi.on("message_end", (event, ctx) => {
         const runtime = host.current;
         if (
             runtime &&
+            host.toolsEnabled &&
             event.message.role === "assistant" &&
             event.message.stopReason === "stop"
         ) {

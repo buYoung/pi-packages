@@ -6,6 +6,7 @@ import { isMemoryEnabled } from "../config.js";
 import { MemoryRuntime } from "../runtime.js";
 import { canonicalCwd } from "../safety.js";
 import { type MemoryExposure, RECALL_ENTRY } from "../sources/exposure.js";
+import { registerMemoryTools } from "./tools.js";
 
 /**
  * Holds the Pi session's memory runtime. Replaces it when the session, folder or memory scope
@@ -17,9 +18,20 @@ export class RuntimeHost {
     readonly #agentDir: () => string;
     #runtime: MemoryRuntime | undefined;
     #statusContext: ExtensionContext | undefined;
+    #toolsEnabled = false;
     constructor(pi: ExtensionAPI, agentDir: () => string) {
         this.#pi = pi;
         this.#agentDir = agentDir;
+        registerMemoryTools(pi, this, false);
+    }
+    get toolsEnabled(): boolean {
+        return this.#toolsEnabled;
+    }
+    private syncTools(memory: MemoryRuntime): void {
+        const enabled = memory.settings().useMemories;
+        if (this.#toolsEnabled === enabled) return;
+        registerMemoryTools(this.#pi, this, enabled);
+        this.#toolsEnabled = enabled;
     }
     /** The runtime in use, if any; events that only stop or settle work do not create one. */
     get current(): MemoryRuntime | undefined {
@@ -39,13 +51,16 @@ export class RuntimeHost {
         if (!this.#runtime) {
             const created = new MemoryRuntime(ctx, this.#agentDir());
             created.onChange = () => {
-                if (this.#statusContext && created.isActive())
+                if (this.#runtime !== created || !created.isActive()) return;
+                this.syncTools(created);
+                if (this.#statusContext)
                     this.showEvidence(created, this.#statusContext);
             };
             this.#runtime = created;
         }
         this.#statusContext = ctx;
         this.#runtime.updateContext(ctx);
+        this.syncTools(this.#runtime);
         return this.#runtime;
     }
     /** Tools mark only results that fit the output budget; an undelivered result exposes nothing. */
@@ -57,12 +72,15 @@ export class RuntimeHost {
         if (!ctx?.hasUI) return;
         let text: string;
         try {
+            if (!isMemoryEnabled(memory.settings())) {
+                ctx.ui.setStatus?.("pi-codex-memory", undefined);
+                return;
+            }
             const cited = memory.evidence().citations.valid;
-            const isOn = isMemoryEnabled(memory.settings());
-            const parts = [`Memory: ${isOn ? "on" : "off"}`];
+            const parts = ["Memory: on"];
             if (cited) parts.push(`${cited} cited`);
             // Jobs in any session of this scope: creating memories, updating the summary, or failed.
-            const activity = isOn ? memory.activityText() : undefined;
+            const activity = memory.activityText();
             if (activity) parts.push(activity);
             text = parts.join(" · ");
         } catch {

@@ -6,7 +6,6 @@ import {
 import { registerMemoryCommands } from "./pi/command-registration.js";
 import { RuntimeHost } from "./pi/runtime-host.js";
 import { registerSessionEvents } from "./pi/session-events.js";
-import { registerMemoryTools } from "./pi/tools.js";
 
 export interface CodexMemoryOptions {
     /** Optional SDK-owned storage directory. Provider authentication remains host-owned. */
@@ -23,5 +22,4 @@ export default function codexMemory(
     const host = new RuntimeHost(pi, () => options.agentDir ?? getAgentDir());
     registerSessionEvents(pi, host);
     registerMemoryCommands(pi, host);
-    registerMemoryTools(pi, host);
 }
