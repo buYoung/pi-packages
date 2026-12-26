@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [0.15.11] - 2026-12-26
+
 ### 달라진 것
 
 - Ollama Cloud가 Effect 4.2.2를 사용합니다.
