@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-26
+
 ### New
 
 - Workers can use installed Pi and MCP tools within their file and role permissions. Searching for tools does not change the parent session’s tool list.
