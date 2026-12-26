@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.2.7] - 2026-12-26
+
 ### Improved
 
 - Pi Redact uses Effect 4.2.2.
