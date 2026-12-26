@@ -2,7 +2,7 @@ import type { ToolInfo } from "@earendil-works/pi-coding-agent";
 import { asksUser, delegates, queryOperations } from "./delegation.ts";
 import type { Access } from "./tools.ts";
 
-// These are implemented by Hive itself, not grants from other extensions.
+// Do not import Hive controls or parent-only tools through package discovery.
 const internal = new Set([
   "boost_start",
   "boost_run",
@@ -50,14 +50,12 @@ export function unavailable(tool: ToolInfo, args?: Record<string, unknown>) {
 }
 
 export function packageAllowed(tool: ToolInfo, access: Access, owns: boolean) {
-  // These reach a shell or own jobs and UI in the parent session. Never turn
-  // the generic package path into an alternative to a restricted shell.
+  // A package must not reintroduce a restricted shell or parent job controls.
   if (["powershell", "background_exec", "background_job"].includes(tool.name)) return false;
   if (tool.name === "image_gen") return access === "write" || (access === "files" && owns);
   return readOnly(tool) || (access === "write" && !owns);
 }
 
-// Searchable tools stay local to the worker. They must not be activated on the parent.
 export function deferred(tool: ToolInfo, active?: readonly string[]) {
   return (tool.exposure === "deferred" || tool.exposure === "codemode") && !active?.includes(tool.name);
 }

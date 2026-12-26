@@ -67,12 +67,12 @@ export class FastController {
         return this.sessionTier ?? this.getSavedTier(ctx);
     }
 
+    private modelOverride({ model }: FastContext) {
+        return model && this.getModelTier(`${model.provider}/${model.id}`);
+    }
+
     private getSavedTier(ctx: FastContext): ServiceTier {
-        return (
-            (ctx.model &&
-                this.getModelTier(`${ctx.model.provider}/${ctx.model.id}`)) ??
-            this.desiredTier
-        );
+        return this.modelOverride(ctx) ?? this.desiredTier;
     }
 
     snapshot(): FastState {
@@ -153,6 +153,13 @@ export class FastController {
         }
     }
 
+    availableTiers(ctx: FastContext, cfg: FastConfig): ServiceTier[] {
+        const tiers: ServiceTier[] = ["standard"];
+        if (this.supportsFast(ctx, cfg)) tiers.push("fast");
+        if (this.supportsUltrafast(ctx)) tiers.push("ultrafast");
+        return tiers.length > 1 ? tiers : [];
+    }
+
     applyDesiredState(ctx: FastContext, cfg: FastConfig): boolean {
         const previous = this.state.active;
         const previousTier = this.currentTier;
@@ -190,10 +197,6 @@ export class FastController {
         this.applyDesiredState(ctx, cfg);
     }
 
-    setActive(isActive: boolean, ctx: FastContext, cfg: FastConfig): void {
-        this.setDesired(isActive ? "fast" : "standard", ctx, cfg);
-    }
-
     setModelTier(
         model: string,
         tier: ServiceTier | null,
@@ -209,14 +212,10 @@ export class FastController {
 
     statusSegment(ctx: FastContext, cfg: FastConfig): string | undefined {
         this.applyDesiredState(ctx, cfg);
-        const hasModelStandard =
-            ctx.model &&
-            this.getModelTier(`${ctx.model.provider}/${ctx.model.id}`) ===
-                "standard";
         if (!ctx.model) return undefined;
         if (this.sessionTier !== undefined)
             return `${ctx.model.id} ${this.currentTier} · session${!this.active && this.currentTier !== "standard" ? " (unsupported)" : ""}`;
-        return this.active || hasModelStandard
+        return this.active || this.modelOverride(ctx) === "standard"
             ? `${ctx.model.id} ${this.currentTier}`
             : undefined;
     }
@@ -236,28 +235,28 @@ export class FastController {
         };
     }
 
-    // Resolving a worker's model must not change the parent status or last injection.
+    // Worker requests resolve their own tier without changing the parent status.
     payloadTier(
         ctx: FastContext,
         cfg: FastConfig,
     ): PayloadInjection["tier"] | undefined {
         if (!ctx.model) return undefined;
-        const desiredTier = this.getEffectiveTier(ctx);
-        if (desiredTier === "standard") {
-            const hasModelStandard =
-                this.getModelTier(`${ctx.model.provider}/${ctx.model.id}`) ===
-                "standard";
-            if (
-                (this.sessionTier !== "standard" &&
-                    !this.state.hasExplicitStandard &&
-                    !hasModelStandard) ||
-                (!this.supportsFast(ctx, cfg) && !this.supportsUltrafast(ctx))
-            )
-                return undefined;
-            return "default";
+        const tier = this.getEffectiveTier(ctx);
+        if (tier !== "standard") {
+            if (!this.isTierActive(tier, ctx, cfg)) return undefined;
+            return tier === "fast" ? this.serviceTier : "ultrafast";
         }
-        if (!this.isTierActive(desiredTier, ctx, cfg)) return undefined;
-        return desiredTier === "ultrafast" ? "ultrafast" : this.serviceTier;
+
+        const explicit =
+            this.sessionTier === "standard" ||
+            this.state.hasExplicitStandard ||
+            this.modelOverride(ctx) === "standard";
+        if (
+            explicit &&
+            (this.supportsFast(ctx, cfg) || this.supportsUltrafast(ctx))
+        )
+            return "default";
+        return undefined;
     }
 
     injectProviderPayload(
@@ -268,8 +267,9 @@ export class FastController {
         const payload = event.payload;
         if (!isRecord(payload) || !ctx.model || payload.model !== ctx.model.id)
             return undefined;
-        this.applyDesiredState(ctx, cfg);
         const tier = this.payloadTier(ctx, cfg);
+        this.currentTier = this.getEffectiveTier(ctx);
+        this.state.active = tier === this.serviceTier || tier === "ultrafast";
         if (!tier) return undefined;
         this.lastInjection = {
             at: new Date().toISOString(),

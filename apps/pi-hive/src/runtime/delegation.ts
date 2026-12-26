@@ -8,8 +8,7 @@ function identifier(name: string) {
     .replace(/[^a-z0-9]+/g, "_");
 }
 
-// Pi has no interactive annotation. Check the package, tool and declared purpose,
-// not just the current name of the upstream questionnaire.
+// Pi has no interactive flag, and packages can rename their question tools.
 function questionName(name: string) {
   const id = identifier(name);
   return (
@@ -32,8 +31,8 @@ export function asksUser(name: string, tool?: ToolInfo, input?: Record<string, u
     name === "pi_codex_memory_note" ||
     questionName(name) ||
     questionName(operation(input)) ||
-    /rpiv-ask-user-question/.test(tool?.sourceInfo?.path ?? "") ||
-    /rpiv-ask-user-question/.test(tool?.sourceInfo?.source ?? "") ||
+    tool?.sourceInfo?.path?.includes("rpiv-ask-user-question") ||
+    tool?.sourceInfo?.source?.includes("rpiv-ask-user-question") ||
     /\b(?:(?:ask|prompt|interview) (?:the )?(?:user|human)|(?:request|get|collect|solicit) (?:input|feedback|clarification|a response) from (?:the )?(?:user|human))\b/i.test(
       tool?.description ?? "",
     )
@@ -74,8 +73,7 @@ export function delegates(name: string, tool?: ToolInfo, input?: Record<string, 
   );
 }
 
-// A worker's chain can outlive a Swarm board call. Keep it separate from other
-// requests in the same Pi session, including concurrently running parent tools.
+// Workers can outlive a board call and run alongside unrelated parent tools.
 type Permit = (name: string, input: Record<string, unknown>) => boolean;
 const grants = new AsyncLocalStorage<{ name: string; used: boolean; nested?: Permit }>();
 
@@ -95,8 +93,7 @@ export function blocksDelegation(event: ToolCallEvent) {
   );
 }
 
-// Reject explicit agent launches, including common wrappers and compound
-// commands. This is not a sandbox for arbitrary scripts or shell expansion.
+// This detects explicit launches, not arbitrary shell expansion or scripts.
 export function launchesAgent(command: string) {
   const executable =
     /^(?:pi|pi-subagents?|pi-coding-agent|claude(?:-code)?|codex|devin|gemini|opencode|aider|cursor-agent|agent|copilot|subagent)(?:@[^/]*)?$/i;

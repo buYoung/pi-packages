@@ -3,8 +3,7 @@ import { schema, string, text } from "./values.ts";
 
 export type Actions = Action[] | (() => Action[]);
 
-// Keep discovery local to this conversation. Calling Pi's own tool_search would
-// change the parent model's active set, including tools inaccessible to Hive.
+// Pi's tool_search would change the parent model's active tools.
 export function loadout(source: Actions) {
   const loaded = new Set<string>();
   return () => {
@@ -14,7 +13,7 @@ export function loadout(source: Actions) {
     const direct = actions.filter((a) => !a.deferred || loaded.has(a.name));
     direct.push({
       name: "tool_search",
-      description: "Find available package tools by name or purpose. Matching tools are available next turn.",
+      description: "Find package tools by name or purpose and load matches for the next turn.",
       parameters: schema({ query: text }, ["query"]),
       async run(input) {
         const terms = string(input.query, "query").toLowerCase().split(/\s+/);

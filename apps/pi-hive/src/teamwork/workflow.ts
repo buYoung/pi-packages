@@ -84,7 +84,15 @@ async function selectRoute(team: Team, task: string): Promise<Route> {
   if (/^(?:teamwork_legacy_orchestrator|SWE Project)(?=[:\s]|$)/i.test(task)) return "legacy";
   const response = parse(
     await team.route(
-      `Classify this request. Return only JSON {"route":"general","reason":"..."}. In priority order: document for assessing a supplied document; lean for explicitly machine-checked Lean 4 proofs; general for other Lean questions; proof for mathematical proofs explicitly requesting a very large team; mathematics for other mathematical proofs; optimizer for optimizing a quantitative metric on an existing runnable benchmark; general for other work including code, research and operations.\n${task}`,
+      `Classify this request. Return only JSON {"route":"general","reason":"..."}. Use the first match:
+document: assess a supplied document
+lean: explicitly machine-check a Lean 4 proof
+general: other Lean questions
+proof: mathematical proofs explicitly requesting a very large team
+mathematics: other mathematical proofs
+optimizer: optimize a metric on an existing runnable benchmark
+general: everything else
+Request:\n${task}`,
     ),
   );
   const key = string(response.route, "route");
@@ -109,7 +117,7 @@ async function specialist(team: Team, route: Route, task: string, dir: string, s
     const preflight = parse(
       await team.run(
         check,
-        `Inspect prerequisites for ${route}: ${task}. Use tools (find, grep, ls, read, or bash where permitted) for evidence. For documents use read on each source. For Lean check state_manager_bin and Lean. For optimization require a runnable benchmark and an independent evaluator. Return only JSON {"status":"READY"|"MISSING"|"OUTAGE","evidence":"..."}. Never install anything.`,
+        `Check prerequisites for ${route}: ${task}. Use tools, not assumptions. Read each document with read. For Lean check state_manager_bin and Lean. For optimization require a runnable benchmark and independent evaluator. Do not install anything. Return only JSON {"status":"READY"|"MISSING"|"OUTAGE","evidence":"..."}.`,
         { direct: true, readOnly: route === "document" },
       ),
     );
@@ -201,20 +209,20 @@ async function specialist(team: Team, route: Route, task: string, dir: string, s
     const candidate = await revision(cwd, signal, outputs);
     const verification =
       route === "document"
-        ? "Use read to verify every source range independently. Hive recorded completed stages and successful reads in stages. Reject process claims that contradict those records. Report evidence about the source, not worker IDs."
+        ? "Use read on every source range. Reject claims inconsistent with the recorded stages and reads. Cite the source, not worker IDs."
         : route === "lean"
           ? "Run lean or lake env lean on the exact assembled file."
           : artifact
             ? "Run a substantive check with the deliverable path as an argument."
             : route === "mathematics"
               ? "Check the derivation."
-              : "Inspect the result independently using find, grep, ls, and read (or check commands where applicable).";
+              : "Inspect the result with file tools or applicable checks.";
     const activity = actors.map(({ role, worker, evidence, cwd }) => ({
       role: role.key,
       calls: [...worker.calls],
       writes: [...evidence.writes.keys()].map((path) => relative(cwd, path)),
     }));
-    const record = activity.length ? `Hive recorded these specialist actions: ${JSON.stringify(activity)}.\n` : "";
+    const record = activity.length ? `Specialist actions: ${JSON.stringify(activity)}.\n` : "";
     const audit = parse(
       await team.run(
         reviewer,
@@ -244,7 +252,7 @@ async function specialist(team: Team, route: Route, task: string, dir: string, s
       team.finishAll([lead, ...actors]);
       return `${report}\n\nVerified: ${evidence}`;
     }
-    request = `${brief}\nRevisit the candidate. Verification did not pass. Recheck the artifact with fresh specialists.\n${report}\n${evidence}`;
+    request = `${brief}\nVerification failed. Have new specialists recheck the artifact.\n${report}\n${evidence}`;
   }
   return "BLOCKED: the final audit did not pass.";
 }

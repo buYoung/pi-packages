@@ -9,7 +9,7 @@ const whole: Span = { first: 1, last: Infinity };
 
 function source({ name, probe }: Action, input: Record<string, unknown>, cwd: string) {
   if (probe) {
-    // Package queries may have nested filters. Keep array order, not JSON object key order.
+    // Query keys ignore object property order, including in nested filters.
     return JSON.stringify([name, input], (_, value) =>
       value && typeof value === "object" && !Array.isArray(value)
         ? Object.fromEntries(
@@ -39,7 +39,7 @@ function add(evidence: Evidence, key: string, span: Span) {
   evidence.set(key, ranges);
 }
 
-// Only successful host calls count. Never accept a worker's own list of changes as proof.
+// Verify host results, not self-reported changes.
 export class BoostEvidence {
   private cwd: string;
   private mask: Mask;
@@ -54,7 +54,7 @@ export class BoostEvidence {
   private failedChecks = new Set<string | undefined>();
   // Permitted checks that passed since the last observed file mutation.
   private passedChecks = new Set<string>();
-  // Monotonic counters prevent concurrent sub-worker checks from clearing newer failures or crediting stale passes.
+  // A check that started before a write or a newer failure cannot count as a pass.
   private writeEpoch = 0;
   private checkSeq = 0;
   private latestFailedCheckSeq = new Map<string, number>();
@@ -94,7 +94,7 @@ export class BoostEvidence {
   private wrap(actions: Action[], verify: boolean, writes?: Set<string>): Action[] {
     return actions.map((action) => ({
       ...action,
-      run: async (input, signal, masked, maskedReason, onOutput, owner) => {
+      run: async (input, signal, ...rest) => {
         const mutation = action.name === "edit" || action.name === "write";
         const paths = mutation ? writePaths(this.cwd, action.name, input) : [];
         if (mutation) {
@@ -117,7 +117,7 @@ export class BoostEvidence {
         const before = file ? revision(file) : undefined;
         let result: unknown;
         try {
-          result = await action.run(input, signal, masked, maskedReason, onOutput, owner);
+          result = await action.run(input, signal, ...rest);
         } catch (error) {
           if (action.name === "bash" && permittedCmd !== undefined) {
             this.latestFailedCheckSeq.set(permittedCmd, ++this.checkSeq);
@@ -196,7 +196,7 @@ export class BoostEvidence {
     const goal = coding
       ? "Read every changed file in full in its final state."
       : "Recheck every source and all inspected ranges independently with the same tools.";
-    return `Only within the user-authorized scope: ${goal} Sources: ${JSON.stringify(sources)}. Use consecutive read pages (limit <= 300 for large files so no page exceeds 24 KB); omit limit on the final page. Never certify an unseen change or missing evidence.`;
+    return `${goal} Sources: ${JSON.stringify(sources)}. Read consecutive pages under 24 KB (limit <= 300 for large files). Omit limit on the final page.`;
   }
 
   objection(coding: boolean) {

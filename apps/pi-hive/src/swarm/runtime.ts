@@ -741,12 +741,12 @@ export class Swarm {
         const canRunChecks = Boolean(m.isolated && m.allowChecks && !shellForbidden);
         const allowlist = canRunChecks && m.checks?.length ? m.checks : undefined;
         const shellRule = allowlist
-          ? `You may run only these exact shell verification commands in your isolated clone (exact string match only; no pipes, redirections, cd, or &&): ${JSON.stringify(allowlist)}. File-ownership confinement applies to edit/write; do not modify files outside your writable list.`
+          ? "Run only the exact checks listed in the bash description."
           : canRunChecks
-            ? "You may run shell verification commands in your isolated clone (subject to Pi bash approval). File-ownership confinement applies to edit/write, not arbitrary bash; do not modify files outside your writable list."
+            ? "You may run verification commands in this clone with Pi bash approval. File limits do not sandbox bash."
             : "Ask your coordinator to run any shell checks.";
         const isolatedRule = m.isolated
-          ? ` You are working in an isolated Git clone (origin removed). Commit your changes or report git status and git diff --stat in your final @${manager} [done] post so your coordinator can inspect and land them.`
+          ? ` This clone has no origin. Commit changes or include git status and git diff --stat in your final @${manager} [done] post.`
           : "";
         const worker = new Worker({
           host,
@@ -762,7 +762,9 @@ export class Swarm {
           directory: join(this.pointer.node, "swarm", this.pointer.id, "sessions"),
           file: m.file,
           fork: m.file ? undefined : m.fork,
-          instructions: `You are @${name}. Your manager is @${manager}. Assignment: ${m.brief}. Writable files: ${JSON.stringify(m.files ?? [])}. An empty list means read-only. ${shellRule}${isolatedRule} Work only on your slice. No other conversation is visible unless forked. Use the board, not external agent tools. Ask peers by @name, cite prior posts by #seq. Never put secrets on the board. Combine multi-part reports into one post, post a final @${manager} [done] with evidence (or @${manager} [blocked] with a specific reason), and batch that post_message with swarm_wait in the same turn; swarm_wait defaults to your last read sequence. If you have completed the assignment you can instead return a final text report.`,
+          instructions: `You are @${name}, reporting to @${manager}. Assignment: ${m.brief}.
+Writable files: ${JSON.stringify(m.files ?? [])}. An empty list means read-only. Do not modify other files. ${shellRule}${isolatedRule}
+Use the board to contact peers by @name and cite posts by #seq. Never post secrets. Report once: @${manager} [done] with evidence or @${manager} [blocked] with a reason. Batch post_message with swarm_wait when parking. If finished, you may return a final text report instead.`,
         });
         if (!m.file && !m.fork) worker.session.appendCustomEntry("hive-worker-start", worker.id);
         const file = worker.session.getSessionFile();

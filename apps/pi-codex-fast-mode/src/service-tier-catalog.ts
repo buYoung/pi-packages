@@ -10,22 +10,17 @@ type CatalogRegistry = Pick<
     "getProviderAuth" | "getProvider"
 >;
 
-/** Providers whose model IDs match the catalog slugs. */
 const CATALOG_PROVIDERS: ReadonlySet<string> = new Set([
     "openai",
     "openai-codex",
 ]);
 const DEFAULT_CODEX_BASE_URL = "https://chatgpt.com/backend-api";
 const DEFAULT_OPENAI_BASE_URL = "https://api.openai.com/v1";
-/**
- * The Codex backend requires `client_version` and omits models newer than it. Only tier metadata
- * is read, which does not depend on Codex client features, so request every model.
- */
+// Codex hides newer models by client version. Tier metadata needs no client features.
 const CODEX_CLIENT_VERSION = "999.0.0";
 const CHATGPT_AUTH_CLAIM = "https://api.openai.com/auth";
 const LOAD_TIMEOUT_MS = 5_000;
 
-/** Used for models the catalog does not list, and when neither a lookup nor the cache succeeds. */
 const FALLBACK_FAST_MODELS: ReadonlySet<string> = new Set([
     "openai/gpt-5.4",
     "openai/gpt-5.5",
@@ -87,7 +82,6 @@ function untilAborted<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
     });
 }
 
-/** Maps each model slug to its advertised tiers; `undefined` for an unexpected response shape. */
 function parseCatalog(value: unknown): TiersByModel | undefined {
     if (!isRecord(value) || !Array.isArray(value.models)) return undefined;
     const tiersByModel = new Map<string, ReadonlySet<AcceleratedTier>>();
@@ -114,7 +108,6 @@ function parseCatalog(value: unknown): TiersByModel | undefined {
     return tiersByModel;
 }
 
-/** Resolves a provider's login through Pi; `undefined` when it has none. */
 async function resolveProviderRequest(
     modelRegistry: CatalogRegistry,
     provider: string,
@@ -141,7 +134,6 @@ async function resolveProviderRequest(
     return { token, baseUrl, headers };
 }
 
-/** Codex backend catalog through the ChatGPT login of the `openai-codex` provider. */
 async function requestCodexCatalog(
     modelRegistry: CatalogRegistry,
     signal: AbortSignal,
@@ -163,7 +155,6 @@ async function requestCodexCatalog(
     return fetch(url, { headers: request.headers, signal });
 }
 
-/** The same catalog from the OpenAI API, for API keys and ChatGPT OAuth; it lists every model. */
 async function requestOpenAiCatalog(
     modelRegistry: CatalogRegistry,
     signal: AbortSignal,
@@ -181,7 +172,6 @@ async function requestOpenAiCatalog(
     });
 }
 
-/** Tries the `openai-codex` login first, then `openai`; `undefined` when neither yields a catalog. */
 async function fetchCatalog(
     modelRegistry: CatalogRegistry,
     signal: AbortSignal,
@@ -235,7 +225,6 @@ async function writeCache(
     });
 }
 
-/** Service tiers each model advertises in the Codex `/models` catalog, like the Codex CLI. */
 export class ServiceTierCatalog {
     private tiersByModel: TiersByModel | undefined;
     private loading: Promise<void> = Promise.resolve();
@@ -261,11 +250,7 @@ export class ServiceTierCatalog {
         return tiers;
     }
 
-    /**
-     * Looks up the catalog through Pi's `openai-codex`, then `openai` login, and saves its tiers to
-     * `cachePath`. When both fail, the saved tiers are used; without them the previous catalog is
-     * kept. Abort `signal` when its session ends.
-     */
+    /** Fall back to disk, then keep the last in-memory catalog if both lookups fail. */
     load(
         modelRegistry: CatalogRegistry,
         cachePath: string,
@@ -276,7 +261,6 @@ export class ServiceTierCatalog {
             AbortSignal.timeout(LOAD_TIMEOUT_MS),
         ]);
         this.loading = (async () => {
-            // Match Pi's model runtime, which skips catalog network refreshes when PI_OFFLINE is set.
             const fetched =
                 process.env.PI_OFFLINE === undefined
                     ? await fetchCatalog(modelRegistry, deadline)

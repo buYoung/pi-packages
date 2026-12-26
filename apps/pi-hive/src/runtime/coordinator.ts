@@ -1,8 +1,7 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { asksUser, delegates } from "./delegation.ts";
 
-// A board notification runs on the parent session. Filter the outgoing copy,
-// including replayed declarations, without changing normal parent turns.
+// Filter only the coordinator's outgoing copy, including replayed tool declarations.
 export function restrictCoordinator(pi: ExtensionAPI, active: () => boolean) {
   pi.on("context_with_system", ({ messages }) => {
     if (!active()) return;

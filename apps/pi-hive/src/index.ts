@@ -511,7 +511,7 @@ export default function register(pi: ExtensionAPI) {
     const instruction =
       mode === "teamwork"
         ? `Call ${runName} with route Teamwork. Do not solve the task yourself or repeat a failed dispatch.`
-        : `Tell the user your chosen route. Choose Solo for simple work or tasks outside coding and investigation, and solve those directly. Otherwise call ${runName} with route DeepCoder for implementation or DeepInvestigator for research, before any preliminary work.`;
+        : `Tell the user your route. Use Solo for simple tasks or work outside coding and investigation. Solve those directly. Otherwise call ${runName} first: DeepCoder for implementation or DeepInvestigator for research.`;
     command(
       mode,
       mode === "boost"
@@ -569,8 +569,8 @@ export default function register(pi: ExtensionAPI) {
       label: mode === "boost" ? "Boost" : "Teamwork",
       description:
         mode === "boost"
-          ? "Execute the current explicit /boost request. If the user limits access to specific files, supply their exact project-relative paths in files. For unrestricted DeepCoder tasks only, list any permitted, necessary verification commands in checks. Omit checks when the user prohibits shell use. Workers cannot run other commands."
-          : "Execute the current explicit /teamwork request. Use its request ID to dispatch the team and return the result.",
+          ? "Run /boost. For user-restricted files, pass exact project-relative paths in files. Only unrestricted DeepCoder tasks may include checks. List the exact commands workers may run, or omit checks if shell use is forbidden."
+          : "Dispatch the current /teamwork request by ID and return its result.",
       parameters: schema(
         mode === "boost"
           ? {

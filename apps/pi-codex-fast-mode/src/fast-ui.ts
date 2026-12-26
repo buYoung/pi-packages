@@ -97,12 +97,14 @@ export async function showFastSettings(
     }
     return ctx.ui.custom<void>((tui, theme, keybindings, done) => {
         let selectedRowIndex = 0;
-        const initialTier = getTier(selectedRowIndex);
-        let focusedTier =
-            initialTier !== undefined &&
-            rows[0].availableTiers.includes(initialTier)
-                ? initialTier
-                : rows[0].availableTiers[0];
+        const focusForRow = () => {
+            const tier = getTier(selectedRowIndex);
+            const { availableTiers } = rows[selectedRowIndex];
+            return tier !== undefined && availableTiers.includes(tier)
+                ? tier
+                : availableTiers[0];
+        };
+        let focusedTier = focusForRow();
         let firstVisibleModelIndex = 0;
         let isBusy = false;
         let isClosed = false;
@@ -123,12 +125,7 @@ export async function showFastSettings(
             tui.requestRender();
             try {
                 await saveTier(selectedRowIndex, tier);
-                const currentTier = getTier(selectedRowIndex);
-                focusedTier =
-                    currentTier !== undefined &&
-                    rows[selectedRowIndex].availableTiers.includes(currentTier)
-                        ? currentTier
-                        : rows[selectedRowIndex].availableTiers[0];
+                focusedTier = focusForRow();
             } catch (error) {
                 errorMessage =
                     error instanceof Error ? error.message : String(error);
@@ -258,12 +255,7 @@ export async function showFastSettings(
                     selectedRowIndex =
                         (selectedRowIndex + direction + rows.length) %
                         rows.length;
-                    const row = rows[selectedRowIndex];
-                    const tier = getTier(selectedRowIndex);
-                    focusedTier =
-                        tier !== undefined && row.availableTiers.includes(tier)
-                            ? tier
-                            : row.availableTiers[0];
+                    focusedTier = focusForRow();
                     errorMessage = undefined;
                     tui.requestRender();
                 } else if (
