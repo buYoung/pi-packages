@@ -1,6 +1,6 @@
 import { resolve } from "node:path";
+import { writePaths } from "../runtime/file-input.ts";
 import { hasMarker, type Mask } from "../runtime/masking.ts";
-import { isMcp } from "../runtime/mcp.ts";
 import type { Action } from "../runtime/model.ts";
 import { fileIn } from "../runtime/ownership.ts";
 import { covers, fileVersion, readPage, type Span } from "../runtime/read-evidence.ts";
@@ -215,8 +215,7 @@ export class Evidence {
   // while unrecovered writes, commands, and control failures stay blocking.
   failedCall(name: string, args: Record<string, unknown>, cwd: string) {
     if (name === "edit" || name === "write") {
-      const target = typeof args.path === "string" && args.path.trim() ? resolve(cwd, args.path) : "";
-      this.failedWrites.add(target);
+      for (const path of writePaths(cwd, name, args)) this.failedWrites.add(path);
     } else if (name === "bash") {
       const command = typeof args.command === "string" ? args.command.trim() : "";
       if (command && hasMarker(command)) {
@@ -229,7 +228,7 @@ export class Evidence {
         this.failedCommands.add(command || undefined);
         this.hasTrailingCommandFailure = true;
       }
-    } else if (readOnlyProbes.has(name) || isMcp(name)) {
+    } else if (readOnlyProbes.has(name)) {
       this.probeFailures.push(name);
     } else {
       this.failedControl.add(name);
@@ -269,7 +268,7 @@ export class Evidence {
   observe(action: Action, cwd: string, mask: Mask): Action {
     return {
       ...action,
-      run: async (input, signal, masked, maskedReason, onOutput) => {
+      run: async (input, signal, masked, maskedReason, onOutput, owner) => {
         const reading = action.name === "read";
         const writing = action.name === "write" || action.name === "edit";
         const pendingBash =
@@ -278,18 +277,19 @@ export class Evidence {
         const readOnlyBash = action.name === "bash" && !maskedBash && !!pendingBash && isReadOnlyShell(pendingBash);
         const adHocBash =
           action.name === "bash" && !maskedBash && !readOnlyBash && !!pendingBash && !checkCommand(pendingBash);
-        let path: string | undefined;
+        const targets = writing ? writePaths(cwd, action.name, input) : [];
+        let readPath: string | undefined;
         let result: unknown;
         let before: string | undefined;
         try {
-          path = reading || writing ? resolve(cwd, string(input.path, "path")) : undefined;
-          if (writing && path) fileIn(cwd, path);
-          before = reading && path ? fileVersion(path) : undefined;
-          result = await action.run(input, signal, masked, maskedReason, onOutput);
+          readPath = reading ? resolve(cwd, string(input.path, "path")) : undefined;
+          for (const target of targets) fileIn(cwd, target);
+          before = readPath ? fileVersion(readPath) : undefined;
+          result = await action.run(input, signal, masked, maskedReason, onOutput, owner);
         } catch (error) {
           if (!signal.aborted) {
             if (writing) {
-              this.failedWrites.add(path ?? "");
+              for (const target of targets) this.failedWrites.add(target);
             } else if (action.name === "bash") {
               if (maskedBash) this.hasMaskedBashFailure = true;
               else if (readOnlyBash) this.probeFailures.push("bash");
@@ -298,7 +298,7 @@ export class Evidence {
                 this.failedCommands.add(pendingBash || undefined);
                 this.hasTrailingCommandFailure = true;
               }
-            } else if (readOnlyProbes.has(action.name) || isMcp(action.name)) {
+            } else if (readOnlyProbes.has(action.name) || action.probe) {
               this.probeFailures.push(action.name);
             } else {
               this.failedControl.add(action.name);
@@ -319,9 +319,8 @@ export class Evidence {
           if (typeof result === "string" && /declaration uses ['`]?sorry\b|unsolved goals/i.test(result))
             this.unchecked.add(command);
         }
-        if (isMcp(action.name) || ["grep", "find", "fetch_content", "web_search"].includes(action.name))
-          this.searched = true;
-        if (path) {
+        if (action.probe || ["grep", "find", "fetch_content", "web_search"].includes(action.name)) this.searched = true;
+        for (const path of readPath ? [readPath] : targets) {
           const version = fileVersion(path);
           if (!version) {
             this.invalid = true;

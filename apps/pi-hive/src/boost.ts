@@ -6,6 +6,7 @@ import type { ToolCall } from "@earendil-works/pi-ai";
 import type { ExtensionToolContext } from "@earendil-works/pi-coding-agent";
 import { BoostEvidence } from "./boost-evidence.ts";
 import { preferences, type Selection } from "./models/preferences.ts";
+import { filePaths } from "./runtime/file-input.ts";
 import { builtin, type Mask, maskedError } from "./runtime/masking.ts";
 import {
   type Action,
@@ -93,14 +94,14 @@ function scopedTools(
       return {
         ...tool,
         description,
-        async run(input, signal, masked, maskedReason, onOutput) {
-          if (files && (typeof input.path !== "string" || !files.has(resolve(cwd, input.path))))
+        async run(input, signal, masked, maskedReason, onOutput, owner) {
+          if (files && filePaths(tool.name, input).some((path) => !files.has(resolve(cwd, path))))
             throw new Error("File is outside the scope of this Boost request.");
           if (tool.name === "bash" && (typeof input.command !== "string" || !scope.checks?.includes(input.command)))
             throw new Error(
               `Command is outside the scope of this Boost request. Exact string match required; allowed commands: ${JSON.stringify(scope.checks ?? [])}.`,
             );
-          return tool.run(input, signal, masked, maskedReason, onOutput);
+          return tool.run(input, signal, masked, maskedReason, onOutput, owner);
         },
       };
     });
@@ -324,7 +325,7 @@ export async function boost(
       ? "Implement the task in the shared workspace. Use edit/write for changes, not shell commands. On any task spanning 2 or more files, modules, or subsystems, act as an orchestrator rather than coding multiple independent modules solo: (1) map the workspace cleanly with find/grep/ls/read (or dispatch 2+ read-only DeepInvestigatorWorker scouts with files: [] in one parallel dispatch_workers batch — avoid serial 1-worker calls for independent areas); (2) dispatch 2 to 8 parallel DeepCoderWorker sub-workers in ONE batched dispatch_workers call on pairwise-disjoint files (including separate test-file slices where applicable; sub-workers may run permitted checks to verify their slice); (3) own shared architecture/contracts, cross-file wiring/integration, conversationId follow-ups or a second parallel wave if needed, and final full-suite verification. Handle small single-file or tightly coupled changes directly without unnecessary overhead. Report files, verification results, and remaining limitations."
       : "Implement the task in the shared workspace. Use edit/write for changes, not shell commands. Verify changes, run relevant checks and report files, results and remaining limitations."
     : "Investigate the problem without changing source files. Inspect the original sources with read/grep/find/ls. When the question spans 2 or more independent areas, files, or hypotheses, lead by dispatching 2 to 8 parallel DeepInvestigatorWorker sub-workers in ONE batched dispatch_workers call (avoid serial 1-worker calls for independent areas), then synthesize and cross-check the findings (reusing conversationId for follow-ups if needed). Handle focused single-source questions directly. Report evidence, alternatives and remaining uncertainties.";
-  const actions = scopedTools(host, coding ? "write" : "read", scope);
+  const actions = () => scopedTools(host, coding ? "write" : "read", scope);
   const rounds: RoundRecord[] = [];
   const subWorkers = new Map<string, DispatchedWorker>();
   const saveRun = () =>
@@ -447,7 +448,7 @@ export async function boost(
                     }
                   };
               const subAccess: Access = spec.readOnly ? "read" : subCanCheck ? "write" : "files";
-              const subActions = evidence.observe(scopedTools(host, subAccess, scope, owns), false, subWrites);
+              const subActions = () => evidence.observe(scopedTools(host, subAccess, scope, owns), false, subWrites);
               const report = await sub.ask(spec.task, subActions, runSignal);
               observer?.onWorkerState?.(sub.id, "done");
               atomicWrite(join(directory, `${round}-${label}-${fileSlug}.md`), report);
@@ -550,8 +551,8 @@ export async function boost(
         instructions: `${permissions} ${instructions}`,
       });
       const writes = new Set<string>();
-      const workerActions = evidence.observe(actions, false, writes);
-      if (canDispatch) workerActions.push(dispatchAction(round, label, worker));
+      const dispatchTools = canDispatch ? [dispatchAction(round, label, worker)] : [];
+      const workerActions = () => [...evidence.observe(actions(), false, writes), ...dispatchTools];
       const report = await worker.ask(input, workerActions, signal);
       observer?.onWorkerState?.(worker.id, "done");
       atomicWrite(join(directory, `${round}-${label}.md`), report);
@@ -604,7 +605,7 @@ export async function boost(
     const verdict = parse(
       await check.ask(
         `Request:\n${task}\n${observed}\nReport:\n${improved}\nRisks:\n${handoff}\n${evidence.instructions(coding)}`,
-        evidence.observe(scopedTools(host, coding ? "test" : "read", scope), true),
+        evidence.verification(() => scopedTools(host, coding ? "test" : "read", scope)),
         signal,
       ),
     );

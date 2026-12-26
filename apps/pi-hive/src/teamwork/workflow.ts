@@ -99,14 +99,7 @@ function roundLimit(route: Route, task: string) {
   return profile === "small" ? 2 : profile === "large" ? 5 : 3;
 }
 
-async function specialist(
-  team: Team,
-  route: Route,
-  task: string,
-  dir: string,
-  host: ExtensionToolContext,
-  signal: AbortSignal,
-) {
+async function specialist(team: Team, route: Route, task: string, dir: string, signal: AbortSignal) {
   const cwd = team.cwd;
   const lead = team.child(undefined, routes[route]);
   let brief = task;
@@ -142,7 +135,6 @@ async function specialist(
         ? "teamwork_optimizer_victory_auditor"
         : "teamwork_victory_auditor";
   let request = brief;
-  const questions = new Set<string>();
   const limit = roundLimit(route, task);
   let round = 0;
   while (round < limit) {
@@ -161,20 +153,7 @@ async function specialist(
               ),
             ));
     const report = string(output.report, "report");
-    if (output.status === "paused") {
-      if (host.hasUI && !questions.has(report)) {
-        questions.add(report);
-        const answer = await host.ui.input(report, undefined, { signal });
-        team.ensureTrusted();
-        if (answer?.trim()) {
-          team.restrictShell(answer);
-          brief += `\nUser clarification: ${team.protect(answer)}`;
-          request = brief;
-          continue;
-        }
-      }
-      return `PAUSED: ${report}`;
-    }
+    if (output.status === "paused") return `PAUSED: ${report}`;
     round++;
     if (output.status === "retry") {
       request = `${brief}\nRepair the previous attempt:\n${report}`;
@@ -311,7 +290,7 @@ export async function teamwork(
     const result =
       route === "general"
         ? await engineering(team, team.child(undefined, routes.general), task, dir, team.cwd, signal)
-        : await specialist(team, route, task, dir, host, signal);
+        : await specialist(team, route, task, dir, signal);
     team.ensureTrusted();
     atomicWrite(join(dir, "handoff.md"), result);
     return `${bounded(result)}\nRun: ${dir}`;

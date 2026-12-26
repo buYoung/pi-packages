@@ -1,15 +1,15 @@
 import { relative, resolve } from "node:path";
+import { writePaths } from "./runtime/file-input.ts";
 import { builtin, type Mask } from "./runtime/masking.ts";
-import { isMcp } from "./runtime/mcp.ts";
 import type { Action } from "./runtime/model.ts";
 import { covers, readPage as page, fileVersion as revision, type Span } from "./runtime/read-evidence.ts";
 
 type Evidence = Map<string, Span[]>;
 const whole: Span = { first: 1, last: Infinity };
 
-function source(name: string, input: Record<string, unknown>, cwd: string) {
-  if (isMcp(name)) {
-    // MCP queries may have nested filters. Keep array order, not JSON object key order.
+function source({ name, probe }: Action, input: Record<string, unknown>, cwd: string) {
+  if (probe) {
+    // Package queries may have nested filters. Keep array order, not JSON object key order.
     return JSON.stringify([name, input], (_, value) =>
       value && typeof value === "object" && !Array.isArray(value)
         ? Object.fromEntries(
@@ -68,7 +68,7 @@ export class BoostEvidence {
   // Invalid arguments and unavailable tools fail before Action.run is called.
   failedCall(name: string, args: Record<string, unknown>) {
     if (name === "edit" || name === "write") {
-      this.failed.add(typeof args.path === "string" ? resolve(this.cwd, args.path) : "");
+      for (const path of writePaths(this.cwd, name, args)) this.failed.add(path);
     } else if (name === "bash") {
       const cmd = args.command;
       if (typeof cmd === "string" && this.checks.has(cmd)) {
@@ -81,15 +81,24 @@ export class BoostEvidence {
     }
   }
 
+  verification(tools: () => Action[]) {
+    this.checked.clear();
+    return () => this.wrap(tools(), true);
+  }
+
   observe(actions: Action[], verify = false, writes?: Set<string>): Action[] {
     if (verify) this.checked.clear();
+    return this.wrap(actions, verify, writes);
+  }
+
+  private wrap(actions: Action[], verify: boolean, writes?: Set<string>): Action[] {
     return actions.map((action) => ({
       ...action,
-      run: async (input, signal, masked, maskedReason, onOutput) => {
+      run: async (input, signal, masked, maskedReason, onOutput, owner) => {
         const mutation = action.name === "edit" || action.name === "write";
-        const path = mutation ? resolve(this.cwd, String(input.path)) : undefined;
-        if (path) {
-          this.failed.add(path);
+        const paths = mutation ? writePaths(this.cwd, action.name, input) : [];
+        if (mutation) {
+          for (const path of paths) this.failed.add(path);
           this.writeEpoch++;
           this.passedChecks.clear();
         }
@@ -103,12 +112,12 @@ export class BoostEvidence {
           this.failedChecks.add(permittedCmd);
           if (permittedCmd !== undefined) this.passedChecks.delete(permittedCmd);
         }
-        const key = source(action.name, input, this.cwd);
+        const key = source(action, input, this.cwd);
         const file = action.name === "read" ? key : undefined;
         const before = file ? revision(file) : undefined;
         let result: unknown;
         try {
-          result = await action.run(input, signal, masked, maskedReason, onOutput);
+          result = await action.run(input, signal, masked, maskedReason, onOutput, owner);
         } catch (error) {
           if (action.name === "bash" && permittedCmd !== undefined) {
             this.latestFailedCheckSeq.set(permittedCmd, ++this.checkSeq);
@@ -124,14 +133,16 @@ export class BoostEvidence {
             this.failedChecks.delete(cmd);
             if (this.checks.has(cmd) && checkStartEpoch === this.writeEpoch) this.passedChecks.add(cmd);
           }
-        } else if (path) {
-          const saved = revision(path);
-          if (saved) {
-            this.changed.set(path, saved);
-            writes?.add(relative(this.cwd, path));
-            this.failed.delete(path);
-            this.writeEpoch++;
-            this.passedChecks.clear();
+        } else if (mutation) {
+          for (const path of paths) {
+            const saved = revision(path);
+            if (saved) {
+              this.changed.set(path, saved);
+              writes?.add(relative(this.cwd, path));
+              this.failed.delete(path);
+              this.writeEpoch++;
+              this.passedChecks.clear();
+            }
           }
         } else if (key) {
           if (file) {

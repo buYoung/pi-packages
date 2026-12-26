@@ -1,26 +1,18 @@
 import { lstatSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
-import type { ExtensionAPI, ExtensionToolContext } from "@earendil-works/pi-coding-agent";
-import { launchesAgent, workerCall } from "./delegation.ts";
+import type { ExtensionAPI, ExtensionToolContext, ToolInfo } from "@earendil-works/pi-coding-agent";
+import { launchesAgent, queryOperations, workerCall } from "./delegation.ts";
+import { resolveFileInputs } from "./file-input.ts";
 import { imageDeclaration, imageInputs } from "./images.ts";
 import { diagnoseMaskedMutation, hasMarker } from "./masking.ts";
-import { isMcp, readOnlyMcp } from "./mcp.ts";
 import type { Action } from "./model.ts";
+import { deferred, fileTools, packageAllowed, readOnly, sameRegistration, unavailable } from "./policy.ts";
 import { fallbackSearchTools, type SearchToolName } from "./search-tools.ts";
+import { localTodo, runTodo } from "./todo.ts";
 import { string } from "./values.ts";
 
 export type Access = "read" | "test" | "write" | "files";
-
-export interface ToolRegistry extends Pick<ExtensionAPI, "getAllTools"> {
-  canGenerateImages?: () => boolean;
-}
-
-export function workerRegistry(pi: ExtensionAPI, imageGrant: () => boolean): ToolRegistry {
-  return {
-    getAllTools: () => pi.getAllTools(),
-    canGenerateImages: () => imageGrant() && pi.getActiveTools().includes("image_gen"),
-  };
-}
+export type ToolRegistry = Pick<ExtensionAPI, "getAllTools"> & Partial<Pick<ExtensionAPI, "getActiveTools">>;
 
 // An explicit restriction can only narrow the host's tool grant.
 export function forbidsShell(task: string) {
@@ -64,8 +56,19 @@ function sameDir(a: string, b: string) {
   }
 }
 
-// Never construct an unguarded Pi file or shell tool for a child. The parent still
-// validates each call, emits tool events and applies its approval and result hooks.
+function declaration(tool: ExtensionToolContext["tools"][number]) {
+  if (tool.name === "image_gen") return imageDeclaration(tool.parameters);
+  const ops = queryOperations(tool.name);
+  if (!ops) return { description: tool.description, parameters: tool.parameters };
+  const parameters = tool.parameters as { properties?: Record<string, unknown> };
+  return {
+    description: "Query existing records without changing or launching agents.",
+    parameters: { ...parameters, properties: { ...parameters.properties, op: { type: "string", enum: ops } } },
+  };
+}
+
+// Never instantiate Pi's file or shell tools for a child. The parent runs
+// validation, approval and result hooks, including those of replacement tools.
 export function hostTools(
   host: ExtensionToolContext,
   access: Access,
@@ -73,93 +76,116 @@ export function hostTools(
   owns?: (path: string) => boolean,
   registry?: ToolRegistry,
 ): Action[] {
-  const allowed = new Set(["read", "grep", "find", "ls", "web_search", "fetch_content"]);
-  if (access === "test" || access === "write") allowed.add("bash");
-  if (access === "write" || (access === "files" && owns)) {
-    allowed.add("edit");
-    allowed.add("write");
-  }
-  // MCP servers belong to the parent checkout, not to a worker's Git clone.
-  // Only ctx.tools grants nested access. The registry supplies metadata, never a grant.
   const tools = host.tools;
   const sameCheckout = sameDir(cwd, host.cwd);
-  if (registry && sameCheckout && tools.some((tool) => isMcp(tool.name)) && host.isProjectTrusted()) {
-    for (const tool of registry.getAllTools()) if (readOnlyMcp(tool)) allowed.add(tool.name);
-  }
-  const canGenerate = () =>
-    (access === "write" || (access === "files" && !!owns)) &&
-    registry?.canGenerateImages?.() &&
-    host.isProjectTrusted() &&
-    host.tools.some((item) => item.name === "image_gen");
-  if (canGenerate()) allowed.add("image_gen");
-  const mapped: Action[] = tools
-    .filter((tool) => allowed.has(tool.name))
-    .map((tool) => ({
-      name: tool.name,
-      ...(tool.name === "image_gen"
-        ? imageDeclaration(tool.parameters)
-        : { description: tool.description, parameters: tool.parameters }),
-      async run(raw, signal, masked, maskedReason, onOutput) {
+  const write = access === "write" || (access === "files" && !!owns);
+  const trusted = () => !!host.isProjectTrusted?.();
+  const all = trusted() ? (registry?.getAllTools?.() ?? []) : [];
+  const metadata = new Map(all.map((tool) => [tool.name, tool]));
+  const active = registry?.getActiveTools?.();
+  const packages = (info: ToolInfo) =>
+    sameCheckout &&
+    packageAllowed(info, access, !!owns) &&
+    (info.name !== "image_gen" || registry?.getActiveTools?.().includes(info.name));
+  const current = (name: string) => {
+    const original = metadata.get(name);
+    if (!original || !trusted() || !host.tools.some((tool) => tool.name === name)) return;
+    const latest = registry?.getAllTools().find((tool) => tool.name === name);
+    return latest && sameRegistration(original, latest) ? latest : undefined;
+  };
+  // A nested call must not skip Hive's path rewriting, check limits, or evidence collection.
+  const nested = (name: string, args: Record<string, unknown>) => {
+    const info = current(name);
+    if (!info || !sameCheckout || unavailable(info, args) || hasMarker(JSON.stringify(args))) return false;
+    if (["read", "grep", "find", "ls"].includes(name)) {
+      const path = string(args.path ?? ".", "path");
+      if (/^[@~]/.test(path)) return false;
+      localPath(cwd, path);
+      return true;
+    }
+    return !fileTools.has(name) && !["bash", "image_gen", "todo"].includes(name) && !!packages(info);
+  };
+
+  const mapped: Action[] = [];
+  for (const tool of tools) {
+    const { name } = tool;
+    const info = metadata.get(name);
+    const file = fileTools.has(name);
+    const changing = name === "write" || name === "edit";
+    const shell = name === "bash";
+    const external = !file && !shell;
+    if (info && unavailable(info)) continue;
+    if (changing && !write) continue;
+    if (shell && access !== "test" && access !== "write") continue;
+    if (external && !(info ? packages(info) : name === "web_search" || name === "fetch_content")) continue;
+    const probe = external && !!info && readOnly(info);
+    mapped.push({
+      name,
+      ...declaration(tool),
+      hostValidated: true,
+      probe,
+      deferred: !!info && deferred(info, active),
+      async run(raw, signal, masked, maskedReason, onOutput, owner) {
         signal.throwIfAborted();
-        const args = { ...raw };
-        if (isMcp(tool.name)) {
-          // Reconnects and permission changes can replace a tool during a worker turn.
-          const current = registry?.getAllTools().find((item) => item.name === tool.name);
-          if (
-            !host.isProjectTrusted() ||
-            !current ||
-            !readOnlyMcp(current) ||
-            !host.tools.some((item) => item.name === tool.name)
-          )
-            throw new Error("This MCP tool is no longer available to the worker.");
+        if (info) {
+          const latest = current(name);
+          if (!latest || unavailable(latest, raw) || (external && !packages(latest)))
+            throw new Error("This tool is no longer available to the worker.");
         }
-        if (["edit", "write", "bash", "image_gen"].includes(tool.name) && (masked || hasMarker(JSON.stringify(args))))
+        const args = { ...raw };
+        if ((changing || shell || (external && !probe)) && (masked || hasMarker(JSON.stringify(args))))
           throw new Error(maskedReason || diagnoseMaskedMutation(raw, args));
-        if (tool.name === "image_gen") {
-          if (!canGenerate()) throw new Error("Image generation is no longer available to the worker.");
+        if (info && localTodo(info)) {
+          if (!owner) throw new Error("Task lists require a worker session.");
+          return runTodo(host, info.sourceInfo.path, owner, args, signal);
+        }
+        if (name === "image_gen") {
           imageInputs(
             args,
             (path) => localPath(cwd, path),
             host.tools.some((item) => item.name === "read"),
           );
         }
-        if (tool.name === "bash" && launchesAgent(string(args.command, "command")))
-          throw new Error("Workers cannot launch external agents.");
-        if (["read", "edit", "write", "ls", "grep", "find"].includes(tool.name)) {
-          const target = localPath(cwd, string(args.path ?? ".", "path"));
-          if (
-            (tool.name === "write" || tool.name === "edit") &&
-            owns &&
-            (!owns(target) || lstatSync(target, { throwIfNoEntry: false })?.isSymbolicLink())
-          )
-            throw new Error("This file is outside your assignment.");
-          args.path = target;
+        if (file)
+          resolveFileInputs(name, args, (path) => {
+            const target = localPath(cwd, path);
+            if (changing && owns && (!owns(target) || lstatSync(target, { throwIfNoEntry: false })?.isSymbolicLink()))
+              throw new Error("This file is outside your assignment.");
+            return target;
+          });
+        if (shell) {
+          const command = string(args.command, "command");
+          if (launchesAgent(command)) throw new Error("Workers cannot launch external agents.");
+          if (!sameCheckout) {
+            const dir = `'${cwd.replaceAll("'", "'\\''")}'`;
+            args.command = `cd -- ${dir} && (\n${command}\n)`;
+          }
         }
-        if (tool.name === "bash" && !sameCheckout) {
-          const dir = `'${cwd.replaceAll("'", "'\\''")}'`;
-          args.command = `cd -- ${dir} && (\n${string(args.command, "command")}\n)`;
-        }
-        const outcome = await workerCall(tool.name, () =>
-          host.executeTool(tool.name, args, {
-            signal,
-            onUpdate: onOutput
-              ? (partial) => {
-                  const chunk = partial.content.map((p) => (p.type === "text" ? p.text : "[image]")).join("\n");
-                  if (chunk) onOutput(chunk);
-                }
-              : undefined,
-          }),
+        const outcome = await workerCall(
+          name,
+          () =>
+            host.executeTool(name, args, {
+              signal,
+              onUpdate: onOutput
+                ? (partial) => {
+                    const chunk = partial.content.map((p) => (p.type === "text" ? p.text : "[image]")).join("\n");
+                    if (chunk) onOutput(chunk);
+                  }
+                : undefined,
+            }),
+          nested,
         );
         const text = outcome.result.content.map((p) => (p.type === "text" ? p.text : "[image]")).join("\n");
-        if (outcome.isError) throw new Error(text || `${tool.name} failed.`);
-        if (tool.name === "image_gen") {
+        if (outcome.isError) throw new Error(text || `${name} failed.`);
+        if (name === "image_gen") {
           const details = outcome.result.details as { savedPath?: string } | undefined;
           if (!details?.savedPath) throw new Error("No saved image path was returned.");
           return details.savedPath;
         }
-        return text;
+        return text || (outcome.result.structuredContent ?? "");
       },
-    }));
+    });
+  }
   if (tools.some((tool) => tool.name === "read") && host.isProjectTrusted?.()) {
     const present = new Set(mapped.map((tool) => tool.name));
     const missing = new Set<SearchToolName>();

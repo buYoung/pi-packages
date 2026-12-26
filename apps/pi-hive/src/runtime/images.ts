@@ -1,10 +1,8 @@
 import type { Tool } from "@earendil-works/pi-ai";
 import { string } from "./values.ts";
 
-// Parse only the original user's input, never a model-written task or quoted history.
-export function imageRequest(input: string) {
-  const task = input.replace(/^\[image-gen\](?:\s+|$)/, "");
-  return { task, imageGen: task !== input };
+export function imageTask(input: string) {
+  return input.replace(/^\[image-gen\](?:\s+|$)/, "");
 }
 
 export function imageDeclaration(parameters: Tool["parameters"]) {
