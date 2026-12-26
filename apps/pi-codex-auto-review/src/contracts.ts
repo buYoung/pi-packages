@@ -1,23 +1,11 @@
 import type { ReadToolOptions } from "@earendil-works/pi-coding-agent";
 
 export type Json =
-    | null
-    | boolean
-    | number
-    | string
-    | Json[]
-    | { [key: string]: Json };
+    null | boolean | number | string | Json[] | { [key: string]: Json };
 export type DecisionKind = "allow" | "ask" | "deny";
 export type ActionSource = "model" | "nested" | "user-bash" | "extension";
 export type ToolName =
-    | "bash"
-    | "powershell"
-    | "read"
-    | "edit"
-    | "write"
-    | "grep"
-    | "find"
-    | "ls";
+    "bash" | "powershell" | "read" | "edit" | "write" | "grep" | "find" | "ls";
 export const TOOL_NAMES: readonly ToolName[] = Object.freeze([
     "bash",
     "powershell",
@@ -98,11 +86,7 @@ export interface ReviewAssessment {
     readonly rationale: string;
 }
 export type ReviewTerminalState =
-    | "approved"
-    | "denied"
-    | "timed-out"
-    | "aborted"
-    | "failed";
+    "approved" | "denied" | "timed-out" | "aborted" | "failed";
 export interface ReviewContextItem {
     readonly id: string;
     readonly source:

@@ -1,10 +1,7 @@
 import { GuardError } from "../../dist/contracts.js";
 
 export type EvidenceStatus =
-    | "pass"
-    | "fail"
-    | "environment-blocked"
-    | "not-run";
+    "pass" | "fail" | "environment-blocked" | "not-run";
 export interface TestEvidence {
     readonly schemaVersion?: 1 | 2;
     readonly runId?: string;

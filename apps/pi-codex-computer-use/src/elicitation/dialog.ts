@@ -20,11 +20,7 @@ import {
  */
 
 export type ApprovalChoice =
-    | "accept"
-    | "accept_session"
-    | "accept_always"
-    | "decline"
-    | "cancel";
+    "accept" | "accept_session" | "accept_always" | "decline" | "cancel";
 
 export interface DialogOption {
     label: string;

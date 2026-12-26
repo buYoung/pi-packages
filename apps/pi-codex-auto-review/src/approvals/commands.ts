@@ -25,9 +25,7 @@ import type { ApprovalSettingsStore } from "./settings-store.js";
 
 type ReviewModel = GuardSettings["reviewModel"];
 type ApprovalMode =
-    | GuardSettings["approvalsReviewer"]
-    | "full_access"
-    | "disabled";
+    GuardSettings["approvalsReviewer"] | "full_access" | "disabled";
 const CURRENT_MODEL = "current";
 const CACHE_EXPIRY = "cache_expiry";
 const modeNames = {

@@ -76,9 +76,7 @@ export function includedRemainingFraction(data: UsageData): number {
 }
 
 export type PurchaseGuardDecision =
-  | { action: "allow"; isUnverified?: boolean }
-  | { action: "refresh" }
-  | { action: "block"; reason: string };
+  { action: "allow"; isUnverified?: boolean } | { action: "refresh" } | { action: "block"; reason: string };
 
 function snapshotMaxAgeMs(fraction: number, isNearlyUsed: boolean): number {
   if (isNearlyUsed) return 5 * MINUTE_MS;

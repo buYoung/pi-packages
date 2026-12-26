@@ -1,6 +1,6 @@
 // Inquirer adapter for release-it's prompt, plus a plugin that pins the chosen version and mode.
 //
-// release-it 21.0.1 accepts a prompt instance as the second argument of `release()` and
+// release-it 21.3.0 accepts a prompt instance as the second argument of `release()` and
 // calls only `register()` and `show()` on it. That surface is read from source, not a
 // documented API, so re-check lib/prompt.js and lib/plugin/git/Git.js before upgrading.
 
@@ -66,8 +66,8 @@ export class NoPrompt {
   }
 }
 
-// Loaded as the first external plugin, so it runs before any file is written.
-export default class SelectedVersionGuard extends Plugin {
+// External plugins run before the Git plugin for beforeBump and after it for release.
+export default class SelectedRelease extends Plugin {
   beforeBump() {
     const { version, latestVersion } = this.config.getContext();
     if (version !== this.options.selectedVersion || latestVersion !== this.options.currentVersion) {
@@ -78,5 +78,13 @@ export default class SelectedVersionGuard extends Plugin {
     } else if (this.config.isCI || this.config.isPromptOnlyVersion || this.config.isDryRun) {
       throw new Error("Interactive confirmations must remain enabled.");
     }
+  }
+
+  release() {
+    if (!this.options.pushArgs) return false;
+    const task = () => this.exec(["git", "push", ...this.options.pushArgs]);
+    // release-it skips writes in a dry run, but still logs the exact command for the preview.
+    if (this.config.isDryRun) return task();
+    return this.prompt.show({ namespace: "git", prompt: "push", context: this.config.getContext(), task });
   }
 }
