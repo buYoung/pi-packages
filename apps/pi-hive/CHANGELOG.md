@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+### New
+
+- Workers can use installed Pi and MCP tools within their file and role permissions. Searching for tools does not change the parent session’s tool list.
+- Workers inherit Fast Mode settings. When `image_gen` is active, workers with write access can generate images without a prefix. Image calls may incur charges.
+
+### Improved
+
+- Hive blocks known user-question tools and external agent launches, including nested Pi calls. The initial Teamwork interview and Pi approvals still work.
+
+### Fixed
+
+- Workers keep separate task lists with `@capdiem/pi-todo` and `@juicesharp/rpiv-todo`.
+- Hive checks every file in a multi-file edit before applying it.
+
 ## [0.5.0] - 2026-12-22
 
 ### New

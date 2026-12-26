@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Improved
+
+- MCP Adapter uses `@earendil-works/pi-mcp` 1.12.0 and Effect 4.2.2.
+
 ## [0.1.13] - 2026-12-23
 
 ### Improved

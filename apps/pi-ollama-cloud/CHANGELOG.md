@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Improved
+
+- Ollama Cloud uses Effect 4.2.2.
+
 ## [0.15.10] - 2026-12-21
 
 ### Fixed

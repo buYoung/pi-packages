@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### 달라진 것
+
+- MCP Adapter가 `@earendil-works/pi-mcp` 1.12.0과 Effect 4.2.2를 사용합니다.
+
 ## [0.1.13] - 2026-12-23
 
 ### 달라진 것

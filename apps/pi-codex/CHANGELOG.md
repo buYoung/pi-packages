@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+### New
+
+- Fast Mode applies the selected speed to supported Hive worker models without changing the parent session’s status.
+
+### Improved
+
+- Computer Use now uses `@earendil-works/pi-mcp` 1.12.0.
+
+### Fixed
+
+- Turning Memory off hides memory tools, instructions and earlier memory calls and results from the model without deleting saved history.
+
 ## [0.8.1] - 2026-12-23
 
 ### Improved

@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- When Memory is off, the model no longer receives memory tools, instructions or earlier memory tool calls and results. Saved history and slash commands remain available.
+
 ## [0.3.3] - 2026-12-21
 
 ### Fixed

@@ -1,5 +1,11 @@
 # Changelog
 
+## UNRELEASED
+
+### Improved
+
+- Claude Bridge now requires at least Claude Agent SDK 0.3.358 and `cc-session-io` 0.4.2.
+
 ## 0.14.16 — 2026-12-22
 
 ### Fixed

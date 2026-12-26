@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### New
+
+- Hive workers use the speed selected for their model without changing the parent session’s status or last request record.
+
 ## [0.5.3] - 2026-12-12
 
 ### Improved

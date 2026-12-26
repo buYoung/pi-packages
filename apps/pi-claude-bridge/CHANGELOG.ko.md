@@ -2,6 +2,12 @@
 
 0.12.0까지의 변경 이력은 영문 [CHANGELOG.md](CHANGELOG.md)에만 있습니다.
 
+## UNRELEASED
+
+### 달라진 것
+
+- Claude Bridge에서 Claude Agent SDK와 `cc-session-io`의 최소 버전을 각각 0.3.358과 0.4.2로 올렸습니다.
+
 ## 0.14.16 — 2026-12-22
 
 ### 해결된 것
