@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.1.21] - 2026-12-26
+
 ### Improved
 
 - The Devin extension bundles Effect 4.2.2.
