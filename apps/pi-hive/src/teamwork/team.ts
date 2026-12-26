@@ -4,7 +4,6 @@ import { type ExtensionToolContext, SessionManager } from "@earendil-works/pi-co
 import { preferences } from "../models/preferences.ts";
 import { replay } from "../runtime/context.ts";
 import { builtin, type Mask, maskedError } from "../runtime/masking.ts";
-import type { ToolRegistry } from "../runtime/mcp.ts";
 import {
   type Action,
   type Model,
@@ -19,7 +18,7 @@ import {
   workerThinking,
 } from "../runtime/model.ts";
 import type { RunObserver } from "../runtime/run-observer.ts";
-import { forbidsShell, hostTools } from "../runtime/tools.ts";
+import { forbidsShell, hostTools, type ToolRegistry } from "../runtime/tools.ts";
 import { atomicWrite, bounded, choices, object, schema, string, strings, text } from "../runtime/values.ts";
 import { workspace, workspaceModes } from "../runtime/workspace.ts";
 import { Evidence } from "./evidence.ts";

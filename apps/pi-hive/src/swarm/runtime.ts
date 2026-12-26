@@ -8,7 +8,7 @@ import { preferences, selectedModels } from "../models/preferences.ts";
 import { builtin, type Mask, maskedError } from "../runtime/masking.ts";
 import { type Action, clipLine, modelKey, modelOf, usageFor, Worker } from "../runtime/model.ts";
 import type { WorkerLifecycleEvent, WorkerUsage } from "../runtime/run-observer.ts";
-import { forbidsShell, hostTools, inside } from "../runtime/tools.ts";
+import { forbidsShell, hostTools, inside, workerRegistry } from "../runtime/tools.ts";
 import { bounded, stateRoot, string } from "../runtime/values.ts";
 import { linkedWorktree, type Workspace, workspace } from "../runtime/workspace.ts";
 import {
@@ -281,6 +281,7 @@ export class Swarm {
   readonly pointer: Pointer;
   private pi: ExtensionAPI;
   private host?: ExtensionToolContext;
+  private imageRequest?: symbol;
   private lifetime = new AbortController();
   private workers = new Map<string, { stop: AbortController; done: Promise<void> }>();
   // A parked Claude Bridge query stays bound to its launch signal until a kill ends it.
@@ -363,6 +364,11 @@ export class Swarm {
       this.listeners.delete(refresh);
     };
   }
+  // Never persist permission to a board or reuse it across requests, even for a running worker.
+  setImageGen(allowed: boolean) {
+    this.imageRequest = allowed ? Symbol() : undefined;
+  }
+
   forbidShell() {
     this.board.forbidShell();
   }
@@ -799,7 +805,9 @@ export class Swarm {
         }));
         const access = canRunChecks ? (m.files?.length ? "write" : "test") : m.files?.length ? "files" : "read";
         const owns = m.files?.length ? (path: string) => ownsFile(live(this.board.snapshot(), name), path) : undefined;
-        const tools: Action[] = hostTools(host, access, m.cwd, owns, this.pi).map((tool) => {
+        const request = this.imageRequest;
+        const registry = workerRegistry(this.pi, () => !!request && this.imageRequest === request);
+        const tools: Action[] = hostTools(host, access, m.cwd, owns, registry).map((tool) => {
           if (tool.name !== "bash" || !allowlist) return tool;
           const note = `Allowed commands (exact string match only; no pipes, redirections, cd, or &&): ${JSON.stringify(allowlist)}.`;
           return {

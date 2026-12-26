@@ -9,6 +9,7 @@ import {
     DEFAULT_CONFIG,
     type FastConfig,
     FastSettingsStore,
+    isRecord,
     isServiceTier,
     type ServiceTier,
 } from "./config.js";
@@ -389,6 +390,36 @@ export default function codexFastModeExtension(pi: ExtensionAPI): void {
             pi.getFlag("fast") === true,
         );
         updateStatus(ctx);
+        const sessionId = ctx.sessionManager.getSessionId();
+        const detach = pi.events.on(
+            "pi-codex-fast-mode:worker-tier",
+            (query) => {
+                if (
+                    !isRecord(query) ||
+                    query.sessionId !== sessionId ||
+                    typeof query.provider !== "string" ||
+                    typeof query.modelId !== "string" ||
+                    typeof query.provide !== "function"
+                )
+                    return;
+                const model = ctx.modelRegistry.find(
+                    query.provider,
+                    query.modelId,
+                );
+                if (!model) return;
+                query.provide(
+                    catalog.ready.then(() =>
+                        lifetime.signal.aborted
+                            ? undefined
+                            : fastController.payloadTier(
+                                  { model, modelRegistry: ctx.modelRegistry },
+                                  cfg,
+                              ),
+                    ),
+                );
+            },
+        );
+        lifetime.signal.addEventListener("abort", detach, { once: true });
         void catalog
             .load(
                 ctx.modelRegistry,

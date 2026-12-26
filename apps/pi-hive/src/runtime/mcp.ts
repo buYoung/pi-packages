@@ -1,6 +1,5 @@
-import type { ExtensionAPI, ToolInfo } from "@earendil-works/pi-coding-agent";
-
-export type ToolRegistry = Pick<ExtensionAPI, "getAllTools">;
+import type { ToolInfo } from "@earendil-works/pi-coding-agent";
+import { delegates } from "./delegation.ts";
 
 export function isMcp(name: string) {
   return name.startsWith("mcp__");
@@ -9,6 +8,7 @@ export function isMcp(name: string) {
 export function readOnlyMcp({ name, annotations, exposure, reachesTools }: ToolInfo) {
   return (
     isMcp(name) &&
+    !delegates(name) &&
     exposure !== "hidden" &&
     exposure !== "model-only" &&
     !reachesTools &&

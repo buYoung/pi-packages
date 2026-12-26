@@ -1,5 +1,30 @@
 import type { Message, Tool } from "@earendil-works/pi-ai";
-import { convertToLlm, estimateTokens, type SessionManager } from "@earendil-works/pi-coding-agent";
+import {
+  type BuildSystemPromptOptions,
+  convertToLlm,
+  type ExtensionContext,
+  estimateTokens,
+  type SessionManager,
+} from "@earendil-works/pi-coding-agent";
+
+// Only before_agent_start has structured project context. A tool context exposes
+// the full rendered parent prompt, including unrelated skills and agent tools.
+type ProjectContext = Pick<BuildSystemPromptOptions, "contextFiles" | "toolGuidelines">;
+const projects = new WeakMap<ExtensionContext["sessionManager"], ProjectContext>();
+
+export function rememberWorkerContext(ctx: ExtensionContext, options: ProjectContext = {}) {
+  projects.set(ctx.sessionManager, { contextFiles: options.contextFiles, toolGuidelines: options.toolGuidelines });
+}
+
+export function workerContextPrompt(host: ExtensionContext, tools: Tool[]) {
+  const { contextFiles, toolGuidelines } = projects.get(host.sessionManager) ?? {};
+  return [
+    ...(contextFiles ?? []).map(
+      ({ path, content }) => `<project_instructions path="${path}">\n${content}\n</project_instructions>`,
+    ),
+    ...tools.flatMap(({ name }) => toolGuidelines?.[name] ?? []),
+  ].join("\n\n");
+}
 
 // Keep only the active branch's model-visible context, not the parent's unmasked
 // session file, extension records, or an in-flight tool batch.

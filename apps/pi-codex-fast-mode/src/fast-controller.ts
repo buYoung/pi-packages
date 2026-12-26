@@ -236,17 +236,13 @@ export class FastController {
         };
     }
 
-    injectProviderPayload(
-        event: BeforeProviderRequestEvent,
+    // Resolving a worker's model must not change the parent status or last injection.
+    payloadTier(
         ctx: FastContext,
         cfg: FastConfig,
-    ): Record<string, unknown> | undefined {
-        const payload = event.payload;
-        if (!isRecord(payload) || !ctx.model || payload.model !== ctx.model.id)
-            return undefined;
-        this.applyDesiredState(ctx, cfg);
+    ): PayloadInjection["tier"] | undefined {
+        if (!ctx.model) return undefined;
         const desiredTier = this.getEffectiveTier(ctx);
-        let tier: PayloadInjection["tier"];
         if (desiredTier === "standard") {
             const hasModelStandard =
                 this.getModelTier(`${ctx.model.provider}/${ctx.model.id}`) ===
@@ -258,11 +254,23 @@ export class FastController {
                 (!this.supportsFast(ctx, cfg) && !this.supportsUltrafast(ctx))
             )
                 return undefined;
-            tier = "default";
-        } else {
-            if (!this.active) return undefined;
-            tier = desiredTier === "ultrafast" ? "ultrafast" : this.serviceTier;
+            return "default";
         }
+        if (!this.isTierActive(desiredTier, ctx, cfg)) return undefined;
+        return desiredTier === "ultrafast" ? "ultrafast" : this.serviceTier;
+    }
+
+    injectProviderPayload(
+        event: BeforeProviderRequestEvent,
+        ctx: FastContext,
+        cfg: FastConfig,
+    ): Record<string, unknown> | undefined {
+        const payload = event.payload;
+        if (!isRecord(payload) || !ctx.model || payload.model !== ctx.model.id)
+            return undefined;
+        this.applyDesiredState(ctx, cfg);
+        const tier = this.payloadTier(ctx, cfg);
+        if (!tier) return undefined;
         this.lastInjection = {
             at: new Date().toISOString(),
             model: `${ctx.model.provider}/${ctx.model.id}`,

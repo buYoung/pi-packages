@@ -1,9 +1,9 @@
 import { join, relative, resolve } from "node:path";
 import type { ExtensionToolContext } from "@earendil-works/pi-coding-agent";
 import type { Mask } from "../runtime/masking.ts";
-import type { ToolRegistry } from "../runtime/mcp.ts";
 import type { ModelLevels, RecordUsage, WorkerEvents } from "../runtime/model.ts";
 import type { RunObserver } from "../runtime/run-observer.ts";
+import type { ToolRegistry } from "../runtime/tools.ts";
 import { atomicWrite, bounded, parse, string } from "../runtime/values.ts";
 import { checkedArtifact, completed, deliverable } from "./deliverable.ts";
 import { documentReview } from "./document.ts";

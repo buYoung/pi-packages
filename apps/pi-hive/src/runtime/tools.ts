@@ -1,13 +1,26 @@
 import { lstatSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
-import type { ExtensionToolContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionToolContext } from "@earendil-works/pi-coding-agent";
+import { launchesAgent, workerCall } from "./delegation.ts";
+import { imageDeclaration, imageInputs } from "./images.ts";
 import { diagnoseMaskedMutation, hasMarker } from "./masking.ts";
-import { isMcp, readOnlyMcp, type ToolRegistry } from "./mcp.ts";
+import { isMcp, readOnlyMcp } from "./mcp.ts";
 import type { Action } from "./model.ts";
 import { fallbackSearchTools, type SearchToolName } from "./search-tools.ts";
 import { string } from "./values.ts";
 
 export type Access = "read" | "test" | "write" | "files";
+
+export interface ToolRegistry extends Pick<ExtensionAPI, "getAllTools"> {
+  canGenerateImages?: () => boolean;
+}
+
+export function workerRegistry(pi: ExtensionAPI, imageGrant: () => boolean): ToolRegistry {
+  return {
+    getAllTools: () => pi.getAllTools(),
+    canGenerateImages: () => imageGrant() && pi.getActiveTools().includes("image_gen"),
+  };
+}
 
 // An explicit restriction can only narrow the host's tool grant.
 export function forbidsShell(task: string) {
@@ -73,12 +86,19 @@ export function hostTools(
   if (registry && sameCheckout && tools.some((tool) => isMcp(tool.name)) && host.isProjectTrusted()) {
     for (const tool of registry.getAllTools()) if (readOnlyMcp(tool)) allowed.add(tool.name);
   }
+  const canGenerate = () =>
+    (access === "write" || (access === "files" && !!owns)) &&
+    registry?.canGenerateImages?.() &&
+    host.isProjectTrusted() &&
+    host.tools.some((item) => item.name === "image_gen");
+  if (canGenerate()) allowed.add("image_gen");
   const mapped: Action[] = tools
     .filter((tool) => allowed.has(tool.name))
     .map((tool) => ({
       name: tool.name,
-      description: tool.description,
-      parameters: tool.parameters,
+      ...(tool.name === "image_gen"
+        ? imageDeclaration(tool.parameters)
+        : { description: tool.description, parameters: tool.parameters }),
       async run(raw, signal, masked, maskedReason, onOutput) {
         signal.throwIfAborted();
         const args = { ...raw };
@@ -93,8 +113,18 @@ export function hostTools(
           )
             throw new Error("This MCP tool is no longer available to the worker.");
         }
-        if (["edit", "write", "bash"].includes(tool.name) && (masked || hasMarker(JSON.stringify(args))))
+        if (["edit", "write", "bash", "image_gen"].includes(tool.name) && (masked || hasMarker(JSON.stringify(args))))
           throw new Error(maskedReason || diagnoseMaskedMutation(raw, args));
+        if (tool.name === "image_gen") {
+          if (!canGenerate()) throw new Error("Image generation is no longer available to the worker.");
+          imageInputs(
+            args,
+            (path) => localPath(cwd, path),
+            host.tools.some((item) => item.name === "read"),
+          );
+        }
+        if (tool.name === "bash" && launchesAgent(string(args.command, "command")))
+          throw new Error("Workers cannot launch external agents.");
         if (["read", "edit", "write", "ls", "grep", "find"].includes(tool.name)) {
           const target = localPath(cwd, string(args.path ?? ".", "path"));
           if (
@@ -109,17 +139,24 @@ export function hostTools(
           const dir = `'${cwd.replaceAll("'", "'\\''")}'`;
           args.command = `cd -- ${dir} && (\n${string(args.command, "command")}\n)`;
         }
-        const outcome = await host.executeTool(tool.name, args, {
-          signal,
-          onUpdate: onOutput
-            ? (partial) => {
-                const chunk = partial.content.map((p) => (p.type === "text" ? p.text : "[image]")).join("\n");
-                if (chunk) onOutput(chunk);
-              }
-            : undefined,
-        });
+        const outcome = await workerCall(tool.name, () =>
+          host.executeTool(tool.name, args, {
+            signal,
+            onUpdate: onOutput
+              ? (partial) => {
+                  const chunk = partial.content.map((p) => (p.type === "text" ? p.text : "[image]")).join("\n");
+                  if (chunk) onOutput(chunk);
+                }
+              : undefined,
+          }),
+        );
         const text = outcome.result.content.map((p) => (p.type === "text" ? p.text : "[image]")).join("\n");
         if (outcome.isError) throw new Error(text || `${tool.name} failed.`);
+        if (tool.name === "image_gen") {
+          const details = outcome.result.details as { savedPath?: string } | undefined;
+          if (!details?.savedPath) throw new Error("No saved image path was returned.");
+          return details.savedPath;
+        }
         return text;
       },
     }));

@@ -7,7 +7,6 @@ import type { ExtensionToolContext } from "@earendil-works/pi-coding-agent";
 import { BoostEvidence } from "./boost-evidence.ts";
 import { preferences, type Selection } from "./models/preferences.ts";
 import { builtin, type Mask, maskedError } from "./runtime/masking.ts";
-import type { ToolRegistry } from "./runtime/mcp.ts";
 import {
   type Action,
   type ModelLevels,
@@ -19,7 +18,7 @@ import {
 } from "./runtime/model.ts";
 import { fileIn, fileKey } from "./runtime/ownership.ts";
 import type { RunObserver } from "./runtime/run-observer.ts";
-import { type Access, forbidsShell, hostTools } from "./runtime/tools.ts";
+import { type Access, forbidsShell, hostTools, type ToolRegistry } from "./runtime/tools.ts";
 import { atomicWrite, bounded, digest, object, parse, schema, string, text } from "./runtime/values.ts";
 
 const runFile = promisify(execFile);
