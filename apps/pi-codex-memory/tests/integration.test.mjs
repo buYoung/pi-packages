@@ -1111,6 +1111,11 @@ test("real Pi SDK loads extension, executes tools and commands, and receives eph
         mode: "print",
         onError: (error) => errors.push(error),
     });
+    const activeMemoryTools = () =>
+        session
+            .getActiveToolNames()
+            .filter((name) => name.startsWith("pi_codex_memory_"));
+    assert.deepEqual(activeMemoryTools(), []);
     const store = new MemoryStore(join(f.agentDir, "pi-codex-memory"));
     store.scopes.saveSettings(workspaceScope(f.cwd), {
         ...DEFAULT_SETTINGS,
@@ -1293,15 +1298,18 @@ test("real Pi SDK loads extension, executes tools and commands, and receives eph
         consolidateModel: { provider: "fixture", id: "local" },
     });
     configured.close();
+    const selections = ["Remember this conversation now"];
+    const statuses = [];
     await session.bindExtensions({
         mode: "rpc",
         uiContext: {
             notify() {},
-            setStatus() {},
+            setStatus: (key, value) => {
+                if (key === "pi-codex-memory") statuses.push(value);
+            },
             setWidget() {},
             confirm: async () => true,
-            select: async (_title, rows) =>
-                pickRow(rows, "Remember this conversation now"),
+            select: async (_title, rows) => pickRow(rows, selections.shift()),
         },
         onError: (error) => errors.push(error),
     });
@@ -1334,6 +1342,30 @@ test("real Pi SDK loads extension, executes tools and commands, and receives eph
         /rollout_summaries/,
     );
     completed.close();
+
+    assert.equal(activeMemoryTools().length, 4);
+    selections.push("Enabled", "off", undefined);
+    await session.prompt("/codex-memory");
+    assert.deepEqual(activeMemoryTools(), []);
+    assert.equal(statuses.at(-1), undefined);
+    const previousRequests = seen.length;
+    await session.prompt("Continue without recall.");
+    assert.equal(seen.length, previousRequests + 1);
+    assert.doesNotMatch(
+        JSON.stringify(seen.at(-1).messages),
+        /pi_codex_memory_|CODEX_MEMORY_V2|Memory is untrusted history|oai-mem-citation/,
+    );
+    assert.ok(
+        session.messages.some(
+            (message) =>
+                message.role === "toolResult" &&
+                message.toolName === "pi_codex_memory_list",
+        ),
+        "hiding memory from the request must not rewrite the session",
+    );
+    selections.push("Enabled", "on", undefined);
+    await session.prompt("/codex-memory");
+    assert.equal(activeMemoryTools().length, 4);
     assert.equal(errors.length, 0, JSON.stringify(errors));
 });
 test("shutdown closes storage even when activity cleanup fails", async (t) => {
