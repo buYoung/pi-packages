@@ -1,6 +1,6 @@
 # Changelog
 
-## UNRELEASED
+## 0.14.17 — 2026-12-26
 
 ### Improved
 
