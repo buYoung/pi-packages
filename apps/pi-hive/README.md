@@ -89,6 +89,22 @@ New workers use project settings before global settings. Within each scope, a ro
 
 For thinking levels, **Default** uses the level set for that model in `--models`, then Pi’s per-model setting, then the current session’s level.
 
+## Worker extensions
+
+Workers use the session's project instructions and their own tool list, not the parent model's full prompt. With `@buyong/pi-codex-fast-mode` loaded, the session, model and global speed settings apply to each supported worker model.
+
+To allow image generation for one request, load `@buyong/pi-codex-image-gen` in Pi and put `[image-gen]` first:
+
+```text
+/boost [image-gen] Generate a cover and put its saved path in cover.md.
+/teamwork [image-gen] [skip-interview] Generate a cover and update cover.md.
+/swarm [image-gen] Assign cover.md to a worker to generate and link a cover.
+```
+
+For a plain message asking for Boost or Swarm, start the message with `[image-gen]`. Only workers with write access can use an active `image_gen` tool. Boost file restrictions disable it. Each call can incur charges. Workers can reference readable images in their workspace, not images from the parent conversation. They receive the saved path, not the image data. Repeat the prefix for a new request, including a Swarm follow-up.
+
+Hive's own delegation still works. Workers cannot start another Hive run or call external agent tools through Pi, even through another tool. Hive filters agent-related MCP names and rejects explicit shell launches such as `pi`, `claude` and `codex`. This does not isolate arbitrary scripts or third-party extensions.
+
 ## Execution and storage
 
 Pi records worker usage by workflow: `boost_run`, `swarm_run`, `teamwork_run` and `learn_run`. The first three are also model tools. `/learn` runs directly and does not expose a tool that can apply a proposal.

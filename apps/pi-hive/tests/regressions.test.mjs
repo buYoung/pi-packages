@@ -21,7 +21,7 @@ import { boost } from "../src/boost.ts";
 import register from "../src/index.ts";
 import { learn } from "../src/learn.ts";
 import { preferences, saveSelection } from "../src/models/preferences.ts";
-import { workerContext } from "../src/runtime/context.ts";
+import { rememberWorkerContext, workerContext } from "../src/runtime/context.ts";
 import { builtin, diagnoseMaskedMutation } from "../src/runtime/masking.ts";
 import { answer, Worker } from "../src/runtime/model.ts";
 import { covers, readPage } from "../src/runtime/read-evidence.ts";
@@ -524,6 +524,34 @@ test("Learn rejects a skill that Pi cannot load", async (t) => {
   const ctx = { ...host, hasUI: true, ui: { select: async () => "Apply" } };
   await assert.rejects(learn(ctx, "new skill", join(cwd, "proposal"), new AbortController().signal), /description/);
   assert.ok(!existsSync(join(cwd, ".agents/skills/example/SKILL.md")));
+});
+
+test("a worker's web search cannot dispatch a nested subagent, but a parent search can", async (t) => {
+  const { host } = fixture(isolatedProject(t));
+  const hooks = new Map();
+  register({
+    registerCommand() {},
+    registerTool() {},
+    registerShortcut() {},
+    on: (name, handler) => hooks.set(name, handler),
+  });
+  host.tools = ["web_search", "subagent"].map((name) => ({ name, description: name, parameters: {} }));
+  const call = hooks.get("tool_call");
+  host.executeTool = async (toolName) => {
+    const search = { toolName, toolCallId: "search", parentToolCallId: "root" };
+    assert.equal(await call(search, host), undefined);
+    const result = await call({ toolName: "subagent", toolCallId: "child", parentToolCallId: "search" }, host);
+    return { result: { content: [{ type: "text", text: result?.block ? "blocked" : "executed" }] } };
+  };
+  const actions = hostTools(host, "read");
+  assert.ok(!actions.some((action) => action.name === "subagent"));
+  const search = actions.find((action) => action.name === "web_search");
+  const [worker, parent] = await Promise.all([
+    search.run({}, new AbortController().signal),
+    host.executeTool("web_search"),
+  ]);
+  assert.equal(worker, "blocked");
+  assert.equal(parent.result.content[0].text, "executed");
 });
 
 test("Swarm exposes board tools before the provider captures its first tool list", async (t) => {
@@ -1535,6 +1563,11 @@ test("Worker leanPrompt omits host prompt without disableContinuation while stan
   const cwd = isolatedProject(t);
   const { host, model } = fixture(cwd);
   host.getSystemPrompt = () => "HOST_SYSTEM_PROMPT_SENTINEL";
+  rememberWorkerContext(host, {
+    contextFiles: [{ path: "AGENTS.md", content: "PROJECT_RULE" }],
+    toolGuidelines: { subagent: ["PARENT_ONLY"] },
+    skills: [{ name: "imagegen" }],
+  });
   const seen = [];
   const capture = (text) => (context, options) => {
     seen.push({
@@ -1567,7 +1600,8 @@ test("Worker leanPrompt omits host prompt without disableContinuation while stan
 
   const read = { name: "read", parameters: { type: "object", properties: {} }, run: async () => "ok" };
   await worker.ask("Inspect repo", [read], new AbortController().signal);
-  assert.match(seen[1].systemPrompt, /HOST_SYSTEM_PROMPT_SENTINEL/);
+  assert.doesNotMatch(seen[1].systemPrompt, /HOST_SYSTEM_PROMPT_SENTINEL|PARENT_ONLY|imagegen/);
+  assert.match(seen[1].systemPrompt, /PROJECT_RULE/);
   assert.match(seen[1].systemPrompt, /File tools are confined to Working directory/);
   assert.deepEqual(seen[1].tools, ["read"]);
   assert.equal(seen[1].cacheRetention, undefined);
