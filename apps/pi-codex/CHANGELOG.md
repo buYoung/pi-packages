@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.8.2] - 2026-12-26
+
 ### New
 
 - Fast Mode applies the selected speed to supported Hive worker models without changing the parent session’s status.
