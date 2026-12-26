@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.3.4] - 2026-12-26
+
+### Improved
+
+- The status bar no longer shows `Memory: off`. The `Memory:` indicator appears only while memory is on.
+
 ### Fixed
 
 - When Memory is off, the model no longer receives memory tools, instructions or earlier memory tool calls and results. Saved history and slash commands remain available.
