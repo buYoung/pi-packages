@@ -9,14 +9,13 @@ export function imageDeclaration(parameters: Tool["parameters"]) {
   const properties = { ...(parameters as { properties?: Record<string, unknown> }).properties };
   delete properties.num_last_images_to_include;
   return {
-    description:
-      "Generate an image or edit workspace images by path. Returns the saved artifact path. Do not regenerate a completed artifact.",
+    description: "Generate or edit workspace images by path. Reuse the saved image instead of regenerating it.",
     parameters: { ...parameters, properties },
   };
 }
 
 export function imageInputs(args: Record<string, unknown>, local: (path: string) => string, canRead: boolean) {
-  // image_gen runs in the parent. Its recent images belong to that conversation, not this worker.
+  // Recent images belong to the parent conversation.
   if (args.num_last_images_to_include != null) throw new Error("Workers cannot use parent conversation images.");
   const paths = args.referenced_image_paths;
   if (paths == null) return;

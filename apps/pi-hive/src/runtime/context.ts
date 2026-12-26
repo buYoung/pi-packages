@@ -7,8 +7,7 @@ import {
   type SessionManager,
 } from "@earendil-works/pi-coding-agent";
 
-// Only before_agent_start has structured project context. A tool context exposes
-// the full rendered parent prompt, including unrelated skills and agent tools.
+// Capture structured project context before Pi merges in unrelated parent tools and skills.
 type ProjectContext = Pick<BuildSystemPromptOptions, "contextFiles" | "toolGuidelines">;
 const projects = new WeakMap<ExtensionContext["sessionManager"], ProjectContext>();
 
@@ -26,8 +25,7 @@ export function workerContextPrompt(host: ExtensionContext, tools: Tool[]) {
   ].join("\n\n");
 }
 
-// Keep only the active branch's model-visible context, not the parent's unmasked
-// session file, extension records, or an in-flight tool batch.
+// Fork only model-visible messages and complete tool batches from the active branch.
 export function replay(session: SessionManager) {
   const messages = convertToLlm(session.buildSessionContext().messages).filter((m) => m.role !== "system");
   const complete: Message[] = [];
@@ -85,8 +83,7 @@ export function workerContext(
   const reserve = Math.min(maxOutput, Math.ceil(window / 4));
   const baseOverhead = textTokens(prompt) + textTokens(JSON.stringify(tools)) + 128;
   const baseCosts = messages.map(messageTokens);
-  // Calibrate proportionally against the latest measured prompt tokens so hidden provider
-  // overhead or dense tokenizations do not overflow the model's context window.
+  // Account for provider overhead and tokenization using the last measured prompt.
   let scale = 1;
   for (let i = messages.length - 1; i >= 0; i--) {
     const m = messages[i];

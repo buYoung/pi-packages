@@ -10,8 +10,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import type { WorkerCall } from "./model.ts";
 
-// These two extensions store the entire plan in the calling session. Calling
-// the parent's instance can overwrite another worker's (or the user's) plan.
+// Both planners store tasks in the caller's session. Sharing it would overwrite other lists.
 export function localTodo(tool: ToolInfo) {
   return (
     tool.name === "todo" &&
@@ -21,8 +20,7 @@ export function localTodo(tool: ToolInfo) {
   );
 }
 
-// Load only the selected session-local planner, with no UI, other extensions,
-// commands or nested executors. Both planners restore from tool-result details.
+// Restore only this planner from the worker's tool results.
 export async function runTodo(
   host: ExtensionToolContext,
   path: string,

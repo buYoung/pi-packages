@@ -17,7 +17,6 @@ import { FastController } from "./fast-controller.js";
 import { type ModelSpeedSetting, showFastSettings } from "./fast-ui.js";
 import { ServiceTierCatalog } from "./service-tier-catalog.js";
 
-const SERVICE_TIER = "priority";
 const COMMAND_NAME = "codex-fast";
 const STATUS_KEY = "codex-fast-mode";
 const SETTINGS_DIRECTORY = "codex-fast-mode";
@@ -77,7 +76,7 @@ function compareModelSettings(
 
 export default function codexFastModeExtension(pi: ExtensionAPI): void {
     const catalog = new ServiceTierCatalog();
-    const fastController = new FastController(catalog, SERVICE_TIER);
+    const fastController = new FastController(catalog);
     let cfg: FastConfig = { ...DEFAULT_CONFIG };
     let store: FastSettingsStore | undefined;
     let sessionLifetime: AbortController | undefined;
@@ -98,7 +97,7 @@ export default function codexFastModeExtension(pi: ExtensionAPI): void {
                   : "Unsupported by this model; preference retained";
         const source =
             fastController.sessionTier !== undefined
-                ? "session speed overrides saved model/global speeds"
+                ? "session override"
                 : ctx.model &&
                     fastController.getModelTier(
                         `${ctx.model.provider}/${ctx.model.id}`,
@@ -117,14 +116,14 @@ export default function codexFastModeExtension(pi: ExtensionAPI): void {
                 `Global speed: ${fastController.desiredTier}`,
                 fastController.sessionTier === undefined
                     ? "Session speed: not set"
-                    : `Session speed: ${fastController.sessionTier} · overrides saved model/global speeds; never saved`,
+                    : `Session speed: ${fastController.sessionTier} · not saved`,
                 `Settings: ${store?.settingsPath ?? defaultSettingsPath()}`,
                 cfg.persistState
-                    ? "Global/model speed changes are saved to the settings file."
-                    : "Global/model speed changes apply only to this session.",
+                    ? "Global and model speeds are saved."
+                    : "Global and model speeds apply to this session only.",
                 last
-                    ? `Last payload injection: ${last.at} · ${last.model} · ${last.tier} (request only; server processing and billing not verified)`
-                    : "No service tier has been injected into a request during this session.",
+                    ? `Last payload injection: ${last.at} · ${last.model} · ${last.tier} (processing and billing unverified)`
+                    : "Last payload injection: none this session",
             ].join("\n"),
         );
     };
@@ -146,8 +145,7 @@ export default function codexFastModeExtension(pi: ExtensionAPI): void {
     ): Promise<void> => {
         await ctx.waitForIdle();
         const previous = fastController.snapshot();
-        if (tier === "ultrafast") fastController.setDesired(tier, ctx, cfg);
-        else fastController.setActive(tier === "fast", ctx, cfg);
+        fastController.setDesired(tier, ctx, cfg);
         try {
             if (cfg.persistState && store)
                 await store.persist(fastController.persistedState(ctx, cfg));
@@ -178,16 +176,8 @@ export default function codexFastModeExtension(pi: ExtensionAPI): void {
             );
             if (!model) throw new Error(`Model not found: ${modelKey}`);
             const modelContext = { model, modelRegistry: ctx.modelRegistry };
-            const canRequestFast = fastController.supportsFast(
-                modelContext,
-                cfg,
-            );
-            const canRequestUltrafast =
-                fastController.supportsUltrafast(modelContext);
             if (
-                (!canRequestFast && !canRequestUltrafast) ||
-                (tier === "fast" && !canRequestFast) ||
-                (tier === "ultrafast" && !canRequestUltrafast)
+                !fastController.availableTiers(modelContext, cfg).includes(tier)
             )
                 throw new Error(
                     `Speed ${tier} is unavailable for ${modelKey} with the current provider configuration.`,
@@ -261,12 +251,11 @@ export default function codexFastModeExtension(pi: ExtensionAPI): void {
         const modelSettings: ModelSpeedSetting[] = [];
         for (const [key, model] of models) {
             const modelContext = { model, modelRegistry: ctx.modelRegistry };
-            const availableTiers: ServiceTier[] = ["standard"];
-            if (fastController.supportsFast(modelContext, cfg))
-                availableTiers.push("fast");
-            if (fastController.supportsUltrafast(modelContext))
-                availableTiers.push("ultrafast");
-            if (availableTiers.length > 1)
+            const availableTiers = fastController.availableTiers(
+                modelContext,
+                cfg,
+            );
+            if (availableTiers.length)
                 modelSettings.push({
                     model: key,
                     isCurrentModel: key === currentModel,
@@ -391,6 +380,7 @@ export default function codexFastModeExtension(pi: ExtensionAPI): void {
         );
         updateStatus(ctx);
         const sessionId = ctx.sessionManager.getSessionId();
+        const { modelRegistry } = ctx;
         const detach = pi.events.on(
             "pi-codex-fast-mode:worker-tier",
             (query) => {
@@ -402,20 +392,16 @@ export default function codexFastModeExtension(pi: ExtensionAPI): void {
                     typeof query.provide !== "function"
                 )
                     return;
-                const model = ctx.modelRegistry.find(
-                    query.provider,
-                    query.modelId,
-                );
+                const model = modelRegistry.find(query.provider, query.modelId);
                 if (!model) return;
                 query.provide(
-                    catalog.ready.then(() =>
-                        lifetime.signal.aborted
-                            ? undefined
-                            : fastController.payloadTier(
-                                  { model, modelRegistry: ctx.modelRegistry },
-                                  cfg,
-                              ),
-                    ),
+                    catalog.ready.then(() => {
+                        if (lifetime.signal.aborted) return undefined;
+                        return fastController.payloadTier(
+                            { model, modelRegistry },
+                            cfg,
+                        );
+                    }),
                 );
             },
         );

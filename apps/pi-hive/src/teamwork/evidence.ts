@@ -106,8 +106,7 @@ function splitShellSegments(command: string): string[] | undefined {
   return segments.filter(Boolean);
 }
 
-// Pure read-only shell inspection (e.g. `grep`/`sed -n`/`cat`/`ls` when host has no grep/find tools).
-// Never qualifies as a verification checkCommand and never permanently wedges failedCommands on 0-match exit 1.
+// Read-only probes are not checks. A grep with no matches must not block delivery.
 export function isReadOnlyShell(command: string) {
   const segments = splitShellSegments(command.trim());
   if (!segments?.length) return false;
@@ -194,9 +193,7 @@ export class Evidence {
     );
   }
 
-  // Gate 2 auditors run after Gate 1 has already passed canonical checks on an unchanged tree.
-  // Exploratory bash probes are cleared once a subsequent substantive checkCommand succeeds,
-  // while failed writes, control errors, masked/ad-hoc bash, or trailing failed checks still block.
+  // A later successful check can clear an exploratory failure, but not a failed write.
   get hasBlockingAuditFailure() {
     return (
       this.failedWrites.size > 0 ||
@@ -268,7 +265,7 @@ export class Evidence {
   observe(action: Action, cwd: string, mask: Mask): Action {
     return {
       ...action,
-      run: async (input, signal, masked, maskedReason, onOutput, owner) => {
+      run: async (input, signal, masked, ...rest) => {
         const reading = action.name === "read";
         const writing = action.name === "write" || action.name === "edit";
         const pendingBash =
@@ -285,7 +282,7 @@ export class Evidence {
           readPath = reading ? resolve(cwd, string(input.path, "path")) : undefined;
           for (const target of targets) fileIn(cwd, target);
           before = readPath ? fileVersion(readPath) : undefined;
-          result = await action.run(input, signal, masked, maskedReason, onOutput, owner);
+          result = await action.run(input, signal, masked, ...rest);
         } catch (error) {
           if (!signal.aborted) {
             if (writing) {

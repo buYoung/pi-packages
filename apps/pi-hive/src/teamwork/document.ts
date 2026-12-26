@@ -57,7 +57,7 @@ export async function documentReview(team: Team, lead: Member, task: string, dir
   const map = sourceMap(
     await team.run(
       ingestor,
-      `${task}\nRead every supplied file in full with read. Use pages as needed, omitting limit at EOF. Divide all lines into 1 to 12 contiguous nonoverlapping ranges in order. Use "path entirety" for a whole file. If incomplete, explain in missing. Return only the map, not review findings. JSON only: {"segments":["relative/path 1-20","relative/path 21-32"],"missing":""}.`,
+      `${task}\nRead every file in full with read. Omit limit on the final page. Split all lines into 1–12 consecutive, nonoverlapping ranges. Use "path entirety" for a whole file. Describe gaps in missing. Return only JSON: {"segments":["relative/path 1-20","relative/path 21-32"],"missing":""}.`,
       inspect,
     ),
   );
@@ -117,7 +117,7 @@ export async function documentReview(team: Team, lead: Member, task: string, dir
   const findings = reviews.map(({ review, completed }) => ({ range: completed.range, review }));
   const report = await team.run(
     lead,
-    `${task}\nHive completed ingestion, two independent reads per range, coverage checks and synthesis. Write the final review in the user's language. Cite the source for each finding and preserve uncertainty. Return the findings in Markdown without attributing them to workers or narrating the review process.\n${JSON.stringify(findings)}`,
+    `${task}\nWrite the review in Markdown in the user's language. Cite each finding and note uncertainty. Omit worker names and process details.\n${JSON.stringify(findings)}`,
     inspect,
   );
   const file = join(dir, "DOCUMENT_REVIEW_REPORT.md");
