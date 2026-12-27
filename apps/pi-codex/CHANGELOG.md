@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### Improved
+
+- With `/persistent on`, Pi asks GPT-6.3 Astra to return to unfinished work after answering a follow-up, and to check that every active request is done before it finishes.
+- On Codex, Persistent mode tells the model the current time as a task runs.
+- On Codex, a single `codex_sleep` wait is now limited to 12 hours.
+
+### Fixed
+
+- On Codex, Persistent mode no longer stops when the model signals that its turn is unfinished without calling a tool.
+
 ## [0.8.2] - 2026-12-26
 
 ### New
