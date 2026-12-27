@@ -10,7 +10,7 @@ Release and CI workflow for public packages in `pi-packages`.
 
 - On pull requests and pushes to `main`, CI builds, packs, lints, type-checks, and runs unit tests for each changed public package.
 - Changes to the lockfile, workspace catalog, shared code, shared check settings, or the workflow verify every public package.
-- Changes affecting `pi-codex-auto-review` (or `pi-codex` releases) also run macOS and Windows checks; changes affecting `pi-ollama-cloud` also run a latest-Pi compatibility check.
+- All checks run on Ubuntu; changes affecting `pi-ollama-cloud` also run a latest-Pi compatibility check.
 - When a commit pushed to `main` carries a package release tag (as after `pnpm release`), the `main` run skips that package because the tag run checks it.
 - Manual (`workflow_dispatch`) runs verify only and never publish.
 

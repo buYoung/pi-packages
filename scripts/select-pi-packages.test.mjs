@@ -143,7 +143,6 @@ test("selects a changed component and its bundle, not its unchanged dependencies
   f.commit();
   const selected = f.select();
   expectNames(selected, [memory, bundle]);
-  assert.equal(selected["check-auto-review-platforms"], "false");
   assert.equal(selected["check-selection"], "false");
 });
 
@@ -151,9 +150,7 @@ test("selects a shared library and its transitive consumers", (t) => {
   const f = fixture(t);
   f.put("packages/redact/index.js", "export const changed = true;\n");
   f.commit();
-  const selected = f.select();
-  expectNames(selected, [redact, redactApp, memory, review, bundle]);
-  assert.equal(selected["check-auto-review-platforms"], "true");
+  expectNames(f.select(), [redact, redactApp, memory, review, bundle]);
 });
 
 test("follows private workspace devDependencies and optionalDependencies", (t) => {
@@ -224,9 +221,7 @@ test("shared archive scripts select callers and their dependents only", (t) => {
   const f = fixture(t);
   f.put("scripts/codex/check-package.mjs", "// changed shared archive checker\n");
   f.commit();
-  const selected = f.select();
-  expectNames(selected, [redact, redactApp, memory, review, bundle]);
-  assert.equal(selected["check-auto-review-platforms"], "false");
+  expectNames(f.select(), [redact, redactApp, memory, review, bundle]);
 });
 
 test("root documentation has an empty matrix", (t) => {
@@ -265,11 +260,9 @@ test("branch pushes leave a package released at the tip to its tag run", (t) => 
   f.put("apps/pi-ollama-cloud/index.js", "export const changed = true;\n");
   f.commit();
   const push = () => f.select("push", { before: f.base }, "refs/heads/main");
-  assert.equal(push()["check-auto-review-platforms"], "true");
+  expectNames(push(), [review, bundle, ollama]);
   f.git("tag", "pi-codex-auto-review-v1.0.0");
-  const selected = push();
-  expectNames(selected, [bundle, ollama]);
-  assert.equal(selected["check-auto-review-platforms"], "false");
+  expectNames(push(), [bundle, ollama]);
   expectNames(f.select(), [review, bundle, ollama]);
 });
 
@@ -284,7 +277,6 @@ test("release tags select exactly the tagged package", (t) => {
   const selected = f.select("push", {}, "refs/tags/pi-codex-v1.0.0");
   expectNames(selected, [bundle]);
   assert.equal(selected["is-release"], "true");
-  assert.equal(selected["check-auto-review-platforms"], "true");
   assert.throws(() => f.select("push", {}, "refs/tags/pi-codex-v9.0.0"), /must match exactly one release target/);
 });
 

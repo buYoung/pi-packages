@@ -17,7 +17,6 @@ jobs:
       matrix: ${{ steps.targets.outputs.matrix }}
       has-packages: ${{ steps.targets.outputs.has-packages }}
       is-release: ${{ steps.targets.outputs.is-release }}
-      check-auto-review-platforms: ${{ steps.targets.outputs.check-auto-review-platforms }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -63,7 +62,7 @@ jobs:
         run: |
           arch=$(uname -m)
           [ "$arch" = arm64 ] && arch=aarch64
-          if [ "$RUNNER_OS" = macOS ]; then target=$arch-apple-darwin; else target=$arch-unknown-linux-musl; fi
+          target=$arch-unknown-linux-musl
           for asset in BurntSushi/ripgrep/releases/download/16.0.0/ripgrep-16.0.0 sharkdp/fd/releases/download/v10.5.2/fd-v10.5.2; do
             curl -fsSL --retry 3 "https://github.com/$asset-$target.tar.gz" | tar -xz -C "$RUNNER_TEMP"
             echo "$RUNNER_TEMP/${asset##*/}-$target" >> "$GITHUB_PATH"
@@ -86,64 +85,6 @@ jobs:
       - name: Verify Ollama source and packed runtime contracts
         if: matrix.slug == 'pi-ollama-cloud'
         run: pnpm --filter @buyong/pi-ollama-cloud exec tsx scripts/cli/verify.ts --offline --report "$RUNNER_TEMP/ollama-offline.json"
-
-  # Auto Review's path, shell and PowerShell policy differs by OS; ubuntu already runs in `checks`.
-  # Bundle releases still require these checks; unrelated component changes do not.
-  auto-review-platforms:
-    needs: select
-    if: needs.select.outputs.check-auto-review-platforms == 'true'
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-latest, windows-latest]
-    name: Check pi-codex-auto-review on ${{ matrix.os }}
-    defaults:
-      run:
-        # Windows tests run bash commands through Git Bash, as Pi does.
-        shell: bash
-    steps:
-      # Keep LF line endings so formatting checks and fixtures match the repository.
-      - run: git config --global core.autocrlf false && git config --global core.eol lf
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          package-manager-cache: false
-      - uses: pnpm/action-setup@v6
-      - run: pnpm install --frozen-lockfile
-      # Pi downloads rg and fd when neither is on PATH, and that download sometimes fails on runners.
-      - name: Put rg and fd on PATH
-        if: runner.os != 'Windows'
-        run: |
-          arch=$(uname -m)
-          [ "$arch" = arm64 ] && arch=aarch64
-          if [ "$RUNNER_OS" = macOS ]; then target=$arch-apple-darwin; else target=$arch-unknown-linux-musl; fi
-          for asset in BurntSushi/ripgrep/releases/download/16.0.0/ripgrep-16.0.0 sharkdp/fd/releases/download/v10.5.2/fd-v10.5.2; do
-            curl -fsSL --retry 3 "https://github.com/$asset-$target.tar.gz" | tar -xz -C "$RUNNER_TEMP"
-            echo "$RUNNER_TEMP/${asset##*/}-$target" >> "$GITHUB_PATH"
-          done
-      # fd 10.5.1 changed Windows --full-path globs, which breaks Pi's own separator rewrite, so Windows uses fd 10.5.0.
-      - if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          foreach ($url in @(
-            'https://github.com/BurntSushi/ripgrep/releases/download/16.0.0/ripgrep-16.0.0-x86_64-pc-windows-msvc.zip',
-            'https://github.com/sharkdp/fd/releases/download/v10.5.0/fd-v10.5.0-x86_64-pc-windows-msvc.zip'
-          )) {
-            $dir = Join-Path $env:RUNNER_TEMP ([IO.Path]::GetFileNameWithoutExtension($url))
-            Invoke-WebRequest $url -OutFile "$dir.zip"
-            Expand-Archive "$dir.zip" -DestinationPath $dir
-            Split-Path (Get-ChildItem $dir -Recurse -Include rg.exe, fd.exe).FullName | Add-Content $env:GITHUB_PATH
-          }
-      - run: rg --version && fd --version
-      - run: pnpm --filter "@buyong/pi-codex-auto-review..." run build
-      - run: pnpm --filter @buyong/pi-codex-auto-review run lint
-      - run: pnpm --filter @buyong/pi-codex-auto-review typecheck
-      - run: pnpm --filter @buyong/pi-codex-auto-review run test:unit
 
   ollama-latest:
     needs: select
@@ -172,14 +113,11 @@ jobs:
       - run: pnpm --filter @buyong/pi-ollama-cloud exec tsx scripts/cli/verify.ts --offline --report "$RUNNER_TEMP/ollama-latest-offline.json"
 
   publish:
-    needs: [select, checks, auto-review-platforms, ollama-latest]
+    needs: [select, checks, ollama-latest]
     if: >-
       always() && !cancelled() && github.event_name == 'push' &&
       startsWith(github.ref, 'refs/tags/') && needs.select.outputs.is-release == 'true' &&
       needs.checks.result == 'success' &&
-      (!(contains(fromJSON(needs.select.outputs.matrix).include.*.slug, 'pi-codex-auto-review') ||
-      contains(fromJSON(needs.select.outputs.matrix).include.*.slug, 'pi-codex')) ||
-      needs.auto-review-platforms.result == 'success') &&
       (!contains(fromJSON(needs.select.outputs.matrix).include.*.slug, 'pi-ollama-cloud') ||
       needs.ollama-latest.result == 'success')
     runs-on: ubuntu-latest

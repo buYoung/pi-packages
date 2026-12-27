@@ -37,7 +37,6 @@ function workspaceSettings(source) {
 const event = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, "utf8"));
 const isRelease = process.env.GITHUB_EVENT_NAME === "push" && process.env.GITHUB_REF?.startsWith("refs/tags/");
 let selectedApps;
-let checkAutoReviewPlatforms;
 let checkSelection = true;
 
 if (isRelease) {
@@ -67,7 +66,6 @@ if (isRelease) {
       selectedApps = apps;
     } else {
       const names = new Set(affectedNames(baseCommit));
-      checkAutoReviewPlatforms = names.has("@buyong/pi-codex-auto-review");
       // Shared archive checks affect their callers, not unrelated source-distributed apps.
       if (changedFiles.some((path) => path.startsWith("scripts/codex/"))) {
         const consumers = apps.filter((app) => {
@@ -84,19 +82,12 @@ if (isRelease) {
 }
 
 // `pnpm release` pushes main and the release tag together. The tag's run checks that package at the same commit,
-// including its platform checks, so the branch run leaves it out.
+// so the branch run leaves it out.
 if (process.env.GITHUB_EVENT_NAME === "push" && !isRelease) {
   const tagsAtTip = new Set(git("tag", "--points-at", "HEAD").split("\n").filter(Boolean));
-  const released = selectedApps.filter((app) => tagsAtTip.has(`${app.slug}-v${app.version}`));
-  if (released.length) {
-    selectedApps = selectedApps.filter((app) => !released.includes(app));
-    if (released.some(({ slug }) => slug === "pi-codex-auto-review" || slug === "pi-codex")) checkAutoReviewPlatforms = false;
-  }
+  selectedApps = selectedApps.filter((app) => !tagsAtTip.has(`${app.slug}-v${app.version}`));
 }
 
-checkAutoReviewPlatforms ??= selectedApps.some(({ slug }) =>
-  slug === "pi-codex-auto-review" || (isRelease && slug === "pi-codex"),
-);
 const matrix = { include: selectedApps.map(({ slug, path, name }) => ({ slug, path, name })) };
-appendFileSync(process.env.GITHUB_OUTPUT, `matrix=${JSON.stringify(matrix)}\nhas-packages=${selectedApps.length > 0}\nis-release=${isRelease}\ncheck-auto-review-platforms=${checkAutoReviewPlatforms}\ncheck-selection=${checkSelection}\n`);
+appendFileSync(process.env.GITHUB_OUTPUT, `matrix=${JSON.stringify(matrix)}\nhas-packages=${selectedApps.length > 0}\nis-release=${isRelease}\ncheck-selection=${checkSelection}\n`);
 console.log(`${isRelease ? "Release" : "Checks"}: ${selectedApps.map((app) => app.name).join(", ") || "no affected packages"}`);

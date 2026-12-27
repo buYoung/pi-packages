@@ -40,7 +40,7 @@ pnpm --filter "@buyong/pi-codex-auto-review..." build
 pnpm --filter @buyong/pi-codex-auto-review test:unit
 ```
 
-`test:unit`은 현재 운영체제에서 단위·통합·적합성·실행·종단 간 검증을 실행합니다. 로컬에서 통과해도 다른 플랫폼·이미지·실제 모델 결과를 대신하지 않습니다. 저장소 workflow는 이 패키지가 선택되면 Ubuntu·macOS·Windows(Git Bash)에서, Codex 통합 패키지만 선택되면 macOS·Windows에서만 같은 검증을 실행합니다. Windows 체크아웃은 LF 줄 끝을 유지합니다.
+`test:unit`은 현재 운영체제에서 단위·통합·적합성·실행·종단 간 검증을 실행합니다. 로컬에서 통과해도 다른 플랫폼·이미지·실제 모델 결과를 대신하지 않습니다. 저장소 workflow는 이 패키지가 선택되면 Ubuntu에서만 같은 검증을 실행합니다. Windows 전용 테스트는 Windows에서 직접 실행해야 하며, 이때 LF 줄 끝으로 체크아웃합니다.
 
 아래 과거 기록을 만든 Docker(`verify:docker`), 플랫폼(`verify:platform`, `verify:windows`), 증거(`verify:guard`) 명령은 이전 [pi-codex-auto-review](https://github.com/buYoung/pi-codex-auto-review) 저장소에 남아 있으며 이 저장소에는 없습니다.
 

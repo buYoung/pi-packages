@@ -10,7 +10,7 @@
 
 - PR과 `main` push에서 변경된 공개 패키지마다 빌드, 패키징, 린트, 타입 검사, 단위 테스트를 실행합니다.
 - 잠금 파일, 워크스페이스 catalog, 공용 코드, 공통 검사 설정, 워크플로가 바뀌면 모든 공개 패키지를 검증합니다.
-- `pi-codex-auto-review`에 영향을 주는 변경(또는 `pi-codex` 배포)은 macOS·Windows 검사를 추가로 실행하며, `pi-ollama-cloud` 변경은 최신 Pi 호환성 검사를 추가로 실행합니다.
+- 모든 검사는 Ubuntu에서 실행하며, `pi-ollama-cloud` 변경은 최신 Pi 호환성 검사를 추가로 실행합니다.
 - `pnpm release`처럼 `main` 커밋에 패키지 배포 태그가 함께 push되면 태그 실행이 해당 패키지를 검증하므로 `main` 실행에서는 건너뜁니다.
 - 수동(`workflow_dispatch`) 실행은 검증만 수행하며 배포하지 않습니다.
 

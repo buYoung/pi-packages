@@ -40,7 +40,7 @@ pnpm --filter "@buyong/pi-codex-auto-review..." build
 pnpm --filter @buyong/pi-codex-auto-review test:unit
 ```
 
-`test:unit` runs the unit, integration, conformance, execution, and end-to-end suites on the current operating system. A local pass does not replace other platform, image, or live model results. The repository workflow runs these checks on Ubuntu, macOS, and Windows (with Git Bash) when this package is selected, and on macOS and Windows only when just the Codex bundle is selected; Windows checkouts keep LF line endings.
+`test:unit` runs the unit, integration, conformance, execution, and end-to-end suites on the current operating system. A local pass does not replace other platform, image, or live model results. The repository workflow runs these checks only on Ubuntu when this package is selected. Run the Windows-only tests on a Windows machine, with a checkout that keeps LF line endings.
 
 The Docker (`verify:docker`), platform (`verify:platform`, `verify:windows`), and evidence (`verify:guard`) commands behind the historical records below remain in the previous [pi-codex-auto-review](https://github.com/buYoung/pi-codex-auto-review) repository and are not part of this repository.
 
