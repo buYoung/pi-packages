@@ -6,6 +6,7 @@ import type {
 
 const budgetMs = 24 * 60 * 60 * 1000;
 const renewWhenRemainingMs = budgetMs / 2;
+const maxSleepSeconds = 12 * 60 * 60;
 const inputCheckIntervalMs = 1000;
 const clockName = "codex_clock";
 const sleepName = "codex_sleep";
@@ -21,8 +22,7 @@ export class WorkClock {
     }
 
     // Only a provider request can renew the budget. Tool reads never move the deadline.
-    deadline(): string {
-        const nowMs = Date.now();
+    deadline(nowMs = Date.now()): string {
         if (
             this.#deadlineMs === undefined ||
             this.#deadlineMs - nowMs <= renewWhenRemainingMs
@@ -62,10 +62,10 @@ export class WorkClock {
             typeof seconds !== "number" ||
             !Number.isInteger(seconds) ||
             seconds < 1 ||
-            seconds > budgetMs / 1000
+            seconds > maxSleepSeconds
         ) {
             throw new Error(
-                "Sleep requires a positive whole number of seconds within the task budget.",
+                `Sleep requires a whole number of seconds from 1 to ${maxSleepSeconds}.`,
             );
         }
         const durationMs = seconds * 1000;
@@ -148,7 +148,7 @@ export function registerTimeTools(
         name: sleepName,
         label: "Codex sleep",
         description:
-            "Wait a whole number of seconds within the task deadline. New input interrupts the wait.",
+            "Wait up to 12 hours within the task deadline. New input interrupts the wait.",
         defaultActive: false,
         exposure: "model-only",
         annotations: {
@@ -162,7 +162,7 @@ export function registerTimeTools(
                 seconds: {
                     type: "integer",
                     minimum: 1,
-                    maximum: budgetMs / 1000,
+                    maximum: maxSleepSeconds,
                 },
             },
             required: ["seconds"],

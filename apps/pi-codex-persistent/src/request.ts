@@ -1,11 +1,15 @@
-import { astraInstructions, persistentInstructions } from "./prompts.js";
+import { CodexContext } from "./codex-context.js";
+import { developerMessage, hostedInstructions } from "./prompts.js";
 import { isRecord, TimingHistory } from "./timing.js";
 
-// Pi can put a fixed effort before historical replies as well as at the end
-// of the input. Keep any other settings carried by the same update.
-function withoutEffortUpdates(input: unknown[]): unknown[] {
+// A retry may already contain our Codex context. Remove it before measuring
+// replay offsets. Preserve Pi's other instructions and non-effort settings.
+function prepareInput(input: unknown[], codex?: CodexContext): unknown[] {
     const items: unknown[] = [];
     for (const item of input) {
+        const text = developerText(item);
+        if (text && codex?.wasInjected(text)) continue;
+
         if (
             !isRecord(item) ||
             item.type !== "configuration_update" ||
@@ -26,43 +30,42 @@ function withoutEffortUpdates(input: unknown[]): unknown[] {
     return items;
 }
 
-const instructions = `${astraInstructions}\n\n${persistentInstructions}`;
-const deadlineLabel = "\n\nWork deadline (UTC): ";
-
-function isInstruction(item: unknown): boolean {
+function developerText(item: unknown): string | undefined {
     if (
         !isRecord(item) ||
         item.role !== "developer" ||
         !Array.isArray(item.content) ||
         item.content.length !== 1
     ) {
-        return false;
+        return;
     }
     const block = item.content[0];
     if (
-        !isRecord(block) ||
-        block.type !== "input_text" ||
-        typeof block.text !== "string"
+        isRecord(block) &&
+        block.type === "input_text" &&
+        typeof block.text === "string"
     )
-        return false;
-    return (
-        block.text === instructions ||
-        block.text.startsWith(instructions + deadlineLabel)
-    );
+        return block.text;
 }
 
 export class PersistentRequest {
+    private codex = new CodexContext();
     private timing = new TimingHistory();
     private userOrdinal: number | undefined;
     private initialParentId: string | undefined;
 
     reset(): void {
+        this.resetWindow();
         this.timing = new TimingHistory();
-        this.userOrdinal = undefined;
         this.initialParentId = undefined;
     }
 
-    private addInstructions(input: unknown[], deadline: string): void {
+    resetWindow(): void {
+        this.codex = new CodexContext();
+        this.userOrdinal = undefined;
+    }
+
+    private taskStart(input: unknown[]): number {
         // Remember only the position of the task's user turn. Keep Pi's
         // leading tool declarations and the previous conversation intact.
         const users: number[] = [];
@@ -74,17 +77,7 @@ export class PersistentRequest {
             users[this.userOrdinal] === undefined
         )
             this.userOrdinal = users.length - 1;
-        const text = deadline
-            ? instructions + deadlineLabel + deadline
-            : instructions;
-        const message = {
-            type: "message",
-            role: "developer",
-            content: [{ type: "input_text", text }],
-        };
-        const existing = input.findIndex(isInstruction);
-        if (existing >= 0) input[existing] = message;
-        else input.splice(users[this.userOrdinal] ?? input.length, 0, message);
+        return users[this.userOrdinal] ?? input.length;
     }
 
     observe(data: unknown): void {
@@ -95,6 +88,7 @@ export class PersistentRequest {
         payload: unknown,
         route: "codex" | "openai",
         deadline: string,
+        nowMs = Date.now(),
     ): unknown {
         if (
             !isRecord(payload) ||
@@ -107,14 +101,25 @@ export class PersistentRequest {
                 : payload.input;
         if (!Array.isArray(raw)) return;
 
-        const input = withoutEffortUpdates(raw);
+        const input = prepareInput(
+            raw,
+            route === "codex" ? this.codex : undefined,
+        );
         const reasoning: Record<string, unknown> = isRecord(payload.reasoning)
             ? { ...payload.reasoning }
             : {};
         if (route === "codex") {
-            this.addInstructions(input, deadline);
             reasoning.effort = "disabled";
-            return { ...payload, reasoning, input };
+            return {
+                ...payload,
+                reasoning,
+                input: this.codex.prepare(
+                    input,
+                    this.taskStart(input),
+                    deadline,
+                    nowMs,
+                ),
+            };
         }
 
         delete reasoning.effort;
@@ -141,8 +146,14 @@ export class PersistentRequest {
                 ? payload.previous_response_id
                 : undefined;
         if (this.userOrdinal === undefined) this.initialParentId = parentId;
-        if (!parentId || parentId === this.initialParentId)
-            this.addInstructions(input, "");
+        if (!parentId || parentId === this.initialParentId) {
+            const start = this.taskStart(input);
+            const present = input.some(
+                (item) => developerText(item) === hostedInstructions,
+            );
+            if (!present)
+                input.splice(start, 0, developerMessage(hostedInstructions));
+        }
         const mode =
             payload.store !== false
                 ? "stored"

@@ -1,0 +1,12 @@
+pi-codex-persistent adapts the GPT-6.3 Astra persistent instructions and
+turn budget from OpenAI Codex for Pi's tools, provider routes, and lifecycle.
+Source: https://github.com/openai/codex
+Reference revision: d5532b08a11d1af132be7c9e268511aac65172a8
+Licensed under the Apache License, Version 2.0.
+
+OpenAI Codex
+Copyright 2025 OpenAI
+
+This project includes code derived from [Ratatui](https://github.com/ratatui/ratatui), licensed under the MIT license.
+Copyright (c) 2016-2022 Florian Dehau
+Copyright (c) 2023-2025 The Ratatui Developers
