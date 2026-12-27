@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.8.3] - 2026-12-27
+
 ### Improved
 
 - With `/persistent on`, Pi asks GPT-6.3 Astra to return to unfinished work after answering a follow-up, and to check that every active request is done before it finishes.
