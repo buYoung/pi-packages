@@ -24,17 +24,18 @@ const { default: activate, testBridge } = await import("../tools/verify/fixture-
 const { PI_PREAMBLES: [PI_PREAMBLE] } = await import("../src/features/prompt/capture.js");
 
 let providerConfig;
+let announce;
 activate({
 	on: () => {},
 	registerProvider: (_name, config) => { providerConfig = config; },
-	events: { on: () => () => {}, emit() {} },
+	events: { on: (_channel, handler) => { announce = handler; return () => {}; }, emit() {} },
 	registerTool: () => {},
 });
 const model = providerConfig.models[0];
-const turn = (systemPrompt) => providerConfig.streamSimple(
+const turn = (systemPrompt, sessionId = "pi-session") => providerConfig.streamSimple(
 	model,
 	{ systemPrompt, messages: [{ role: "user", content: "hi", timestamp: 0 }], tools: [] },
-	{ sessionId: "pi-session" },
+	{ sessionId },
 );
 
 let queries;
@@ -62,4 +63,20 @@ describe("a prompt the bridge refuses", () => {
 		expect(result.errorMessage).toMatch(/prompt-capture: refusing to send this prompt/);
 		expect(queries).toBe(0);
 	});
+});
+
+it("sends the own prompt of a conversation another extension announced, but still not pi's harness", async () => {
+	announce({ sessionId: "hive-worker", cwd: tmpRoot });
+	let options;
+	testBridge.setQuery((request) => {
+		options = request.options;
+		return Object.assign((async function* () {})(), { interrupt: async () => {}, close() {} });
+	});
+	await turn("Worker role: reader. Use only the declared tools.", "hive-worker").result();
+	expect(JSON.stringify(options?.systemPrompt)).toContain("Worker role: reader. Use only the declared tools.");
+
+	options = undefined;
+	const refused = await turn(`${PI_PREAMBLE}, copied by the extension.`, "hive-worker").result();
+	expect(refused.errorMessage).toMatch(/prompt-capture: refusing to send this prompt/);
+	expect(options).toBeUndefined();
 });

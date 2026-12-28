@@ -41,6 +41,11 @@ export function rememberNestedSessionCwd(sessionId: string, cwd: string): void {
 	nestedSessionCwds().set(sessionId, cwd);
 }
 
+/** Whether an extension announced this conversation as its own. A registered pi session wins, as it does for the cwd. */
+export function isNestedSession(sessionId: string | null): boolean {
+	return sessionId !== null && nestedSessionCwds().has(sessionId) && !sessionCwds().has(sessionId);
+}
+
 export function forgetNestedSessionCwd(sessionId: string): void {
 	nestedSessionCwds().delete(sessionId);
 }

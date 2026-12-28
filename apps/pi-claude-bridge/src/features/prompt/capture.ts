@@ -100,8 +100,11 @@ export class PromptCaptures {
 	 * files, skills, custom prompt or append text, and say so only in a debug line —
 	 * silently discarding policy the user wrote down. A failed turn is recoverable;
 	 * a turn that quietly ignored its instructions is not.
+	 *
+	 * `callerOwned` marks a conversation another extension runs with its own prompt. Pi
+	 * assembled no part of it, so with nothing embedded it is carried whole.
 	 */
-	resolveOrDerive(systemPrompt?: string): PromptCapture | undefined {
+	resolveOrDerive(systemPrompt?: string, callerOwned = false): PromptCapture | undefined {
 		if (!systemPrompt) return undefined;
 		const exact = this.captures.get(systemPrompt);
 		if (exact) {
@@ -128,7 +131,7 @@ export class PromptCaptures {
 		// instruction loss the throw exists to prevent. If such a route is ever added,
 		// it belongs below this block.
 		const embedded = this.findInheritedPrompts(systemPrompt, systemPrompt);
-		if (embedded.length === 0) {
+		if (embedded.length === 0 && !callerOwned) {
 			const matches = this.closestKnown(systemPrompt);
 			this.onDiagnose({ systemPrompt, matches });
 			// The query is a recorded key minus its tail. That shape is the signature of

@@ -1,5 +1,11 @@
 # Changelog
 
+## UNRELEASED
+
+### Fixed
+
+- Hive 0.6.0 and later can use Claude models for workers again. Every Claude worker had failed on its first request with a `prompt-capture` error.
+
 ## 0.14.17 — 2026-12-26
 
 ### Improved

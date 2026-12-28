@@ -18,7 +18,7 @@ import { projectPromptCapture } from "../prompt/capture.js";
 import { makePromptStream } from "../../adapters/claude/prompt-input.js";
 import { userMessage } from "../../adapters/claude/prompt-input.js";
 import { QueryContext } from "./state.js";
-import { sessionCwdFor } from "../../adapters/pi/session-cwd.js";
+import { isNestedSession, sessionCwdFor } from "../../adapters/pi/session-cwd.js";
 import type { AssistantMessageEventStream } from "@earendil-works/pi-ai";
 import type { Context } from "@earendil-works/pi-ai";
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
@@ -191,7 +191,7 @@ export function createProviderStream({ sessions, queries, configuration, diagnos
 			// summary prompt), not Pi's assembled prompt: it is sent whole, as the isolated summary does.
 			try {
 				if (!isSideRequest) {
-					promptCapture = prompts.promptCaptures.resolveOrDerive(context.systemPrompt);
+					promptCapture = prompts.promptCaptures.resolveOrDerive(context.systemPrompt, isNestedSession(piSessionId));
 					systemPromptAppend = promptCapture
 						? projectPromptCapture(promptCapture, {
 							skillReadTool: mcpTools.some((tool) => tool.name === "read") ? "mcp" : "none",
