@@ -26,6 +26,11 @@ function operation(input?: Record<string, unknown>) {
   return typeof value === "string" ? value : "";
 }
 
+// A description opens with what the tool does. Later sentences can tell the model when to ask the user itself.
+function purpose(tool?: ToolInfo) {
+  return (tool?.description ?? "").trim().split(/(?<=[.!?])\s|\n/, 1)[0];
+}
+
 export function asksUser(name: string, tool?: ToolInfo, input?: Record<string, unknown>) {
   return (
     name === "pi_codex_memory_note" ||
@@ -34,7 +39,7 @@ export function asksUser(name: string, tool?: ToolInfo, input?: Record<string, u
     tool?.sourceInfo?.path?.includes("rpiv-ask-user-question") ||
     tool?.sourceInfo?.source?.includes("rpiv-ask-user-question") ||
     /\b(?:(?:ask|prompt|interview) (?:the )?(?:user|human)|(?:request|get|collect|solicit) (?:input|feedback|clarification|a response) from (?:the )?(?:user|human))\b/i.test(
-      tool?.description ?? "",
+      purpose(tool),
     )
   );
 }

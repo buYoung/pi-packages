@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### 해결된 것
+
+- Claude Bridge 모델에서 `ask_user_question`이 켜져 있어도 `/boost`, `/swarm`, `/teamwork`가 `prompt-capture` 오류로 멈추지 않습니다.
+- `image_gen`을 질문 도구로 잘못 판단하지 않습니다. Hive 작업 중에 주 모델과 쓰기 권한이 있는 작업자가 사용할 수 있습니다.
+
 ## [0.6.1] - 2026-12-28
 
 ### 달라진 것

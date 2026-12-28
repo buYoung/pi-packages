@@ -14,7 +14,13 @@ import {
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { test } from "node:test";
-import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai";
+import {
+  fauxAssistantMessage,
+  fauxProvider,
+  fauxToolCall,
+  getCurrentSystemPrompt,
+  getCurrentTools,
+} from "@earendil-works/pi-ai";
 import {
   createEditTool,
   createEventBus,
@@ -599,6 +605,36 @@ test("workers can chain package queries without asking users or delegating to ot
   assert.equal(parent.result.content[0].text, "calculator,subagent,ask_user_question,requestUserInput,form");
   host.tools[0] = { ...host.tools[0], description: "Ask the user a question" };
   await assert.rejects(actions[0].run({}, new AbortController().signal), /no longer available/);
+});
+
+test("A coordinator turn drops question tools without changing the prompt Claude Bridge recorded", async (t) => {
+  const { host } = fixture(isolatedProject(t));
+  const hooks = new Map();
+  const tool = (name, description) => ({ name, description, parameters: { type: "object", properties: {} } });
+  const declared = [
+    tool("read", "Read a file"),
+    tool("ask_user_question", "Ask the user a question"),
+    tool("image_gen", "Generate an image. If a reference is missing, ask the user to attach it."),
+  ];
+  register({
+    events: createEventBus(),
+    on: (name, handler) => hooks.set(name, handler),
+    registerTool() {},
+    registerCommand() {},
+    registerMessageRenderer() {},
+    registerShortcut() {},
+    getAllTools: () => declared,
+  });
+  const sections = {
+    preamble: "Prompt",
+    tools: "<tools>\n- read: Read a file\n- ask_user_question: Ask the user\n</tools>",
+  };
+  const messages = [{ role: "system", content: "", sections, toolsAdded: declared, timestamp: 0 }];
+  const message = { customType: "hive-swarm-request", content: "Task" };
+  await hooks.get("before_agent_start")({ messageType: "custom", message }, host);
+  const sent = hooks.get("context_with_system")({ messages }).messages;
+  assert.equal(getCurrentSystemPrompt(sent), getCurrentSystemPrompt(messages));
+  assert.deepEqual(getCurrentTools(sent).map(({ name }) => name), ["read", "image_gen"]);
 });
 
 test("Swarm exposes board tools before the provider captures its first tool list", async (t) => {
