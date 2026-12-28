@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Improved
+
+- `/learn` runs in the conversation instead of a selection dialog that printed the whole file. Pi shows a short summary and saves the full proposal to a file. Reply to revise or approve it.
+
 ## [0.6.0] - 2026-12-26
 
 ### New

@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import {
   clampThinkingLevel,
   type JsonValue,
@@ -388,7 +387,6 @@ async function next(
   record?: RecordUsage,
   mask: Mask = builtin,
   level = clampThinkingLevel(model, ctx.thinkingLevel ?? "off"),
-  oneShot = false,
   noCache = false,
   onStream?: (event: StreamEvent) => void,
   events?: WorkerEvents,
@@ -405,11 +403,9 @@ async function next(
       signal,
       sessionId: id,
       onPayload: events && workerPayload(events, ctx.sessionManager.getSessionId()),
-      // A one-shot or stateless lean call keeps no provider cache. A worker conversation keeps its prompt cache,
+      // A stateless lean call keeps no provider cache. A worker conversation keeps its prompt cache,
       // except that Claude Bridge serves tool-free requests only through its isolated "none" summary path.
-      cacheRetention:
-        oneShot || noCache || (model.provider === "claude-bridge" && tools.length === 0) ? "none" : undefined,
-      ...(oneShot ? { disableContinuation: true } : {}),
+      cacheRetention: noCache || (model.provider === "claude-bridge" && tools.length === 0) ? "none" : undefined,
       reasoning: level === "off" ? undefined : level,
     },
   );
@@ -496,37 +492,6 @@ async function next(
   return reply;
 }
 
-export async function answer(
-  ctx: ExtensionContext,
-  task: string,
-  signal: AbortSignal,
-  record?: RecordUsage,
-  mask: Mask = builtin,
-) {
-  // Tool-free calls: analysis and proposals never receive the host's executors.
-  const reply = await next(
-    ctx,
-    modelOf(ctx),
-    randomUUID(),
-    LEAN_ANSWER_PROMPT,
-    [user(task)],
-    [],
-    signal,
-    record,
-    mask,
-    undefined,
-    true,
-  );
-  if (reply.content.some((p) => p.type === "toolCall")) throw new Error("Expected a text response, not a tool call.");
-  return maskReport(
-    mask,
-    reply.content
-      .flatMap((p) => (p.type === "text" ? [p.text] : []))
-      .join("\n")
-      .trim(),
-  );
-}
-
 // Claude Bridge runs a worker conversation's Claude Code session in the cwd announced here; no Pi session starts under a worker ID.
 export type WorkerEvents = Pick<ExtensionAPI["events"], "emit">;
 
@@ -605,7 +570,6 @@ export class Worker {
         record,
         this.options.mask,
         level,
-        false,
         noCache,
         onStream,
         this.options.events,
