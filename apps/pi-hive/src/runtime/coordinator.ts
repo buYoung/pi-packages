@@ -1,16 +1,14 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { asksUser, delegates } from "./delegation.ts";
 
-// Filter only the coordinator's outgoing copy, including replayed tool declarations.
+// Filter only the coordinator's outgoing tool declarations, including replayed ones. Leave the prompt text
+// alone: Claude Bridge refuses a prompt that differs from the one Pi assembled for the turn.
 export function restrictCoordinator(pi: ExtensionAPI, active: () => boolean) {
   pi.on("context_with_system", ({ messages }) => {
     if (!active()) return;
     const hidden = new Set<string>();
-    const guidelines = new Set<string>();
     for (const tool of pi.getAllTools()) {
-      if (!asksUser(tool.name, tool) && !delegates(tool.name, tool)) continue;
-      hidden.add(tool.name);
-      for (const rule of tool.promptGuidelines ?? []) guidelines.add(`- ${rule}`);
+      if (asksUser(tool.name, tool) || delegates(tool.name, tool)) hidden.add(tool.name);
     }
     const visible = ({ name }: { name: string }) => !hidden.has(name) && !asksUser(name) && !delegates(name);
     return {
@@ -19,17 +17,6 @@ export function restrictCoordinator(pi: ExtensionAPI, active: () => boolean) {
         const next = { ...message };
         if (next.toolsAdded) next.toolsAdded = next.toolsAdded.filter(visible);
         if (next.toolsRemoved) next.toolsRemoved = next.toolsRemoved.filter(visible);
-        if (next.sections) {
-          next.sections = { ...next.sections };
-          for (const key of ["tools", "rules"]) {
-            const section = next.sections[key];
-            if (section)
-              next.sections[key] = section
-                .split("\n")
-                .filter((line) => !guidelines.has(line) && !hidden.has(/^- ([\w-]+):/.exec(line)?.[1] ?? ""))
-                .join("\n");
-          }
-        }
         return next;
       }),
     };

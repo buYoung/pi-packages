@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- `/boost`, `/swarm` and `/teamwork` no longer stop with a `prompt-capture` error on Claude Bridge models when `ask_user_question` is active.
+- Hive no longer mistakes `image_gen` for a question tool. The main model and workers with write access can use it during Hive tasks.
+
 ## [0.6.1] - 2026-12-28
 
 ### Improved
