@@ -15,15 +15,20 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { test } from "node:test";
 import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai";
-import { createEditTool, createEventBus, createReadTool, SessionManager } from "@earendil-works/pi-coding-agent";
+import {
+  createEditTool,
+  createEventBus,
+  createReadTool,
+  initTheme,
+  SessionManager,
+} from "@earendil-works/pi-coding-agent";
 import { BoostEvidence } from "../src/boost-evidence.ts";
 import { boost } from "../src/boost.ts";
 import register from "../src/index.ts";
-import { learn } from "../src/learn.ts";
 import { preferences, saveSelection } from "../src/models/preferences.ts";
 import { rememberWorkerContext, workerContext } from "../src/runtime/context.ts";
 import { builtin, diagnoseMaskedMutation } from "../src/runtime/masking.ts";
-import { answer, Worker } from "../src/runtime/model.ts";
+import { Worker } from "../src/runtime/model.ts";
 import { covers, readPage } from "../src/runtime/read-evidence.ts";
 import { SessionHistory } from "../src/runtime/session-history.ts";
 import { hostTools } from "../src/runtime/tools.ts";
@@ -264,7 +269,7 @@ test("Claude Bridge workers keep their tools on the initial request and the tool
   ]);
 });
 
-test("Worker conversations keep prompt caching; one-shot answers keep no provider state", async (t) => {
+test("Worker conversations keep prompt caching", async (t) => {
   const cwd = isolatedProject(t);
   const { host, model } = fixture(cwd);
   const seen = [];
@@ -274,15 +279,13 @@ test("Worker conversations keep prompt caching; one-shot answers keep no provide
       ? fauxAssistantMessage([fauxToolCall("read", {})], { stopReason: "toolUse" })
       : fauxAssistantMessage("Done");
   };
-  model.setResponses([reply, reply, reply]);
+  model.setResponses([reply, reply]);
   const worker = new Worker({ host, model: host.model, directory: cwd, role: "reader", instructions: "Check" });
   const read = { name: "read", parameters: { type: "object", properties: {} }, run: async () => "actual" };
   await worker.ask("Inspect", [read], new AbortController().signal);
-  await answer(host, "Summarize", new AbortController().signal);
   assert.deepEqual(seen, [
     [undefined, undefined],
     [undefined, undefined],
-    ["none", true],
   ]);
 });
 
@@ -503,27 +506,57 @@ test("Forking after a later successful turn excludes earlier interrupted tool ba
   );
 });
 
-test("Learn refuses a lossy edit before presenting the diff", async (t) => {
-  const cwd = project(t);
-  const { host, model } = fixture(cwd);
-  const file = join(cwd, "AGENTS.md");
-  const original = Buffer.from([0xc7, 0xd1, 0x0a, 0x61]);
-  writeFileSync(file, original);
-  model.setResponses([fauxAssistantMessage('{"kind":"rule","reason":"update","lesson":"replace a"}')]);
-  await assert.rejects(learn(host, "update", join(cwd, "proposal"), new AbortController().signal), /non-UTF-8/);
-  assert.deepEqual(readFileSync(file), original);
-});
+test("Learn proposes in the conversation and leaves files alone until the user answers", async (t) => {
+  const { host } = fixture(isolatedProject(t));
+  const tools = new Map();
+  const hooks = new Map();
+  const commands = new Map();
+  const renderers = new Map();
+  const sent = [];
+  let active = [];
+  register({
+    events: createEventBus(),
+    on: (name, handler) => hooks.set(name, handler),
+    registerTool: (tool) => tools.set(tool.name, tool),
+    registerCommand: (name, command) => commands.set(name, command.handler),
+    registerMessageRenderer: (name, renderer) => renderers.set(name, renderer),
+    registerShortcut() {},
+    getActiveTools: () => active,
+    setActiveTools: (names) => {
+      active = names;
+    },
+    getAllTools: () => [...tools.values()].map(({ name }) => ({ name })),
+    sendMessage: (message) => sent.push(message),
+  });
+  const edit = () => hooks.get("tool_call")({ toolName: "edit", input: { path: "AGENTS.md" } });
+  initTheme("dark");
+  try {
+    await hooks.get("session_start")({}, host);
+    await commands.get("learn")("compare screenshots", host);
+    assert.equal(sent.length, 1);
+    const shown = renderers.get(sent[0].customType)(sent[0], { expanded: false, outputPad: 1 }).render(80).join("\n");
+    assert.match(shown, /\/learn compare screenshots/);
+    assert.doesNotMatch(shown, /learn_propose/);
+    assert.ok(active.includes("learn_propose"));
+    assert.equal(edit().block, true);
 
-test("Learn rejects a skill that Pi cannot load", async (t) => {
-  const cwd = project(t);
-  const { host, model } = fixture(cwd);
-  model.setResponses([
-    fauxAssistantMessage('{"kind":"skill","name":"example","reason":"update","lesson":"test"}'),
-    fauxAssistantMessage('---\nname: example\ndescription: ""\n---\nBody'),
-  ]);
-  const ctx = { ...host, hasUI: true, ui: { select: async () => "Apply" } };
-  await assert.rejects(learn(ctx, "new skill", join(cwd, "proposal"), new AbortController().signal), /description/);
-  assert.ok(!existsSync(join(cwd, ".agents/skills/example/SKILL.md")));
+    const learnTool = tools.get("learn_propose");
+    const args = { proposal: ["# Proposal", ...Array.from({ length: 200 }, (_, i) => `+line ${i}`)].join("\n") };
+    const result = await learnTool.execute("id", args, undefined, undefined, host);
+    const file = result.content[0].text.replace(/^Saved /, "");
+    assert.equal(readFileSync(file, "utf8"), `${args.proposal}\n`);
+    const theme = { fg: (_color, value) => value };
+    const row = (expanded) =>
+      learnTool.renderResult(result, { expanded, isPartial: false }, theme, { args, keyHint: () => "ctrl+o" }).render(80);
+    assert.equal(row(false).length, 1);
+    assert.ok(row(true).length > 200);
+
+    await hooks.get("agent_settled")({ aborted: false }, host);
+    assert.equal(edit(), undefined);
+    assert.ok(active.includes("learn_propose"));
+  } finally {
+    await hooks.get("session_shutdown")();
+  }
 });
 
 test("workers can chain package queries without asking users or delegating to other agents", async (t) => {
@@ -532,6 +565,7 @@ test("workers can chain package queries without asking users or delegating to ot
   const registry = {
     registerCommand() {},
     registerTool() {},
+    registerMessageRenderer() {},
     registerShortcut() {},
     on: (name, handler) => hooks.set(name, handler),
     getAllTools: () => host.tools,
@@ -576,6 +610,7 @@ test("Swarm exposes board tools before the provider captures its first tool list
   register({
     registerCommand: (name, c) => commands.set(name, c.handler),
     registerTool() {},
+    registerMessageRenderer() {},
     registerShortcut() {},
     on: (name, f) => hooks.set(name, f),
     getActiveTools: () => active,
@@ -608,6 +643,7 @@ test("Swarm checks board tool availability before creating a worker", async (t) 
   register({
     registerTool: (tool) => tools.set(tool.name, tool),
     registerCommand: (name, c) => commands.set(name, c.handler),
+    registerMessageRenderer() {},
     registerShortcut() {},
     on: (name, f) => hooks.set(name, f),
     getActiveTools: () => active,
@@ -653,6 +689,7 @@ test("Parking a swarm with work outstanding does not signal completion to Herdr"
     on: (name, handler) => hooks.set(name, handler),
     registerTool: (tool) => tools.set(tool.name, tool),
     registerCommand() {},
+    registerMessageRenderer() {},
     registerShortcut() {},
     getActiveTools: () => active,
     setActiveTools: (names) => {
@@ -954,6 +991,7 @@ test("swarm_start lets the turn end normally so Claude Bridge does not resume a 
     on: (name, handler) => hooks.set(name, handler),
     registerTool: (tool) => tools.set(tool.name, tool),
     registerCommand() {},
+    registerMessageRenderer() {},
     registerShortcut() {},
     getActiveTools: () => active,
     setActiveTools: (names) => {
@@ -986,6 +1024,7 @@ test("A queued swarm start whose run never begins does not block commands", asyn
     on: (name, handler) => hooks.set(name, handler),
     registerTool: (tool) => tools.set(tool.name, tool),
     registerCommand: (name, command) => commands.set(name, command.handler),
+    registerMessageRenderer() {},
     registerShortcut() {},
     getActiveTools: () => active,
     setActiveTools: (names) => {
@@ -1068,6 +1107,7 @@ test("boost_start enforces mention, mode, single use, and shell constraints from
     on: (name, handler) => hooks.set(name, handler),
     registerTool: (tool) => tools.set(tool.name, tool),
     registerCommand() {},
+    registerMessageRenderer() {},
     registerShortcut() {},
     getActiveTools: () => active,
     setActiveTools: (names) => {
@@ -1140,6 +1180,7 @@ test("swarm_start activates board tools on before_agent_start, cancels on abort,
     on: (name, handler) => hooks.set(name, handler),
     registerTool: (tool) => tools.set(tool.name, tool),
     registerCommand() {},
+    registerMessageRenderer() {},
     registerShortcut() {},
     getActiveTools: () => active,
     setActiveTools: (names) => {
@@ -3416,6 +3457,7 @@ test("register(pi) wires live widgets, hive-run persistence, /resume hydration, 
     on: (name, handler) => hooks.set(name, handler),
     registerTool: (tool) => tools.set(tool.name, tool),
     registerCommand: (name, cmd) => commands.set(name, cmd.handler),
+    registerMessageRenderer() {},
     registerShortcut: (key, def) => {
       if (key === "alt+w") altWHandler = def.handler;
     },
@@ -3598,8 +3640,8 @@ test("Worker and answer mask JSON reports structurally without corrupting escape
   assert.match(String(parsedDirect.findings), /X-Auth-Token:/);
   assert.doesNotMatch(String(parsedDirect.findings), new RegExp(secret));
 
-  // 2. Single fenced JSON block via answer().
-  const fencedReport = await answer(host, "Review fenced", signal);
+  // 2. Single fenced JSON block via Worker.ask.
+  const fencedReport = await worker.ask("Review fenced", [], signal);
   assert.doesNotMatch(fencedReport, new RegExp(secret));
   const parsedFenced = parse(fencedReport);
   assert.equal(parsedFenced.pass, false);
@@ -4175,6 +4217,7 @@ test("Swarm enforces sticky forbidsShell across swarm_start and /swarm, checks a
       on: (name, handler) => hooks.set(name, handler),
       registerTool: (tool) => tools.set(tool.name, tool),
       registerCommand() {},
+      registerMessageRenderer() {},
       registerShortcut() {},
       getActiveTools: () => activeTools,
       setActiveTools: (names) => {
@@ -4264,6 +4307,7 @@ test("Swarm enforces sticky forbidsShell across swarm_start and /swarm, checks a
       on: (name, handler) => hooks.set(name, handler),
       registerTool: (tool) => tools.set(tool.name, tool),
       registerCommand: (name, cmd) => commands.set(name, cmd.handler),
+      registerMessageRenderer() {},
       registerShortcut() {},
       getActiveTools: () => activeTools,
       setActiveTools: (names) => {
@@ -4647,10 +4691,6 @@ test("Worker shares byte-identical systemPrompt across roles, injects role heade
   await reopened.ask("After reopen", [read], signal);
   assert.equal(seen[3].users.length, 3);
   assert.equal(seen[3].users[2], "After reopen");
-
-  // answer() uses a lean static prompt without host.getSystemPrompt().
-  await answer(host, "Quick question", signal);
-  assert.doesNotMatch(seen[4].systemPrompt, /SHARED_HOST_SYSTEM_PROMPT/);
 
   // claude-bridge parallel cold Turn 1 warm gate: leader warms first, then subsequent wave runs concurrently.
   const cbCwd = isolatedProject(t);

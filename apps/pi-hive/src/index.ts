@@ -8,7 +8,7 @@ import type {
   ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
 import { boost } from "./boost.ts";
-import { learn } from "./learn.ts";
+import { createLearnTool, learnMessage, learnRequest, learnTool, renderLearnRequest } from "./learn.ts";
 import { showModels } from "./models/picker.ts";
 import { rememberWorkerContext } from "./runtime/context.ts";
 import { restrictCoordinator } from "./runtime/coordinator.ts";
@@ -98,7 +98,9 @@ export default function register(pi: ExtensionAPI) {
   let teamTurn = false;
   let hiveTurn = false;
   restrictCoordinator(pi, () => hiveTurn);
+  // The /learn turn only proposes. Later messages can revise or approve the proposal.
   let learning = false;
+  let learnDir: string | undefined;
   const endingBatch = new Set<string>();
   const added = new Set<string>();
   const message = (content: string) => pi.sendMessage({ customType: "hive", content, display: true });
@@ -152,9 +154,10 @@ export default function register(pi: ExtensionAPI) {
     await shutdown();
     uiCtx = ctx;
     const starts: string[] = Object.values(startNames);
-    deactivate([...Object.values(runNames), ...boardNames, ...starts]);
+    deactivate([...Object.values(runNames), ...boardNames, ...starts, learnTool]);
     lifetime = new AbortController();
     learning = active = false;
+    learnDir = undefined;
     if (ctx.mode === "tui") {
       for (const name of starts) {
         try {
@@ -279,11 +282,14 @@ export default function register(pi: ExtensionAPI) {
       )
         return { block: true, reason: "Hive cannot request user input or delegate to external agents." };
     }
+    if (learning && (event.toolName === "edit" || event.toolName === "write"))
+      return { block: true, reason: `Save the change with ${learnTool}. Apply it after the user approves.` };
     if (teamTurn && !event.parentToolCallId && event.toolName !== runNames.teamwork)
       return { block: true, reason: `Use ${runNames.teamwork} for the current Teamwork request.` };
   });
   // Pi stops only when every successful result in a batch asks it to stop.
   pi.on("message_end", ({ message }) => {
+    if (message.role === "user") learning = false;
     if (!swarm || message.role !== "assistant") return;
     endingBatch.clear();
     const calls = message.content.filter((p) => p.type === "toolCall");
@@ -296,7 +302,7 @@ export default function register(pi: ExtensionAPI) {
   });
   pi.on("agent_settled", async (event, ctx) => {
     endingBatch.clear();
-    teamTurn = hiveTurn = false;
+    teamTurn = hiveTurn = learning = false;
     if (request) {
       if (!event.aborted && request.mode === "teamwork") message("No team was dispatched.");
       request = undefined;
@@ -736,22 +742,24 @@ export default function register(pi: ExtensionAPI) {
   });
   command("learn", "Review a proposed rule or skill from this conversation", async (focus, ctx) => {
     available(ctx);
-    const epoch = lifetime;
+    if (!ctx.isProjectTrusted()) throw new Error("Learning requires a trusted project.");
+    if (!focus && !recent(ctx)) throw new Error("No conversation to learn from.");
+    const safeFocus = sessionMask(pi, ctx).text(focus);
+    activate([learnTool]);
+    learnDir = join(stateRoot(ctx), "learn", randomUUID());
     learning = true;
     try {
-      const result = await learn(
-        ctx,
-        focus,
-        join(stateRoot(ctx), "learn", randomUUID()),
-        epoch.signal,
-        usageFor(pi, "learn_run"),
-        sessionMask(pi, ctx),
+      pi.sendMessage(
+        { customType: learnMessage, content: learnRequest(safeFocus), display: true, details: { focus: safeFocus } },
+        { triggerTurn: true },
       );
-      if (!epoch.signal.aborted) message(result);
-    } finally {
-      if (epoch === lifetime) learning = false;
+    } catch (error) {
+      learning = false;
+      throw error;
     }
   });
+  pi.registerMessageRenderer(learnMessage, renderLearnRequest);
+  pi.registerTool(createLearnTool(() => learnDir, currentMask));
 
   async function board(ctx: ExtensionContext, channel?: string, initialTrace?: string) {
     const id = swarm?.pointer.id ?? restore(ctx)?.id;

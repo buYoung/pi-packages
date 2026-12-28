@@ -58,9 +58,9 @@ Coding tasks split work by file, run the build and tests, then get an independen
 
 ### Apply a Learn proposal
 
-Review the diff and choose **Reject**, **Edit** or **Apply**. After applying, run `/reload`. Without an interactive UI, Learn only saves the proposal.
+Learn runs in the current conversation. The main model summarizes the change, the reason and the target files, and saves the full proposal to `learning_proposal.md`. To read it, press **Ctrl+O** to expand the `Learn proposal` row, or open the path in the reply.
 
-Learn edits UTF-8 files and checks skill YAML in `.pi/skills` and `.agents/skills`. A replacement must match exactly once. If the file or target path changes during review, run `/learn` again.
+Reply with corrections to revise the proposal, or approve it to update the project files. Then run `/reload`. Until you reply, Hive blocks `edit` and `write`. The model is told not to change files through the shell, but Hive does not enforce that.
 
 ## Inspect live and completed workers
 
