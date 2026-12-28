@@ -72,7 +72,7 @@ Pi, or a summary extension you installed, starts compaction and branch summaries
 
 Extensions mark their own requests that are not the conversation, such as automatic reviews or memory extraction, with `disableContinuation: true`. The bridge runs each of them in a separate Claude Code session in the requesting Pi session's working directory, with the request's own system prompt and tools, and deletes that session afterwards. Such a request never resumes or changes the Pi session's Claude Code conversation, even when it carries that session's ID.
 
-An extension that runs its own conversations under their own session IDs, such as Hive workers, announces each conversation's working directory with `pi.events.emit("claude-bridge:session-cwd", { sessionId, cwd })`. The bridge runs that conversation's Claude Code session there until the announcing Pi session ends. Without it, the conversation runs in the process's working directory.
+An extension that runs its own conversations under their own session IDs, such as Hive workers, announces each conversation's working directory with `pi.events.emit("claude-bridge:session-cwd", { sessionId, cwd })`. The bridge runs that conversation's Claude Code session there until the announcing Pi session ends. Without it, the conversation runs in the process's working directory. An announced conversation's own system prompt is sent whole, except that any Pi prompt it embeds is reduced to its forwarded parts.
 
 ## Configuration
 

@@ -2,6 +2,12 @@
 
 0.12.0까지의 변경 이력은 영문 [CHANGELOG.md](CHANGELOG.md)에만 있습니다.
 
+## UNRELEASED
+
+### 해결된 것
+
+- Hive 0.6.0 이상에서 Claude 모델을 작업자로 다시 사용할 수 있습니다. 전에는 모든 Claude 작업자가 첫 요청에서 `prompt-capture` 오류로 실패했습니다.
+
 ## 0.14.17 — 2026-12-26
 
 ### 달라진 것
