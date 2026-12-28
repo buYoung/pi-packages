@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-12-28
+
 ### Fixed
 
 - `/boost`, `/swarm` and `/teamwork` no longer stop with a `prompt-capture` error on Claude Bridge models when `ask_user_question` is active.

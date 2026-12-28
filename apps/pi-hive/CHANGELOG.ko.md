@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-12-28
+
 ### 해결된 것
 
 - Claude Bridge 모델에서 `ask_user_question`이 켜져 있어도 `/boost`, `/swarm`, `/teamwork`가 `prompt-capture` 오류로 멈추지 않습니다.
