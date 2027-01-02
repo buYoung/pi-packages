@@ -46,6 +46,7 @@ const requiredFiles = {
         "dist/tools/turn.js",
         "dist/elicitation/classification.js",
         "dist/elicitation/dialog.js",
+        "dist/elicitation/persistent-approvals.js",
         "dist/tools/active-call.js",
         "dist/prerequisites/browser-checks.js",
         "dist/commands.js",

@@ -13,6 +13,10 @@ import {
     declineWithMessage,
     type FormField,
 } from "./classification.js";
+import {
+    type PersistentApprovalStore,
+    persistentApprovalApp,
+} from "./persistent-approvals.js";
 
 /*
  * Asks the user about runtime approval requests with Codex's TUI option set
@@ -228,6 +232,8 @@ export interface ElicitationHost {
     /** Used when no bridged call is active (should not happen); the last session context. */
     getFallbackContext(): ExtensionContext | undefined;
     log: BridgeLog;
+    /** Fallback store for macOS "Always allow" Computer Use app approvals when TCC blocks the runtime store. */
+    persistentApprovals?: PersistentApprovalStore;
 }
 
 function noteForActiveCall(active: ActiveCall | undefined, note: string): void {
@@ -277,6 +283,29 @@ export function createElicitationHandler(
             });
             return declineWithMessage(classification.declineReason);
         }
+        const rememberedApp = persistentApprovalApp(classification);
+        const isRuntimeStoreBlocked =
+            rememberedApp && host.persistentApprovals
+                ? await host.persistentApprovals.isRuntimeStoreBlocked()
+                : false;
+        if (
+            rememberedApp &&
+            isRuntimeStoreBlocked &&
+            host.persistentApprovals &&
+            (await host.persistentApprovals.has(rememberedApp))
+        ) {
+            // Seed node_repl's writable session file when offered so later calls in this session avoid extra round-trips.
+            const response = classification.persistModes.includes("session")
+                ? responseForChoice("accept_session")
+                : responseForChoice("accept");
+            host.log.write("elicitation-auto-approved", {
+                reason: "persistent-fallback",
+                app: rememberedApp,
+                response,
+                meta: params._meta,
+            });
+            return response;
+        }
         const ctx = active?.ctx ?? host.getFallbackContext();
         if (!ctx?.hasUI) {
             noteForActiveCall(active, DECLINE_REASONS.noUi);
@@ -317,6 +346,22 @@ export function createElicitationHandler(
         );
         const choice = options[labels.indexOf(chosen ?? "")]?.value;
         const response = responseForChoice(choice);
+        if (
+            choice === "accept_always" &&
+            rememberedApp &&
+            isRuntimeStoreBlocked &&
+            host.persistentApprovals
+        ) {
+            try {
+                await host.persistentApprovals.allow(rememberedApp);
+            } catch (error) {
+                host.log.write("persistent-approval-save-failed", {
+                    app: rememberedApp,
+                    error:
+                        error instanceof Error ? error.message : String(error),
+                });
+            }
+        }
         host.log.write(
             response.action === "cancel"
                 ? "elicitation-cancelled"
