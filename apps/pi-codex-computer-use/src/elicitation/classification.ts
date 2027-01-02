@@ -60,6 +60,7 @@ export interface Classification {
     connectorName?: string;
     toolName?: string;
     toolTitle?: string;
+    appId?: string;
     riskLevel?: string;
     approvalKind?: string;
     requestType?: string;
@@ -84,6 +85,7 @@ const META_KEYS = {
     connectorName: "connector_name",
     toolName: "tool_name",
     toolTitle: "tool_title",
+    toolParams: "tool_params",
     toolParamsDisplay: "tool_params_display",
     riskLevel: "riskLevel",
 } as const;
@@ -301,6 +303,8 @@ export function classify(params: ElicitationParams): Classification {
     const approvalKind = metaString(meta, META_KEYS.approvalKind);
     const connectorId = metaString(meta, META_KEYS.connectorId);
     const toolName = metaString(meta, META_KEYS.toolName);
+    const toolParams = asRecord(meta[META_KEYS.toolParams]);
+    const appId = toolParams ? metaString(toolParams, "app") : undefined;
     const messageOnly = isMessageOnlySchema(params.requestedSchema);
     const base: Omit<Classification, "kind"> = {
         message: typeof params.message === "string" ? params.message : "",
@@ -308,6 +312,7 @@ export function classify(params: ElicitationParams): Classification {
         connectorName: metaString(meta, META_KEYS.connectorName),
         toolName,
         toolTitle: metaString(meta, META_KEYS.toolTitle),
+        appId,
         riskLevel: metaString(meta, META_KEYS.riskLevel),
         approvalKind,
         requestType: metaString(meta, META_KEYS.requestType),

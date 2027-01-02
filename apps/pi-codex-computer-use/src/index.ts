@@ -9,6 +9,7 @@ import { BridgeLog } from "./connection/log.js";
 import { SharedServer } from "./connection/shared-server.js";
 import { ToolCatalogStore } from "./connection/tool-catalog.js";
 import { createElicitationHandler } from "./elicitation/dialog.js";
+import { PersistentApprovalStore } from "./elicitation/persistent-approvals.js";
 import {
     DEFAULT_FEATURE_STATE,
     FeatureSettingsStore,
@@ -28,6 +29,7 @@ import {
 export const SETTINGS_DIRECTORY_NAME = "codex-computer-use";
 export const LOG_FILE_NAME = "mcp.log";
 export const CATALOG_FILE_NAME = "tool-catalog.json";
+export const APPROVALS_FILE_NAME = "approvals.json";
 
 /** `<agentDir>/codex-computer-use/settings.json`, where agentDir honors `PI_CODING_AGENT_DIR`. */
 export function defaultSettingsPath(): string {
@@ -47,6 +49,9 @@ export default function codexComputerUseExtension(pi: ExtensionAPI): void {
     const catalogStore = new ToolCatalogStore(
         join(dirname(settingsPath), CATALOG_FILE_NAME),
     );
+    const persistentApprovals = new PersistentApprovalStore(
+        join(dirname(settingsPath), APPROVALS_FILE_NAME),
+    );
     const turn = new TurnTracker();
     let settings: SettingsLoadResult = {
         source: "defaults",
@@ -62,6 +67,7 @@ export default function codexComputerUseExtension(pi: ExtensionAPI): void {
         activeCalls,
         getFallbackContext: () => sessionContext,
         log,
+        persistentApprovals,
     });
     const bridgeDeps: ToolBridgeDependencies = {
         getConnection: () => server.connection,
@@ -206,6 +212,15 @@ export {
     formatDialogTitle,
     responseForChoice,
 } from "./elicitation/dialog.js";
+export {
+    isMacOSRuntimeApprovalsBlocked,
+    MACOS_APPROVALS_RELATIVE_PATH,
+    MACOS_GROUP_CONTAINER_RELATIVE_PATH,
+    PersistentApprovalStore,
+    type PersistentApprovalStoreOptions,
+    persistentApprovalApp,
+    type RuntimeApprovalAccessOptions,
+} from "./elicitation/persistent-approvals.js";
 export {
     BROWSER_FAMILY,
     type BrowserCheckOptions,
